@@ -1,0 +1,107 @@
+import "@testing-library/jest-dom/vitest";
+import React from "react";
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const reseller = {
+  id: 1, reseller_code: "REV-DEMO01", first_name: "Furaha", last_name: "KAHINDO", middle_name: "",
+  phone: "+243993000111", phone_2: "", email: "", business_name: "Kahindo Énergie Services",
+  business_doc_type: "RCCM", business_doc_number: "CD/GOM/RCCM/24-A-01234", has_document: true,
+  has_location_photo: false, shop_city: "Goma", shop_locality: "Himbi", shop_avenue: "des Volcans",
+  shop_number: "21", shop_landmark: "", shop_address: "Av. des Volcans n° 21, Himbi, Goma",
+  sales_zone: "Himbi et Katindo", latitude: null, longitude: null, status: "APPROVED",
+  status_label: "Agréé — vente autorisée", status_reason: "", can_sell: true, is_demo: true,
+  created_at: "2026-12-01T10:00:00Z", reviewed_at: null,
+};
+const stats = {
+  today_count: 0, today_amount_cdf: 0, total_count: 0, total_amount_cdf: 0, total_energy_kwh: 0,
+  customers: 0, last_7_days: [],
+};
+
+const mocks = vi.hoisted(() => ({
+  refreshResellerSession: vi.fn(),
+  getResellerDashboard: vi.fn(),
+  getResellerSales: vi.fn(),
+  getResellerToken: vi.fn(() => null),
+  loginReseller: vi.fn(),
+  lookupMeter: vi.fn(),
+  sellCredit: vi.fn(),
+}));
+
+vi.mock("@/lib/resellerApi", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/lib/resellerApi")>()),
+  ...mocks,
+  logoutReseller: vi.fn(),
+  registerReseller: vi.fn(),
+}));
+
+import Reseller from "./Reseller";
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  localStorage.clear();
+});
+
+describe("Espace revendeur", () => {
+  it("shows the login form when no session exists, then opens the dashboard", async () => {
+    mocks.refreshResellerSession.mockRejectedValue(new Error("Aucune session"));
+    mocks.loginReseller.mockResolvedValue({ access_token: "tok", reseller });
+    mocks.getResellerDashboard.mockResolvedValue({ reseller, stats, tariff: { cdf_per_kwh: 2500, cdf_per_usd: 2500 } });
+    mocks.getResellerSales.mockResolvedValue({ sales: [] });
+    const user = userEvent.setup();
+    render(<Reseller />);
+
+    expect(await screen.findByText("Connexion revendeur")).toBeInTheDocument();
+    // Jamais connecté sur ce navigateur : aucune requête de reconnexion (pas de 401 inutile).
+    expect(mocks.refreshResellerSession).not.toHaveBeenCalled();
+    await user.type(screen.getByLabelText("Nom"), "Kahindo");
+    await user.type(screen.getByLabelText("Prénom"), "Furaha");
+    await user.type(screen.getByLabelText("Code secret"), "Rev#2026");
+    await user.click(screen.getByRole("button", { name: "Se connecter" }));
+    expect(mocks.loginReseller).toHaveBeenCalledWith({ lastName: "Kahindo", firstName: "Furaha", secretCode: "Rev#2026", remember: true });
+    expect(await screen.findByRole("heading", { name: "Kahindo Énergie Services" })).toBeInTheDocument();
+    expect(screen.getByText(/Revendeur agréé/)).toBeInTheDocument();
+  });
+
+  it("checks the meter, sells a token and shows it with the updated history", async () => {
+    localStorage.setItem("vse-session-reseller", "1"); // une session a déjà été ouverte sur ce navigateur
+    mocks.refreshResellerSession.mockResolvedValue({ access_token: "tok", reseller });
+    mocks.getResellerDashboard.mockResolvedValue({ reseller, stats, tariff: { cdf_per_kwh: 2500, cdf_per_usd: 2500 } });
+    mocks.getResellerSales.mockResolvedValue({ sales: [] });
+    mocks.lookupMeter.mockResolvedValue({ meter_code: "16985283225789916672", holder: "N. ALFAJIRI", registered: true, city: "Goma", locality: "Himbi", sector: "", can_notify: true });
+    mocks.sellCredit.mockResolvedValue({
+      id: 9, meter_code: "16985283225789916672", holder: "N. ALFAJIRI", amount_cdf: 5000, energy_kwh: 2,
+      customer_phone: "", token_used: false, created_at: "2026-12-01T12:00:00Z", token: "VSE.abc.def",
+      delivery: { household: "queued", customer: "skipped" }, stats: { ...stats, today_count: 1, today_amount_cdf: 5000 },
+    });
+    const user = userEvent.setup();
+    render(<Reseller />);
+
+    await screen.findByText("Vendre du crédit");
+    await user.type(screen.getByLabelText(/Code du compteur du client/), "16985283225789916672");
+    await user.click(screen.getByRole("button", { name: /Vérifier/ }));
+    expect(await screen.findByText("N. ALFAJIRI")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^5\s000$/ }));
+    expect(screen.getByText("2 kWh")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Émettre le token" }));
+    expect(mocks.sellCredit).toHaveBeenCalledWith({ meterCode: "16985283225789916672", amountCdf: 5000, customerPhone: "", sendWhatsapp: true });
+    expect(await screen.findByText("VSE.abc.def")).toBeInTheDocument();
+    expect(screen.getAllByText(/N. ALFAJIRI/).length).toBeGreaterThan(1); // historique mis à jour
+  });
+
+  it("locks selling while the application is pending", async () => {
+    localStorage.setItem("vse-session-reseller", "1"); // une session a déjà été ouverte sur ce navigateur
+    mocks.refreshResellerSession.mockResolvedValue({ access_token: "tok", reseller });
+    mocks.getResellerDashboard.mockResolvedValue({
+      reseller: { ...reseller, status: "PENDING", can_sell: false, status_label: "En attente de vérification" },
+      stats, tariff: { cdf_per_kwh: 2500, cdf_per_usd: 2500 },
+    });
+    mocks.getResellerSales.mockResolvedValue({ sales: [] });
+    render(<Reseller />);
+    expect(await screen.findByText("Dossier en cours de vérification")).toBeInTheDocument();
+    expect(screen.getByText("Vente verrouillée")).toBeInTheDocument();
+    expect(screen.getByLabelText(/Code du compteur du client/)).toBeDisabled();
+  });
+});

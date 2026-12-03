@@ -5,4 +5,6 @@ channels-redis==4.2.1
 daphne==4.1.2
 PyJWT==2.10.1
 cryptography==44.0.1
-# PostgreSQL (uniquement après la phase Business terminée) : ajouter psycopg2-binary
+drf-spectacular==0.28.0
+# Production : PostgreSQL (DATABASE_URL) et Redis (REDIS_URL, via channels-redis)
+psycopg[binary]==3.2.3

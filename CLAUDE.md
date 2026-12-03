@@ -1,0 +1,73 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project
+
+Academic final-year project (TFC): a prepaid smart-meter platform modeled on Virunga Energies. No physical meter is needed. A software simulator sends telemetry through the same signed HTTP pipeline that an ESP32 + GSM meter would use. Code, comments, UI strings and docs are in **French**, so keep new code consistent with that. `IMPLEMENTATION_STATUS.md` records what has actually been verified. `todo.md` and `SESSION_*.md` are working notes.
+
+## Commands
+
+Backend (Django, run from `backend/`, venv at `backend/.venv`, Windows paths):
+
+```bash
+.venv\Scripts\python manage.py migrate
+.venv\Scripts\python manage.py runserver                          # ASGI via daphne: HTTP + WebSocket on :8000
+.venv\Scripts\python manage.py simulate_meter --meter VSF-DEMO-ALF-001   # demo meter, telemetry every 5 s
+.venv\Scripts\python manage.py alert_sweep                        # periodic credit-threshold sweep (cron / Task Scheduler)
+.venv\Scripts\python manage.py purge_demo [--confirm]              # delete is_demo data (public demo secrets) before going live
+set DJANGO_TESTING=true && .venv\Scripts\python manage.py test energy                          # all backend tests
+set DJANGO_TESTING=true && .venv\Scripts\python manage.py test energy.tests_subscriber         # one module
+set DJANGO_TESTING=true && .venv\Scripts\python manage.py test energy.tests.SomeTestCase.test_x  # one test
+```
+
+`DJANGO_TESTING=true` is required for tests. It switches to an in-memory SQLite DB and disables real notification sends and DeepSeek calls.
+
+Frontend (pnpm, repo root):
+
+```bash
+pnpm install
+pnpm build            # vite build -> dist/public (Django serves it on /) + esbuild of the legacy Node server
+pnpm check            # tsc --noEmit
+pnpm test             # vitest run (server/** in node env, client/** in jsdom)
+pnpm vitest run client/src/lib/meterValidation.test.ts   # single test file
+pnpm vitest run -t "test name"                           # single test by name
+pnpm format           # prettier
+```
+
+For frontend development, run `pnpm dev` alongside Django. Both Vite and the Node dev server proxy `/api` and `/ws` to `VIRUNGA_API_TARGET` (default `http://127.0.0.1:8000`).
+
+## Architecture
+
+**Django is the single source of truth.** Every piece of data the UI shows comes from the `energy` app in `backend/`. The Node/Express/tRPC/Drizzle code in `server/`, `drizzle/` and `client/src/lib/trpc.ts` is legacy from the original project template. It now only runs the dev server and the proxy, and `/api/trpc` is not forwarded to Django. Don't add features there.
+
+Backend layout (`backend/energy/`):
+- `views.py`: all DRF endpoints. `config/urls.py` lists the routes, and its catch-all `frontend_file` serves `dist/public` for any non-`/api/` and non-`/ws/` path (SPA fallback).
+- `services.py`: the domain logic, which views should call rather than duplicate. It covers HMAC signing and verification (`sign_body`, `verify_signature`, `meter_secret`), manual or reseller tokens, the relay rule, recharge application and pending credits, credit thresholds and anomaly detection, energy plans, receipt PDFs, the rule-based assistant plus the DeepSeek fallback, and `notify_telemetry_refresh`, which pushes to the WebSocket.
+- `notifications.py`: email (SMTP, Gmail by default), SMS (Twilio, number or Messaging Service) and WhatsApp (Meta Cloud API v26.0 first, then Twilio). Business-initiated WhatsApp needs an approved template (`WHATSAPP_TEMPLATE_NAME` / `TWILIO_WHATSAPP_CONTENT_SID`, one `{{1}}` variable, newlines stripped by `template_parameter`). Transient errors (network, 408/429/5xx) are retried; every send is written to `NotificationLog` (admin: `/api/admin/notifications/`). Alerts respect the subscriber's email/WhatsApp opt-outs; tokens and test messages always go out. Resellers are notified on sign-up and on admin decisions (`notify_reseller`). `_post` refuses real calls under tests. `manage.py send_test_notification --phone … --email …` checks real keys and explains provider error codes (`explain_error`). Delivery receipts: `delivery_webhooks.py` (`/api/webhooks/whatsapp/` signed X-Hub-Signature-256 with `WHATSAPP_APP_SECRET`, `/api/webhooks/twilio/status/` signed X-Twilio-Signature) update `NotificationLog.delivery_status`.
+- `consumers.py` / `routing.py`: `/ws/telemetry/?token=<access JWT>`. A subscriber joins only its meter's group (`services.meter_group`), an admin the `telemetry` group, anonymous nobody. The socket only signals "refresh"; clients re-read over HTTP (polling is a fallback only). The channel layer is Redis when `REDIS_URL` is set (production), else `InMemoryChannelLayer` (single process only).
+- `authentication.py`: custom JWT. The access token lasts 8 h and the refresh token 30 days (12 h without "Rester connecté"). Each token carries a `domain_role` claim, and admin endpoints check `is_staff`.
+- `accounts.py`: subscriber and reseller auth. An account is **created once** with the meter code (20 digits) plus identity (nom, postnom optional, prénom), full address (ville/territoire, quartier, avenue, n° parcelle) and **two WhatsApp numbers** (two household contacts). Later logins use **nom + prénom + 8-character secret code** (letters + digits + a symbol, hashed with Django hashers; `secret_code_problems` is the rule). Homonyms are told apart by their code (`authenticate_by_name`; registration refuses a homonym reusing the same code). 5 wrong codes lock the account for 15 min (also enforced on `/api/payments/initiate/`, which requires `secret_code`). Refresh tokens are stored in `AuthSession` (single use, revoked on logout, refresh token only in the HTTP-only cookie). "Rester connecté" (`remember`, default true) gives a 30-day cookie; unticked gives a session cookie. `Subscriber` is the source of truth for the profile; `sync_meter_identity` is the only writer of `Meter.subscriber_*`. Use `require_subscriber_meter(request)` in subscriber views and `require_reseller(request)` in reseller views. Demo account: nom `ALFAJIRI`, prénom `Ndabereye`, code `Vse@2026` (meter code `16985283225789916672`).
+- `resellers.py`: reseller space (`/api/auth/reseller/*`, `/api/reseller/*`, `/api/admin/resellers/*`). Sign-up is multipart (business document required; location photo and GPS optional) and starts `PENDING`. Only `APPROVED` resellers can sell: a sale issues a signed manual token (`services.issue_manual_token`) recorded as `ResellerSale`. Uploads live in the private `MEDIA_ROOT` (`backend/media/`) and are served only to admins. The refresh cookie is `vse_reseller_refresh`. Demo reseller: `KAHINDO` / `Furaha` / `Rev#2026` (approved, `is_demo`).
+- `broadcasts.py`: admin outage/maintenance notices (raw input → AI or template draft → admin edits → publish to a sector or the whole network; `/api/admin/broadcasts/*`, subscribers see them in the dashboard snapshot).
+- `health.py`: `/api/health/` (app + DB, used by the Docker healthcheck). `checks.py`: deploy check `energy.E001` fails while `is_demo` data exists.
+- `management/commands/`: `simulate_meter` (store & forward via `device_storage.py`: persistent queue + local state under `backend/var/meters/`, batch resend, exponential backoff; `--outage-start/--outage-duration` simulate a network cut), `alert_sweep`, `purge_demo`.
+
+Key domain invariants (see README "Fonctionnement"):
+- **Telemetry** goes to `POST /api/iot/telemetry`, signed with HMAC-SHA256 over the **exact raw request bytes** in `X-Virunga-Signature` (`Meter.hmac_secret` if set, else `VIRUNGA_IOT_HMAC_SECRET`; without a key every request gets 401). Sign with `services.sign_body(body)`. Validation is strict: physical bounds, P≈V·I consistency, a ±10 min clock window, and a unique `message_id`, so a replay returns 409. Readings buffered during an outage go to `POST /api/iot/telemetry/batch` (≤200 records, ≤7 days old, per-record `stored/duplicate/rejected`). Rows keep the device time in `applied_at` (`synced_at` = reception), so "latest" queries must order by `applied_at`. Only the newest record updates live meter state.
+- **Credit delivery is at-least-once with idempotency.** Server-side recharges are offered as `credits` (with IDs) in every telemetry response until the meter acknowledges them via `credit_acks`. The meter is the authority for its local balance.
+- **Relay**: it opens at 0 kWh. Otherwise it follows the subscriber's last command, and an isolation request persists until the subscriber restores it.
+- **Payments** (PawaPay mobile money, Flutterwave card): a recharge stays pending until server-to-server confirmation matches status, reference, amount and currency (`payment_covers_recharge`).
+- **Credit alerts** `CREDIT_SEUIL_<n>` fire at 15/10/5/3/1 % of the last peak balance, once per threshold per recharge cycle. They are triggered on telemetry and by the `alert_sweep` safety net.
+- Demo data is flagged `is_demo=True`, and the dashboard snapshot shows `mode: "DEMO"`.
+
+Frontend (`client/src/`, React 19 + wouter + Tailwind 4 + shadcn/radix in `components/ui`):
+- There are three routes: `/`, which is `pages/Home.tsx` (a very large subscriber dashboard); `/revendeur`, which is `pages/Reseller.tsx` (reseller landing, 4-step sign-up, sales dashboard); and `/admin`, which is `pages/Admin.tsx` (includes reseller verification, `components/vse/AdminResellers.tsx`).
+- `lib/djangoEnergy.ts` is the typed client for the Django API (`DjangoSnapshot` mirrors `/api/dashboard/`) plus the WebSocket hook. The subscriber access JWT lives in sessionStorage under `virunga-subscriber-token`; the refresh token is only in the HTTP-only `vse_refresh` cookie. Login UI: `components/vse/SubscriberAuthDialog.tsx` (shared fields in `AuthFields.tsx`); top-up UI: `components/vse/RechargePanel.tsx`. The remembered nom/prénom (never the code) is in localStorage (`vse-remembered-subscriber` / `vse-remembered-reseller`). Reseller API client: `lib/resellerApi.ts`.
+- `components/vse/` holds the dashboard shell and panels.
+- `i18n/`: French is both the **source language** and the dictionary key. Wrap UI text as `t("Texte français")` and add `[english, swahili]` entries in `words.common.ts`, `words.home.ts`, `words.auth.ts` or `words.reseller.ts`. A missing entry falls back to the French text.
+- Path aliases: `@/` → `client/src`, `@shared/` → `shared/`.
+
+Production: `docker-compose.yml` (app + PostgreSQL + Redis + alert sweep), settings refuse to start without `DJANGO_SECRET_KEY` when not DEBUG; `DJANGO_HTTPS=true` behind TLS; PawaPay host switches with `PAWAPAY_ENV`. OpenAPI at `/api/docs/`. Do not claim affiliation with Virunga Energies (brand is "Virunga Smart Energy") without their written agreement.
+
+Environment variables go in `backend/.env` (see the README table). Without provider keys, the features degrade on purpose: payments return 503, notifications are skipped, and the assistant falls back to the rule engine.

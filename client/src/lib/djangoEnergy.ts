@@ -25,8 +25,13 @@ export type DjangoSnapshot = {
   estimate_hours: number;
   consumption: Array<{
     label: string;
+    date?: string;
     kwh: number;
     recharge?: "APP_PAIEMENT" | "SAISIE_MANUELLE";
+    /** Heure sans relevé : aucune courbe. */
+    no_data?: boolean;
+    /** Relevés manquants : énergie mesurée entre deux relevés, répartie (index estimé). */
+    estimated?: boolean;
   }>;
   consumption_daily: Array<{ label: string; kwh: number }> | null;
   consumption_weekly: Array<{
@@ -34,6 +39,16 @@ export type DjangoSnapshot = {
     date?: string;
     kwh: number;
   }> | null;
+  broadcasts?: Array<{
+    id: number;
+    kind: "COUPURE" | "MAINTENANCE" | "INFORMATION";
+    title: string;
+    body: string;
+    starts_at: string | null;
+    ends_at: string | null;
+    published_at: string | null;
+    sector: string | null;
+  }>;
   credit?: {
     percent: number | null;
     reference_kwh: number;
@@ -50,6 +65,7 @@ export type DjangoSnapshot = {
   }> | null;
   last_telemetry_at: string | null;
   budget: { used_kwh: number; limit_kwh: number };
+  energy_plans?: EnergyPlanState[];
   recharges: Array<{
     id: string;
     source: "APP_PAIEMENT" | "SAISIE_MANUELLE";
@@ -68,19 +84,147 @@ export type DjangoSnapshot = {
 export type NotificationChannel = "email" | "sms" | "whatsapp";
 export type ChannelState = "ready" | "no_contact" | "not_configured";
 
+/**
+ * Programme d'énergie : objectif de kWh défini par l'abonné
+ * (« aujourd'hui 10 kWh » ou « de 18 h à 22 h, 2 kWh »).
+ * Le suivi (consommé, reste, état) est calculé par le serveur à partir des
+ * télémétries réelles — le front n'invente aucune valeur.
+ */
+export type EnergyPlanMode = "DAILY" | "WINDOW";
+
+export type EnergyPlanState = {
+  id: number;
+  mode: EnergyPlanMode;
+  target_kwh: number;
+  warning_percentage: number;
+  start_hour: number | null;
+  end_hour: number | null;
+  is_active: boolean;
+  period_label: string;
+  period_start: string;
+  period_end: string;
+  consumed_kwh: number;
+  remaining_kwh: number;
+  percent: number;
+  exceeded: boolean;
+  near_limit: boolean;
+  elapsed_percent: number | null;
+  projection_kwh: number | null;
+  status:
+    | "DEPASSE"
+    | "PROCHE"
+    | "EN_COURS"
+    | "A_VENIR"
+    | "TERMINE"
+    | "INACTIF";
+  message: string;
+};
+
+export type EnergyPlanSnapshot = {
+  plans: EnergyPlanState[];
+  max_plans: number;
+  modes: Array<{ code: EnergyPlanMode; label: string }>;
+};
+
+export type EnergyPlanInput = {
+  mode: EnergyPlanMode;
+  target_kwh: number;
+  start_hour?: number | null;
+  end_hour?: number | null;
+  warning_percentage?: number;
+};
+
+// Connexion (après la création du compte) : nom + prénom + code secret.
 export type SubscriberLogin = {
-  firstName: string;
   lastName: string;
+  firstName: string;
+  secretCode: string;
+  remember: boolean;
+};
+
+// Création du compte (première fois) : le code compteur à 20 chiffres prouve la
+// possession du compteur ; il n'est plus demandé ensuite.
+export type SubscriberRegistration = {
   meterCode: string;
+  lastName: string;
+  middleName?: string;
+  firstName: string;
+  city: string;
+  locality?: string;
+  avenue: string;
+  parcelNumber: string;
+  landmark?: string;
+  phone: string;
+  responsible1Name?: string;
+  phone2: string;
+  responsible2Name?: string;
   email?: string;
-  phone?: string;
-  address?: string;
+  secretCode: string;
+  remember: boolean;
 };
 
 export type SubscriberSession = {
   accessToken: string;
-  subscriber: { firstName: string; lastName: string; meterId: string };
+  subscriber: {
+    firstName: string;
+    lastName: string;
+    meterId: string;
+    meterCode: string;
+  };
 };
+
+// --- Identité mémorisée sur l'appareil (« Rester connecté ») ---
+// Seuls le nom et le prénom sont gardés (jamais le code secret) : à la visite
+// suivante, l'abonné n'a plus qu'à saisir son code.
+export type RememberedIdentity = { lastName: string; firstName: string };
+
+export function getRememberedIdentity(
+  key: "subscriber" | "reseller"
+): RememberedIdentity | null {
+  try {
+    const raw = localStorage.getItem(`vse-remembered-${key}`);
+    if (!raw) return null;
+    const value = JSON.parse(raw) as Partial<RememberedIdentity>;
+    return value.lastName && value.firstName
+      ? { lastName: value.lastName, firstName: value.firstName }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setRememberedIdentity(
+  key: "subscriber" | "reseller",
+  identity: RememberedIdentity | null
+) {
+  try {
+    if (identity)
+      localStorage.setItem(`vse-remembered-${key}`, JSON.stringify(identity));
+    else localStorage.removeItem(`vse-remembered-${key}`);
+  } catch {
+    // Stockage indisponible (navigation privée) : la connexion reste possible.
+  }
+}
+
+// Indice « une session a été ouverte sur ce navigateur » (aucun secret : le jeton reste
+// dans le cookie HTTP-only). Sans lui, la reconnexion automatique n'est pas tentée : un
+// visiteur qui ne s'est jamais connecté ne déclenche plus de requête 401 à chaque visite.
+export function hasSessionHint(key: "subscriber" | "reseller"): boolean {
+  try {
+    return localStorage.getItem(`vse-session-${key}`) === "1";
+  } catch {
+    return true; // stockage indisponible : on tente la reconnexion comme avant
+  }
+}
+
+export function setSessionHint(key: "subscriber" | "reseller", active: boolean) {
+  try {
+    if (active) localStorage.setItem(`vse-session-${key}`, "1");
+    else localStorage.removeItem(`vse-session-${key}`);
+  } catch {
+    // Navigation privée : sans effet.
+  }
+}
 
 export type LocalNews = {
   id: number;
@@ -146,6 +290,51 @@ const DEMO_SNAPSHOT: DjangoSnapshot = {
   ],
   last_telemetry_at: "2026-08-24T10:24:26Z",
   budget: { used_kwh: 12.8, limit_kwh: 40 },
+  energy_plans: [
+    {
+      id: 1,
+      mode: "DAILY",
+      target_kwh: 10,
+      warning_percentage: 80,
+      start_hour: null,
+      end_hour: null,
+      is_active: true,
+      period_label: "aujourd'hui",
+      period_start: "",
+      period_end: "",
+      consumed_kwh: 6.4,
+      remaining_kwh: 3.6,
+      percent: 64,
+      exceeded: false,
+      near_limit: false,
+      elapsed_percent: 72,
+      projection_kwh: 8.9,
+      status: "EN_COURS",
+      message: "6.40 kWh consommés sur 10 kWh aujourd'hui, il reste 3.60 kWh.",
+    },
+    {
+      id: 2,
+      mode: "WINDOW",
+      target_kwh: 2,
+      warning_percentage: 80,
+      start_hour: 18,
+      end_hour: 22,
+      is_active: true,
+      period_label: "de 18:00 à 22:00",
+      period_start: "",
+      period_end: "",
+      consumed_kwh: 1.8,
+      remaining_kwh: 0.2,
+      percent: 90,
+      exceeded: false,
+      near_limit: true,
+      elapsed_percent: 85,
+      projection_kwh: 2.1,
+      status: "PROCHE",
+      message:
+        "Objectif presque atteint : 1.80 kWh sur 2 kWh de 18:00 à 22:00, il reste 0.20 kWh.",
+    },
+  ],
   recharges: [
     { id: "demo-app", source: "APP_PAIEMENT", energy_kwh: 10 },
     { id: "demo-manual", source: "SAISIE_MANUELLE", energy_kwh: 5 },
@@ -156,18 +345,65 @@ function authHeaders(accessToken?: string): Record<string, string> {
   return accessToken ? { Authorization: `Bearer ${accessToken}` } : {};
 }
 
-async function parseJson<T>(response: Response): Promise<T> {
-  const content = (await response.json().catch(() => ({}))) as T & {
-    detail?: string;
-  };
-  if (!response.ok)
-    throw new Error(content.detail || "Le serveur Django a refusé la requête.");
+// Erreur d'API exploitable par l'interface : statut HTTP, code métier
+// (secret_invalid, secret_locked, secret_not_set…), essais restants, délai de blocage et
+// erreurs par champ renvoyées par DRF ({"pin": ["…"]}).
+export class ApiError extends Error {
+  status: number;
+  code?: string;
+  remainingAttempts?: number;
+  retryAfter?: number;
+  fieldErrors: Record<string, string>;
+
+  constructor(
+    message: string,
+    status: number,
+    body: Record<string, unknown> = {}
+  ) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = typeof body.code === "string" ? body.code : undefined;
+    this.remainingAttempts =
+      typeof body.remaining_attempts === "number"
+        ? body.remaining_attempts
+        : undefined;
+    this.retryAfter =
+      typeof body.retry_after === "number" ? body.retry_after : undefined;
+    this.fieldErrors = {};
+    for (const [key, value] of Object.entries(body)) {
+      if (Array.isArray(value) && typeof value[0] === "string")
+        this.fieldErrors[key] = value[0];
+    }
+  }
+}
+
+export async function parseJson<T>(response: Response): Promise<T> {
+  const content = (await response.json().catch(() => ({}))) as T &
+    Record<string, unknown> & { detail?: string };
+  if (!response.ok) {
+    const fieldErrors = new ApiError("", response.status, content).fieldErrors;
+    const firstField =
+      fieldErrors.non_field_errors ?? Object.values(fieldErrors)[0];
+    const message =
+      (typeof content.detail === "string" && content.detail) ||
+      firstField ||
+      (response.status === 429
+        ? "Trop de tentatives : patientez une minute avant de réessayer."
+        : "Le serveur Django a refusé la requête.");
+    throw new ApiError(message, response.status, content);
+  }
   return content;
 }
 
 type AuthResponse = {
   access_token?: string;
-  subscriber?: { first_name?: string; last_name?: string; meter_id?: string };
+  subscriber?: {
+    first_name?: string;
+    last_name?: string;
+    meter_id?: string;
+    meter_code?: string;
+  };
 };
 
 // Lecture défensive de la réponse d'authentification : un corps inattendu (proxy,
@@ -175,7 +411,7 @@ type AuthResponse = {
 // « Cannot read properties of undefined (reading 'first_name') ».
 function toSession(
   data: AuthResponse | null | undefined,
-  fallback?: { firstName: string; lastName: string }
+  fallback?: { firstName?: string; lastName?: string }
 ): SubscriberSession {
   if (!data?.access_token)
     throw new Error("Réponse de connexion incomplète : jeton d'accès absent.");
@@ -185,30 +421,79 @@ function toSession(
       firstName: data.subscriber?.first_name ?? fallback?.firstName ?? "",
       lastName: data.subscriber?.last_name ?? fallback?.lastName ?? "",
       meterId: data.subscriber?.meter_id ?? "",
+      meterCode: data.subscriber?.meter_code ?? "",
     },
   };
   sessionStorage.setItem(SUBSCRIBER_TOKEN_KEY, session.accessToken);
+  setSessionHint("subscriber", true);
   return session;
 }
 
 export async function loginSubscriber(
   input: SubscriberLogin
 ): Promise<SubscriberSession> {
-  const body: Record<string, unknown> = {
-    first_name: input.firstName,
-    last_name: input.lastName,
-    meter_code: input.meterCode,
-  };
-  if (input.email) body.email = input.email;
-  if (input.phone) body.phone = input.phone;
-  if (input.address) body.address = input.address;
   const response = await fetch("/api/auth/subscriber/login/", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({
+      last_name: input.lastName,
+      first_name: input.firstName,
+      secret_code: input.secretCode,
+      remember: input.remember,
+    }),
+  });
+  const session = toSession(await parseJson<AuthResponse>(response));
+  setRememberedIdentity(
+    "subscriber",
+    input.remember
+      ? { lastName: input.lastName, firstName: input.firstName }
+      : null
+  );
+  return session;
+}
+
+// Inscription à l'espace abonné : le code compteur à 20 chiffres est FOURNI par
+// Virunga (aucun compteur n'est créé ici). L'e-mail et le numéro WhatsApp saisis
+// deviennent les destinataires des alertes automatiques de seuil de crédit.
+export async function registerSubscriber(
+  input: SubscriberRegistration
+): Promise<SubscriberSession> {
+  const body = {
+    meter_code: input.meterCode,
+    last_name: input.lastName,
+    middle_name: input.middleName ?? "",
+    first_name: input.firstName,
+    city: input.city,
+    locality: input.locality ?? "",
+    avenue: input.avenue,
+    parcel_number: input.parcelNumber,
+    landmark: input.landmark ?? "",
+    phone: input.phone,
+    responsible_1_name: input.responsible1Name ?? "",
+    phone_2: input.phone2,
+    responsible_2_name: input.responsible2Name ?? "",
+    email: input.email ?? "",
+    secret_code: input.secretCode,
+    remember: input.remember,
+  };
+  const response = await fetch("/api/auth/subscriber/register/", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     credentials: "include",
     body: JSON.stringify(body),
   });
-  return toSession(await parseJson<AuthResponse>(response), input);
+  const session = toSession(await parseJson<AuthResponse>(response), {
+    firstName: input.firstName,
+    lastName: input.lastName,
+  });
+  setRememberedIdentity(
+    "subscriber",
+    input.remember
+      ? { lastName: input.lastName, firstName: input.firstName }
+      : null
+  );
+  return session;
 }
 
 // Reconnexion automatique : le cookie persistant vse_refresh (HTTP-only) permet de
@@ -220,7 +505,12 @@ export async function refreshSubscriberSession(): Promise<SubscriberSession> {
     credentials: "include",
     body: JSON.stringify({}),
   });
-  return toSession(await parseJson<AuthResponse>(response));
+  try {
+    return toSession(await parseJson<AuthResponse>(response));
+  } catch (error) {
+    setSessionHint("subscriber", false); // cookie expiré ou révoqué
+    throw error;
+  }
 }
 
 let pendingRefresh: Promise<SubscriberSession> | null = null;
@@ -264,11 +554,12 @@ export async function logoutSubscriber(): Promise<void> {
   } catch {
     // Le cookie est effacé côté serveur ; on nettoie également localement.
   }
-  sessionStorage.removeItem(SUBSCRIBER_TOKEN_KEY);
+  clearSubscriberSession();
 }
 
 export function clearSubscriberSession() {
   sessionStorage.removeItem(SUBSCRIBER_TOKEN_KEY);
+  setSessionHint("subscriber", false);
 }
 
 export function getSubscriberToken() {
@@ -303,6 +594,7 @@ export function useDjangoDashboard(
   );
   const [error, setError] = useState<Error | null>(null);
   const [isLoading, setLoading] = useState(!allowDemo);
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const loadRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
@@ -327,6 +619,7 @@ export function useDjangoDashboard(
         if (!active) return;
         setData(next);
         setError(null);
+        setUpdatedAt(new Date());
       } catch (cause) {
         if (!active) return;
         setError(
@@ -339,16 +632,29 @@ export function useDjangoDashboard(
       }
     };
     loadRef.current = load;
-    load();
-    const timer = window.setInterval(load, 5000);
+    let lastLoad = 0;
+    const loadNow = () => {
+      lastLoad = Date.now();
+      void load();
+    };
+    loadNow();
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    // Le jeton d'accès abonne la socket au SEUL groupe de ce compteur : le
+    // tableau de bord n'est plus rechargé pour la télémétrie des autres abonnés.
     const socket = new WebSocket(
-      `${protocol}//${window.location.host}/ws/telemetry/`
+      `${protocol}//${window.location.host}/ws/telemetry/?token=${encodeURIComponent(getSubscriberToken() ?? accessToken)}`
     );
+    // Avant : sondage toutes les 5 s EN PLUS du WebSocket (double chargement).
+    // Désormais le WebSocket déclenche la lecture ; le sondage n'est qu'un filet
+    // de sécurité (5 s si la socket est fermée, 30 s si elle est ouverte).
+    const timer = window.setInterval(() => {
+      const live = socket.readyState === WebSocket.OPEN;
+      if (!live || Date.now() - lastLoad >= 30000) loadNow();
+    }, 5000);
     socket.onmessage = event => {
       try {
         const message = JSON.parse(event.data) as { type?: string };
-        if (message.type === "telemetry.refresh") load();
+        if (message.type === "telemetry.refresh") loadNow();
       } catch {
         // Les messages non JSON ne modifient pas l’état du dashboard.
       }
@@ -361,7 +667,255 @@ export function useDjangoDashboard(
   }, [accessToken, allowDemo]);
 
   const refresh = () => loadRef.current?.();
-  return { data, error, isLoading, refresh };
+  return { data, error, isLoading, refresh, updatedAt };
+}
+
+export type DjangoDeviceState =
+  | "CONNECTE"
+  | "HORS_LIGNE"
+  | "EN_ATTENTE"
+  | "INACTIF"
+  | "ERREUR";
+
+export type DjangoDevice = {
+  id: string;
+  name: string;
+  kind: string;
+  detail: string;
+  state: DjangoDeviceState;
+  connection: string;
+  last_activity: string | null;
+  last_activity_label: string;
+  origin: string;
+};
+
+export type DevicesSnapshot = {
+  meter_id: string;
+  count: number;
+  online: number;
+  devices: DjangoDevice[];
+};
+
+export type DjangoConsumptionPoint = {
+  label: string;
+  date?: string;
+  kwh: number;
+  recharge?: string;
+  no_data?: boolean;
+  estimated?: boolean;
+};
+
+export type DjangoConsumptionSeries = {
+  period: string;
+  label: string;
+  granularity: "hour" | "day";
+  from: string;
+  to: string;
+  days: number;
+  total_kwh: number;
+  max_kwh: number;
+  points: DjangoConsumptionPoint[];
+};
+
+/** Aperçu hors connexion : appareils déduits des champs du compteur de démonstration. */
+const DEMO_DEVICES: DevicesSnapshot = {
+  meter_id: DEMO_SNAPSHOT.meter.id,
+  count: 3,
+  online: 3,
+  devices: [
+    {
+      id: DEMO_SNAPSHOT.meter.id,
+      name: "Compteur prépayé",
+      kind: "Compteur d'énergie",
+      detail: DEMO_SNAPSHOT.meter.firmware_version,
+      state: "CONNECTE",
+      connection: `GSM ${DEMO_SNAPSHOT.meter.signal_strength} % · excellent`,
+      last_activity: DEMO_SNAPSHOT.last_telemetry_at ?? null,
+      last_activity_label: "il y a 6 s",
+      origin: "device_status · signal_gsm · dernière télémétrie",
+    },
+    {
+      id: `${DEMO_SNAPSHOT.meter.id}-GSM`,
+      name: "Module de communication",
+      kind: "GSM / GPRS",
+      detail: `GSM ${DEMO_SNAPSHOT.meter.signal_strength} % · excellent`,
+      state: "CONNECTE",
+      connection: "Dernière télémétrie il y a 6 s",
+      last_activity: DEMO_SNAPSHOT.last_telemetry_at ?? null,
+      last_activity_label: "il y a 6 s",
+      origin: "fraîcheur de la télémétrie (seuil 2 min) · signal_gsm",
+    },
+    {
+      id: `${DEMO_SNAPSHOT.meter.id}-RELAY`,
+      name: "Relais / contacteur",
+      kind: "Coupure d'alimentation",
+      detail: "Fermé (alimentation active)",
+      state: "CONNECTE",
+      connection: "Aucune commande enregistrée",
+      last_activity: DEMO_SNAPSHOT.last_telemetry_at ?? null,
+      last_activity_label: "il y a 6 s",
+      origin: "Meter.relay_status · RelayCommand",
+    },
+  ],
+};
+
+export function useDjangoDevices(
+  accessToken?: string | null,
+  allowDemo = false
+) {
+  const [data, setData] = useState<DevicesSnapshot | null>(
+    allowDemo ? DEMO_DEVICES : null
+  );
+  const [error, setError] = useState<Error | null>(null);
+  const [isLoading, setLoading] = useState(!allowDemo);
+
+  useEffect(() => {
+    let active = true;
+    if (!accessToken) {
+      if (!allowDemo) {
+        setError(new Error("Session abonné absente ou expirée."));
+        setLoading(false);
+      }
+      return () => {
+        active = false;
+      };
+    }
+    const load = async () => {
+      try {
+        const response = await authorizedFetch(accessToken, "/api/devices/", {});
+        const next = await parseJson<DevicesSnapshot>(response);
+        if (!active) return;
+        setData(next);
+        setError(null);
+      } catch (cause) {
+        if (!active) return;
+        setError(
+          cause instanceof Error
+            ? cause
+            : new Error("Liste des appareils indisponible.")
+        );
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    load();
+    const timer = window.setInterval(load, 15000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [accessToken, allowDemo]);
+
+  return { data, error, isLoading };
+}
+
+/** Séries de consommation de la période choisie (données persistées, sans extrapolation). */
+export function useDjangoConsumption(
+  accessToken: string | null | undefined,
+  period: "24h" | "7j" | "30j" | "custom",
+  from: string,
+  to: string,
+  allowDemo = false
+) {
+  const [data, setData] = useState<DjangoConsumptionSeries | null>(null);
+  const [error, setError] = useState<Error | null>(null);
+  const [isLoading, setLoading] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const demoFallback = (): DjangoConsumptionSeries | null => {
+      if (period === "24h") {
+        return {
+          period,
+          label: "Dernières 24 h",
+          granularity: "hour",
+          from: "",
+          to: "",
+          days: 1,
+          total_kwh: DEMO_SNAPSHOT.consumption.reduce(
+            (sum, point) => sum + Number(point.kwh || 0),
+            0
+          ),
+          max_kwh: Math.max(
+            ...DEMO_SNAPSHOT.consumption.map(point => Number(point.kwh || 0))
+          ),
+          points: DEMO_SNAPSHOT.consumption.map(point => ({
+            label: point.label,
+            kwh: point.kwh,
+            recharge: point.recharge ?? undefined,
+          })),
+        };
+      }
+      if (period === "7j") {
+        const weekly = DEMO_SNAPSHOT.consumption_weekly ?? [];
+        return {
+          period,
+          label: "7 derniers jours",
+          granularity: "day",
+          from: "",
+          to: "",
+          days: 7,
+          total_kwh: weekly.reduce((sum, point) => sum + Number(point.kwh || 0), 0),
+          max_kwh: Math.max(...weekly.map(point => Number(point.kwh || 0))),
+          points: weekly.map(point => ({
+            label: point.label,
+            date: point.date,
+            kwh: point.kwh,
+          })),
+        };
+      }
+      return null;
+    };
+
+    if (!accessToken) {
+      if (!allowDemo) {
+        setData(null);
+        return () => {
+          active = false;
+        };
+      }
+      setData(demoFallback());
+      setLoading(false);
+      return () => {
+        active = false;
+      };
+    }
+    if (period === "custom" && (!from || !to)) {
+      setData(null);
+      return () => {
+        active = false;
+      };
+    }
+    const url =
+      period === "custom"
+        ? `/api/consumption/?period=custom&from=${from}&to=${to}`
+        : `/api/consumption/?period=${period}`;
+    setLoading(true);
+    const load = async () => {
+      try {
+        const response = await authorizedFetch(accessToken, url, {});
+        const next = await parseJson<DjangoConsumptionSeries>(response);
+        if (!active) return;
+        setData(next);
+        setError(null);
+      } catch (cause) {
+        if (!active) return;
+        setError(
+          cause instanceof Error
+            ? cause
+            : new Error("Série de consommation indisponible.")
+        );
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    load();
+    return () => {
+      active = false;
+    };
+  }, [accessToken, period, from, to, allowDemo]);
+
+  return { data, error, isLoading };
 }
 
 export function useLocalNews() {
@@ -422,9 +976,14 @@ export async function initiatePayment(
   accessToken: string,
   provider: "pawapay" | "flutterwave",
   amountCdf: number,
-  opts?: { phoneNumber?: string; network?: string }
+  opts: { secretCode: string; phoneNumber?: string; network?: string }
 ) {
-  const body: Record<string, unknown> = { provider, amount_cdf: amountCdf };
+  // Le code secret valide l'achat ; il est vérifié côté serveur (jamais côté client).
+  const body: Record<string, unknown> = {
+    provider,
+    amount_cdf: amountCdf,
+    secret_code: opts.secretCode,
+  };
   if (opts?.phoneNumber) body.phone_number = opts.phoneNumber;
   if (opts?.network) body.network = opts.network;
   const response = await authorizedFetch(
@@ -517,6 +1076,96 @@ export async function updateBudget(accessToken: string, limitKwh: number) {
   }>(response);
 }
 
+/** Objectifs de consommation (« je veux utiliser X kWh aujourd'hui / sur une plage »). */
+export async function getEnergyPlans(accessToken: string) {
+  const response = await authorizedFetch(accessToken, "/api/energy-plans/", {});
+  return parseJson<EnergyPlanSnapshot>(response);
+}
+
+export async function createEnergyPlan(
+  accessToken: string,
+  input: EnergyPlanInput
+) {
+  const response = await authorizedFetch(accessToken, "/api/energy-plans/", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  return parseJson<EnergyPlanState>(response);
+}
+
+export async function patchEnergyPlan(
+  accessToken: string,
+  planId: number,
+  patch: Partial<EnergyPlanInput> & { is_active?: boolean }
+) {
+  const response = await authorizedFetch(
+    accessToken,
+    `/api/energy-plans/${planId}/`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    }
+  );
+  return parseJson<EnergyPlanState>(response);
+}
+
+export async function deleteEnergyPlan(accessToken: string, planId: number) {
+  await authorizedFetch(accessToken, `/api/energy-plans/${planId}/`, {
+    method: "DELETE",
+  });
+}
+
+/**
+ * Suivi des programmes d'énergie, rechargé périodiquement : la progression est
+ * recalculée par le serveur sur les relevés réels du compteur.
+ */
+export function useDjangoEnergyPlans(
+  accessToken?: string | null,
+  refreshKey = 0
+) {
+  const [data, setData] = useState<EnergyPlanSnapshot | null>(null);
+  const [error, setError] = useState<Error | null>(null);
+  const [isLoading, setLoading] = useState(Boolean(accessToken));
+
+  useEffect(() => {
+    let active = true;
+    if (!accessToken) {
+      setData(null);
+      setLoading(false);
+      return () => {
+        active = false;
+      };
+    }
+    const load = async () => {
+      try {
+        const next = await getEnergyPlans(accessToken);
+        if (!active) return;
+        setData(next);
+        setError(null);
+      } catch (cause) {
+        if (!active) return;
+        setError(
+          cause instanceof Error
+            ? cause
+            : new Error("Programmes d'énergie indisponibles.")
+        );
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    load();
+    const timer = window.setInterval(load, 10000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [accessToken, refreshKey]);
+
+  return { data, error, isLoading };
+}
+
 export async function downloadReceiptPdf(
   accessToken: string,
   rechargeId: string
@@ -540,6 +1189,7 @@ export type SubscriberProfile = {
   meter_id: string;
   email: string;
   phone: string;
+  phone_2?: string;
   address: string;
   channels: Record<NotificationChannel, ChannelState>;
 };
@@ -551,7 +1201,7 @@ export async function getProfile(accessToken: string) {
 
 export async function updateProfile(
   accessToken: string,
-  contact: { email?: string; phone?: string; address?: string }
+  contact: { email?: string; phone?: string; phone_2?: string; address?: string }
 ) {
   const response = await authorizedFetch(accessToken, "/api/profile/", {
     method: "POST",
@@ -564,10 +1214,11 @@ export async function updateProfile(
     detail?: string;
     email?: string | string[];
     phone?: string | string[];
+    phone_2?: string | string[];
   };
   if (!response.ok) {
     // Erreurs de validation DRF : { champ: ["message"] }
-    const fieldError = [content.phone, content.email].find(Array.isArray) as
+    const fieldError = [content.phone, content.phone_2, content.email].find(Array.isArray) as
       | string[]
       | undefined;
     throw new Error(
@@ -606,6 +1257,7 @@ export type AdminOverview = {
   onlineMeters: number;
   lowBalanceMeters: number;
   openAlerts: number;
+  fraudAttempts30d?: number;
   sectors: Array<{
     name: string;
     territory: string;

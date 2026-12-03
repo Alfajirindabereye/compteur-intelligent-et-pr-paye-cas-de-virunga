@@ -32,19 +32,28 @@ const dashboard = {
     { label: "Samedi", kwh: 1.8 },
     { label: "Dimanche", kwh: 1.3 },
   ],
+  recharges: [
+    { id: "r1", source: "APP_PAIEMENT", energy_kwh: 10, status: "APPLIQUE" },
+    { id: "r2", source: "SAISIE_MANUELLE", energy_kwh: 5, status: "APPLIQUE" },
+  ],
   relay_command: null,
 };
 
 const mocks = vi.hoisted(() => ({
-  loginSubscriber: vi.fn().mockResolvedValue({ accessToken: "subscriber-token", subscriber: { firstName: "Amani", lastName: "Kambale", meterId: "VSF-000001" } }),
+  loginSubscriber: vi.fn().mockResolvedValue({ accessToken: "subscriber-token", subscriber: { firstName: "Amani", lastName: "Kambale", meterId: "VSF-000001", meterCode: "12345678901234567890" } }),
   requestRelayCommand: vi.fn().mockResolvedValue({ id: 1, status: "PENDING", desired_state: "OFF" }),
   refreshSubscriberSession: vi.fn().mockRejectedValue(new Error("Aucune session persistante")),
+  registerSubscriber: vi.fn().mockResolvedValue({ accessToken: "subscriber-token", subscriber: { firstName: "Ndabereye", lastName: "Alfajiri", meterId: "VSF-DEMO-ALF-001", meterCode: "16985283225789916672" } }),
   acknowledgeAlert: vi.fn().mockResolvedValue({ acknowledged: true, open_alerts: 0 }),
   extra: {} as Record<string, unknown>,
 }));
 
 vi.mock("@/lib/djangoEnergy", () => ({
+  ApiError: class ApiError extends Error {},
   clearSubscriberSession: vi.fn(),
+  hasSessionHint: vi.fn(() => true),
+  getRememberedIdentity: vi.fn(() => null),
+  setRememberedIdentity: vi.fn(),
   getProfile: vi.fn().mockResolvedValue({ email: "", phone: "", channels: { email: "not_configured", sms: "not_configured", whatsapp: "not_configured" } }),
   updateProfile: vi.fn(),
   sendTestNotification: vi.fn(),
@@ -52,14 +61,63 @@ vi.mock("@/lib/djangoEnergy", () => ({
   logoutSubscriber: vi.fn().mockResolvedValue(undefined),
   refreshSubscriberSession: mocks.refreshSubscriberSession,
   loginSubscriber: mocks.loginSubscriber,
+  registerSubscriber: mocks.registerSubscriber,
   requestRelayCommand: mocks.requestRelayCommand,
   useDjangoDashboard: () => ({ data: { ...dashboard, ...mocks.extra, relay_command: mocks.requestRelayCommand.mock.calls.length ? { id: 1, status: "PENDING", desired_state: "OFF" } : null }, isLoading: false, error: null }),
+  useDjangoDevices: () => ({ data: null, isLoading: false, error: null }),
+  useDjangoConsumption: () => ({ data: null, isLoading: false, error: null }),
+  useDjangoEnergyPlans: () => ({
+    data: {
+      plans: [
+        {
+          id: 1,
+          mode: "DAILY",
+          target_kwh: 10,
+          warning_percentage: 80,
+          start_hour: null,
+          end_hour: null,
+          is_active: true,
+          period_label: "aujourd'hui",
+          period_start: "",
+          period_end: "",
+          consumed_kwh: 6.4,
+          remaining_kwh: 3.6,
+          percent: 64,
+          exceeded: false,
+          near_limit: false,
+          elapsed_percent: 72,
+          projection_kwh: 8.9,
+          status: "EN_COURS",
+          message: "6.40 kWh consommés sur 10 kWh aujourd'hui, il reste 3.60 kWh.",
+        },
+      ],
+      max_plans: 10,
+      modes: [
+        { code: "DAILY", label: "Aujourd'hui" },
+        { code: "WINDOW", label: "Plage horaire" },
+      ],
+    },
+    isLoading: false,
+    error: null,
+  }),
+  createEnergyPlan: vi.fn(),
+  patchEnergyPlan: vi.fn(),
+  deleteEnergyPlan: vi.fn(),
   useLocalNews: () => ({ data: [], isLoading: false, error: null }),
 }));
+
+// Connexion abonné (après la création du compte) : nom + prénom + code secret.
+async function signIn(user: ReturnType<typeof userEvent.setup>) {
+  await user.type(screen.getByLabelText("Nom"), "Kambale");
+  await user.type(screen.getByLabelText("Prénom"), "Amani");
+  await user.type(screen.getByLabelText("Code secret"), "Kiv@2580");
+  await user.click(screen.getByRole("button", { name: "Se connecter" }));
+}
 
 afterEach(() => {
   cleanup();
   mocks.loginSubscriber.mockClear();
+  mocks.registerSubscriber.mockClear();
   mocks.requestRelayCommand.mockClear();
   mocks.refreshSubscriberSession.mockReset();
   mocks.extra = {};
@@ -74,26 +132,93 @@ describe("public and subscriber UI", () => {
 
     expect(screen.getByRole("link", { name: "Accueil" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Espace Abonné/i }));
-    await user.click(screen.getByRole("button", { name: /Accéder à mon espace sécurisé/i }));
-    expect(screen.getByText("Code invalide.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Se connecter" }));
+    expect(screen.getByText("Le nom est requis.")).toBeInTheDocument();
+    expect(screen.getByText("Saisissez votre code secret.")).toBeInTheDocument();
+    // Le champ en erreur est signalé aux technologies d'assistance.
+    expect(screen.getByLabelText("Nom")).toHaveAttribute("aria-invalid", "true");
 
-    await user.type(screen.getByLabelText("Nom"), "Kambale");
-    await user.type(screen.getByLabelText("Prénom"), "Amani");
-    await user.type(screen.getByLabelText("Code du compteur"), "12345678901234567890");
-    await user.click(screen.getByRole("button", { name: /Accéder à mon espace sécurisé/i }));
+    await signIn(user);
 
-    expect(await screen.findByText("État du compteur et crédit prépayé")).toBeInTheDocument();
-    expect(mocks.loginSubscriber).toHaveBeenCalledWith({ firstName: "Amani", lastName: "Kambale", meterCode: "12345678901234567890" });
+    expect(
+      await screen.findByRole("heading", { name: "Tableau de bord" })
+    ).toBeInTheDocument();
+    expect(mocks.loginSubscriber).toHaveBeenCalledWith({ lastName: "Kambale", firstName: "Amani", secretCode: "Kiv@2580", remember: true });
+  });
+
+  it("creates a subscriber account in four steps and enters the dashboard", async () => {
+    const user = userEvent.setup();
+    render(<Home />);
+    await user.click(screen.getByRole("button", { name: /Espace Abonné/i }));
+
+    // Onglet « Se connecter » par défaut : le code compteur n'y est plus demandé.
+    expect(screen.queryByLabelText("Code du compteur")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: /Créer mon compte/i }));
+
+    // Étape 1 : compteur + identité (le postnom est facultatif).
+    await user.click(screen.getByRole("button", { name: "Continuer" }));
+    expect(screen.getByText("Le code compteur doit contenir exactement 20 chiffres.")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Code du compteur"), "16985283225789916672");
+    expect(screen.getByLabelText("Code du compteur")).toHaveValue("1698 5283 2257 8991 6672");
+    await user.type(screen.getByLabelText("Nom"), "Alfajiri");
+    await user.type(screen.getByLabelText("Prénom"), "Ndabereye");
+    await user.click(screen.getByRole("button", { name: "Continuer" }));
+
+    // Étape 2 : adresse complète.
+    await user.type(screen.getByLabelText("Ville ou territoire"), "Goma");
+    await user.type(screen.getByLabelText("Avenue"), "du Lac");
+    await user.type(screen.getByLabelText("N° parcelle"), "12");
+    await user.click(screen.getByRole("button", { name: "Continuer" }));
+
+    // Étape 3 : deux responsables WhatsApp distincts.
+    const phones = screen.getAllByLabelText("Numéro WhatsApp");
+    await user.type(phones[0], "0993456789");
+    await user.type(phones[1], "0993456789");
+    await user.click(screen.getByRole("button", { name: "Continuer" }));
+    expect(screen.getByText("Les deux responsables doivent avoir des numéros différents.")).toBeInTheDocument();
+    await user.clear(phones[1]);
+    await user.type(phones[1], "0970111222");
+    await user.click(screen.getByRole("button", { name: "Continuer" }));
+
+    // Étape 4 : code secret de 8 caractères (lettres + chiffres + signe).
+    await user.type(screen.getByLabelText("Choisissez votre code secret"), "abcd1234");
+    await user.type(screen.getByLabelText("Confirmez le code secret"), "abcd1234");
+    await user.click(screen.getByRole("button", { name: "Créer mon compte" }));
+    expect(screen.getByText(/ne respecte pas encore toutes les règles/)).toBeInTheDocument();
+    expect(mocks.registerSubscriber).not.toHaveBeenCalled();
+    await user.clear(screen.getByLabelText("Choisissez votre code secret"));
+    await user.clear(screen.getByLabelText("Confirmez le code secret"));
+    await user.type(screen.getByLabelText("Choisissez votre code secret"), "Lac#2026");
+    await user.type(screen.getByLabelText("Confirmez le code secret"), "Lac#2026");
+    await user.click(screen.getByRole("button", { name: "Créer mon compte" }));
+
+    expect(await screen.findByRole("heading", { name: "Tableau de bord" })).toBeInTheDocument();
+    expect(mocks.registerSubscriber).toHaveBeenCalledWith({
+      meterCode: "16985283225789916672",
+      lastName: "Alfajiri",
+      middleName: "",
+      firstName: "Ndabereye",
+      city: "Goma",
+      locality: "",
+      avenue: "du Lac",
+      parcelNumber: "12",
+      landmark: "",
+      phone: "0993456789",
+      responsible1Name: "",
+      phone2: "0970111222",
+      responsible2Name: "",
+      email: "",
+      secretCode: "Lac#2026",
+      remember: true,
+    });
+    expect(mocks.loginSubscriber).not.toHaveBeenCalled();
   });
 
   it("requires confirmation then sends a pending relay command to Django", async () => {
     const user = userEvent.setup();
     render(<Home />);
     await user.click(screen.getByRole("button", { name: /Espace Abonné/i }));
-    await user.type(screen.getByLabelText("Nom"), "Kambale");
-    await user.type(screen.getByLabelText("Prénom"), "Amani");
-    await user.type(screen.getByLabelText("Code du compteur"), "12345678901234567890");
-    await user.click(screen.getByRole("button", { name: /Accéder à mon espace sécurisé/i }));
+    await signIn(user);
 
     await user.click(await screen.findByRole("button", { name: "Demander l’isolement" }));
     expect(screen.getByText("Confirmer la demande relais")).toBeInTheDocument();
@@ -102,32 +227,38 @@ describe("public and subscriber UI", () => {
     expect(await screen.findByText(/COMMANDE EN ATTENTE/)).toBeInTheDocument();
   });
 
-  it("renders the daily and weekly consumption donuts with totals", async () => {
+  it("renders the daily consumption and recharge-origin donuts with totals", async () => {
     const user = userEvent.setup();
     render(<Home />);
     await user.click(screen.getByRole("button", { name: /Espace Abonné/i }));
-    await user.type(screen.getByLabelText("Nom"), "Kambale");
-    await user.type(screen.getByLabelText("Prénom"), "Amani");
-    await user.type(screen.getByLabelText("Code du compteur"), "12345678901234567890");
-    await user.click(screen.getByRole("button", { name: /Accéder à mon espace sécurisé/i }));
+    await signIn(user);
 
     expect(await screen.findByText("Consommation journalière")).toBeInTheDocument();
-    expect(screen.getByText("Consommation hebdomadaire")).toBeInTheDocument();
-    // Totaux au centre des camemberts : 4,9 kWh (journalier) et 10,3 kWh (hebdo)
-    expect(screen.getByText("4,9 kWh")).toBeInTheDocument();
-    expect(screen.getByText("10,3 kWh")).toBeInTheDocument();
-    // Mention DEMO visible sur les cartes
-    expect(screen.getAllByText("DONNÉES DEMO").length).toBeGreaterThanOrEqual(2);
-    // Deux camemberts SVG rendus
-    expect(screen.getAllByRole("img", { name: "Répartition de la consommation" })).toHaveLength(2);
+    expect(screen.getByText("Origine de vos recharges")).toBeInTheDocument();
+    // Totaux au centre : 4,9 kWh consommés sur 24 h, 15 kWh rechargés (10 en ligne + 5 revendeur).
+    expect(screen.getAllByText(/4,9.*kWh/).length).toBeGreaterThan(0);
+    expect(screen.getByText("Revendeur agréé")).toBeInTheDocument();
+    // Mention démo visible sur les cartes (badge sobre du design system)
+    expect(screen.getAllByText("Données démo").length).toBeGreaterThanOrEqual(2);
+    // Deux camemberts SVG rendus, chacun avec son propre libellé accessible
+    // (le doublon « Répartition de la consommation » a été supprimé).
+    expect(
+      screen.getByRole("img", { name: /^Consommation journalière :/ })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("img", { name: /^Origine de vos recharges : Paiement en ligne 10.*Revendeur agréé 5/ })
+    ).toBeInTheDocument();
   });
 
   it("reopens the subscriber dashboard from the persistent session cookie", async () => {
     mocks.refreshSubscriberSession.mockResolvedValue({ accessToken: "refreshed-token", subscriber: { firstName: "Amani", lastName: "Kambale", meterId: "VSF-000001" } });
     render(<Home />);
 
-    expect(await screen.findByText("État du compteur et crédit prépayé")).toBeInTheDocument();
-    expect(screen.getByText(/Bonjour, Amani Kambale/)).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Tableau de bord" })
+    ).toBeInTheDocument();
+    // Le header affiche la page courante et le profil de l'abonné connecté.
+    expect(screen.getByText("Amani Kambale")).toBeInTheDocument();
     expect(mocks.loginSubscriber).not.toHaveBeenCalled();
   });
 
@@ -136,8 +267,8 @@ describe("public and subscriber UI", () => {
     render(<Home />);
 
     const label = await screen.findByText("Coût estimé aujourd'hui");
-    // 4,9 kWh consommés × (6,3 US$ / 18,42 kWh) ≈ 1,68 US$ — et non le solde de 6,3 US$
-    expect(label.closest("div")?.parentElement).toHaveTextContent("1,68");
+    // 4,9 kWh consommés × (18 420 FC / 18,42 kWh = 1 000 FC/kWh) = 4 900 FC — et non le solde
+    expect(label.closest("div")?.parentElement).toHaveTextContent(/4\s900\s*FC/);
   });
 
   it("shows the degressive credit level and acknowledges an alert through Django", async () => {
@@ -160,13 +291,23 @@ describe("public and subscriber UI", () => {
   it("leaves no dashboard button without an action", async () => {
     mocks.refreshSubscriberSession.mockResolvedValue({ accessToken: "refreshed-token", subscriber: { firstName: "Amani", lastName: "Kambale", meterId: "VSF-000001" } });
     render(<Home />);
-    await screen.findByText("État du compteur et crédit prépayé");
+    await screen.findByRole("heading", { name: "Tableau de bord" });
 
     // React attache le gestionnaire dans les props internes du nœud DOM.
+    // Les déclencheurs Radix (menu déroulant des notifications et du profil)
+    // écoutent les événements pointeur/clavier plutôt que « onClick ».
+    const HANDLERS = [
+      "onClick",
+      "onPointerDown",
+      "onMouseDown",
+      "onKeyDown",
+      "onSelect",
+    ];
     const dead = screen.getAllByRole("button").filter(button => {
       const propsKey = Object.keys(button).find(key => key.startsWith("__reactProps$"));
-      const props = propsKey ? (button as unknown as Record<string, { onClick?: unknown; type?: string }>)[propsKey] : {};
-      return !props.onClick && props.type !== "submit";
+      const props = propsKey ? (button as unknown as Record<string, Record<string, unknown>>)[propsKey] : {};
+      const handled = HANDLERS.some(name => Boolean(props?.[name]));
+      return !handled && props?.type !== "submit";
     });
     expect(dead.map(button => button.textContent)).toEqual([]);
   });

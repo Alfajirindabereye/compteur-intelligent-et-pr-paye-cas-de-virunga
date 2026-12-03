@@ -21,7 +21,7 @@ function createAuthContext(): {
     openId: "sample-user",
     email: "sample@example.com",
     name: "Sample User",
-    loginMethod: "manus",
+    loginMethod: "local",
     role: "user",
     domainRole: "abonne",
     createdAt: new Date(),

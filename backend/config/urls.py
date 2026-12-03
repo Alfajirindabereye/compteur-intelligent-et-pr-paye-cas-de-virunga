@@ -3,6 +3,7 @@ from pathlib import Path
 from django.conf import settings
 from django.http import FileResponse, Http404
 from django.urls import include, path, re_path
+from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 from rest_framework.routers import DefaultRouter
 
 from energy.views import (
@@ -13,7 +14,10 @@ from energy.views import (
     AdminOverviewView,
     AssistantView,
     BudgetView,
+    ConsumptionView,
     DashboardViewSet,
+    DeviceListView,
+    EnergyPlanViewSet,
     FlutterwaveRedirectView,
     FlutterwaveWebhookView,
     ManualTokenApplyView,
@@ -25,13 +29,37 @@ from energy.views import (
     ReceiptView,
     RelayCommandView,
     SubscriberLoginView,
+    SubscriberRegisterView,
     SubscriberLogoutView,
+    TelemetryBatchIngestView,
     TelemetryIngestView,
     TokenRefreshView,
 )
 
+from energy.delivery_webhooks import meta_whatsapp_webhook, twilio_status_webhook
+from energy.health import AdminNotificationLogView, HealthView
+from energy.broadcasts import (
+    AdminBroadcastActionView,
+    AdminBroadcastDetailView,
+    AdminBroadcastListView,
+    SubscriberBroadcastView,
+)
+from energy.resellers import (
+    AdminResellerFileView,
+    AdminResellerListView,
+    AdminResellerReviewView,
+    ResellerLoginView,
+    ResellerLogoutView,
+    ResellerMeView,
+    ResellerMeterLookupView,
+    ResellerRefreshView,
+    ResellerRegisterView,
+    ResellerSalesView,
+)
+
 router = DefaultRouter()
 router.register("dashboard", DashboardViewSet, basename="dashboard")
+router.register("energy-plans", EnergyPlanViewSet, basename="energy-plan")
 router.register("news", NewsViewSet, basename="news")
 
 
@@ -48,8 +76,16 @@ def frontend_file(request, file_name="index.html"):
 
 
 urlpatterns = [
+    path("api/health/", HealthView.as_view(), name="health"),
+    path("api/admin/notifications/", AdminNotificationLogView.as_view(), name="admin-notifications"),
+    path("api/webhooks/whatsapp/", meta_whatsapp_webhook, name="webhook-whatsapp"),
+    path("api/webhooks/twilio/status/", twilio_status_webhook, name="webhook-twilio-status"),
+    path("api/schema/", SpectacularAPIView.as_view(), name="api-schema"),
+    path("api/docs/", SpectacularSwaggerView.as_view(url_name="api-schema"), name="api-docs"),
     path("api/iot/telemetry", TelemetryIngestView.as_view(), name="iot-telemetry"),
+    path("api/iot/telemetry/batch", TelemetryBatchIngestView.as_view(), name="iot-telemetry-batch"),
     path("api/auth/subscriber/login/", SubscriberLoginView.as_view(), name="subscriber-login"),
+    path("api/auth/subscriber/register/", SubscriberRegisterView.as_view(), name="subscriber-register"),
     path("api/auth/admin/login/", AdminLoginView.as_view(), name="admin-login"),
     path("api/auth/token/refresh/", TokenRefreshView.as_view(), name="token-refresh"),
     path("api/auth/subscriber/logout/", SubscriberLogoutView.as_view(), name="subscriber-logout"),
@@ -64,9 +100,26 @@ urlpatterns = [
     path("api/assistant/", AssistantView.as_view(), name="assistant"),
     path("api/alerts/<int:alert_id>/ack/", AlertAcknowledgeView.as_view(), name="alert-ack"),
     path("api/profile/", SubscriberProfileView.as_view(), name="profile"),
+    path("api/devices/", DeviceListView.as_view(), name="devices"),
+    path("api/consumption/", ConsumptionView.as_view(), name="consumption"),
     path("api/notifications/test/", NotificationTestView.as_view(), name="notification-test"),
     path("api/budget/", BudgetView.as_view(), name="budget"),
     path("api/admin/overview/", AdminOverviewView.as_view(), name="admin-overview"),
+    path("api/admin/broadcasts/", AdminBroadcastListView.as_view(), name="admin-broadcasts"),
+    path("api/admin/broadcasts/<int:broadcast_id>/", AdminBroadcastDetailView.as_view(), name="admin-broadcast"),
+    path("api/admin/broadcasts/<int:broadcast_id>/action/", AdminBroadcastActionView.as_view(), name="admin-broadcast-action"),
+    path("api/broadcasts/", SubscriberBroadcastView.as_view(), name="broadcasts"),
+    # Espace revendeur
+    path("api/auth/reseller/register/", ResellerRegisterView.as_view(), name="reseller-register"),
+    path("api/auth/reseller/login/", ResellerLoginView.as_view(), name="reseller-login"),
+    path("api/auth/reseller/refresh/", ResellerRefreshView.as_view(), name="reseller-refresh"),
+    path("api/auth/reseller/logout/", ResellerLogoutView.as_view(), name="reseller-logout"),
+    path("api/reseller/me/", ResellerMeView.as_view(), name="reseller-me"),
+    path("api/reseller/meters/<str:meter_code>/", ResellerMeterLookupView.as_view(), name="reseller-meter-lookup"),
+    path("api/reseller/sales/", ResellerSalesView.as_view(), name="reseller-sales"),
+    path("api/admin/resellers/", AdminResellerListView.as_view(), name="admin-resellers"),
+    path("api/admin/resellers/<int:reseller_id>/review/", AdminResellerReviewView.as_view(), name="admin-reseller-review"),
+    path("api/admin/resellers/<int:reseller_id>/files/<str:kind>/", AdminResellerFileView.as_view(), name="admin-reseller-file"),
     path("api/receipts/<str:recharge_id>/", ReceiptView.as_view(), name="receipt"),
     path("api/", include(router.urls)),
     re_path(r"^(?!api/|ws/)(?P<file_name>.*)$", frontend_file, name="frontend"),

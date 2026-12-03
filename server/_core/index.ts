@@ -1,6 +1,6 @@
 import "dotenv/config";
 import express from "express";
-import { createServer } from "http";
+import { createServer, request as httpRequest } from "http";
 import net from "net";
 import { createExpressMiddleware } from "@trpc/server/adapters/express";
 import { registerOAuthRoutes } from "./oauth";
@@ -35,9 +35,85 @@ async function findAvailablePort(startPort: number = 3000): Promise<number> {
   throw new Error(`No available port found starting from ${startPort}`);
 }
 
+const DJANGO_TARGET = process.env.VIRUNGA_API_TARGET || "http://127.0.0.1:8000";
+
+/**
+ * En développement (« npm run dev »), l'interface est servie par Vite mais
+ * toutes les données viennent de Django : /api et /ws sont relayés vers
+ * VIRUNGA_API_TARGET (par défaut http://127.0.0.1:8000). Aucune donnée n'est
+ * dupliquée côté Node — Django reste la source unique. Le tRPC historique
+ * (« /api/trpc ») n'est pas relayé.
+ */
+function registerDjangoProxy(
+  app: express.Express,
+  server: ReturnType<typeof createServer>
+) {
+  const target = new URL(DJANGO_TARGET);
+  const port = Number(target.port || (target.protocol === "https:" ? 443 : 80));
+  const forward = (req: any, res: any) => {
+    const upstream = httpRequest(
+      {
+        hostname: target.hostname,
+        port,
+        path: req.originalUrl || req.url,
+        method: req.method,
+        headers: { ...req.headers, host: target.host },
+      },
+      upstreamResponse => {
+        res.writeHead(
+          upstreamResponse.statusCode ?? 502,
+          upstreamResponse.headers
+        );
+        upstreamResponse.pipe(res);
+      }
+    );
+    upstream.on("error", () => {
+      if (!res.headersSent) {
+        res.writeHead(502, {
+          "content-type": "application/json; charset=utf-8",
+        });
+      }
+      res.end(
+        JSON.stringify({
+          detail: `Interface Django injoignable sur ${target.origin}. Démarrez le serveur Django (port 8000) puis réessayez.`,
+        })
+      );
+    });
+    req.pipe(upstream);
+  };
+
+  app.use((req: any, res: any, next: any) => {
+    const url: string = req.originalUrl || req.url || "";
+    if (!url.startsWith("/api/") && !url.startsWith("/ws/")) return next();
+    if (url.startsWith("/api/trpc")) return next();
+    return forward(req, res);
+  });
+
+  // WebSocket de télémétrie : relais brut vers Django.
+  server.on("upgrade", (req: any, socket: any, head: Buffer) => {
+    const url: string = req.url || "";
+    if (!url.startsWith("/ws/")) return;
+    const upstream = net.connect(port, target.hostname, () => {
+      const headers = Object.entries({ ...req.headers, host: target.host })
+        .map(([key, value]) => `${key}: ${value}`)
+        .join("\r\n");
+      upstream.write(`GET ${url} HTTP/1.1\r\n${headers}\r\n\r\n`);
+      if (head && head.length) upstream.write(head);
+      upstream.pipe(socket);
+      socket.pipe(upstream);
+    });
+    upstream.on("error", () => socket.destroy());
+  });
+}
+
 async function startServer() {
   const app = express();
   const server = createServer(app);
+  // Le relais est monté avant les analyseurs de corps de requête pour que les
+  // appels /api partent vers Django sans être consommés par Express.
+  if (process.env.NODE_ENV === "development") {
+    registerDjangoProxy(app, server);
+  }
   // Configure body parser with larger size limit for file uploads
   app.use(express.json({ limit: "50mb" }));
   app.use(express.urlencoded({ limit: "50mb", extended: true }));

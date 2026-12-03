@@ -12,15 +12,19 @@ import math
 import os
 import random
 import time
+import urllib.error
 import urllib.request
 import uuid
 from datetime import timedelta
+from pathlib import Path
 
+from django.conf import settings
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 
+from energy.device_storage import DeviceState, FlashQueue, Forwarder, TransportError, classify_http_error
 from energy.models import Meter, Recharge, Sector
-from energy.services import compute_signature
+from energy.services import meter_secret, sign_body
 
 FIRMWARE_VERSION = "1.0.0"
 
@@ -113,16 +117,24 @@ def build_payload(meter_id: str, state: dict) -> dict:
     return payload
 
 
+
 class Command(BaseCommand):
     help = "Simulateur de compteur : envoie une télémétrie signée toutes les 5 secondes via le pipeline réel."
 
     def add_arguments(self, parser):
         parser.add_argument("--meter", default="VSE-000001", help="Identifiant du compteur simulé.")
         parser.add_argument("--interval", type=float, default=5.0, help="Intervalle entre deux envois (secondes).")
-        parser.add_argument("--count", type=int, default=0, help="Nombre d'envois (0 = illimité).")
+        parser.add_argument("--count", type=int, default=0, help="Nombre de mesures (0 = illimité).")
         parser.add_argument("--base-url", default=os.getenv("VSE_BASE_URL", "http://127.0.0.1:8000"), help="URL du backend Django.")
         parser.add_argument("--initial-balance", type=float, default=18.42, help="Solde initial du compteur simulé (kWh).")
         parser.add_argument("--no-seed-history", action="store_true", help="Ne pas pré-remplir l'historique de démonstration (7 jours).")
+        parser.add_argument("--storage-dir", default=str(settings.BASE_DIR / "var" / "meters"),
+                            help="Mémoire non volatile simulée (file de mesures + état local du compteur).")
+        parser.add_argument("--buffer-capacity", type=int, default=17_280,
+                            help="Mesures gardées au plus pendant une coupure (17 280 = 24 h à 5 s).")
+        parser.add_argument("--outage-start", type=float, default=0.0,
+                            help="Démonstration : coupure réseau simulée N secondes après le démarrage (0 = aucune).")
+        parser.add_argument("--outage-duration", type=float, default=60.0, help="Durée de la coupure simulée (secondes).")
 
     def handle(self, *args, **options):
         meter_id = options["meter"]
@@ -160,29 +172,92 @@ class Command(BaseCommand):
             else:
                 self.stdout.write(self.style.WARNING("[SIMULATEUR DEMO] Historique déjà présent (2 h récentes) : aucune duplication."))
 
-        # Le compteur simulé redémarre dans l'état connu du backend. Les recharges pas encore
-        # transmises sont exclues du solde local : elles arriveront par `credit_kwh` à la
-        # première télémétrie (sinon elles seraient comptées deux fois).
-        meter.refresh_from_db()
-        undelivered = sum(
-            float(recharge.energy_kwh)
-            for recharge in meter.recharges.filter(status=Recharge.STATUS_APPLIED, delivered_at__isnull=True)
-        )
-        state = {
-            "voltage": 220.4,
-            "current": 2.31,
-            "power": 508.2,
-            "energy_kwh": float(meter.energy_kwh),
-            "balance_kwh": max(float(meter.balance_kwh) - undelivered, 0.0),
-            "relay_status": meter.relay_status == "ON",
-            "signal_strength": 76,
-            # Crédits intégrés au solde local et pas encore confirmés par le backend.
-            "applied_credits": set(),
-        }
-        sent = 0
+        # Mémoire non volatile du compteur : file de mesures (flash) et état local (EEPROM).
+        storage = Path(options["storage_dir"])
+        safe_id = "".join(char if char.isalnum() or char in "-_" else "_" for char in meter_id)
+        queue = FlashQueue(storage / f"{safe_id}.queue.jsonl", capacity=options["buffer_capacity"])
+        eeprom = DeviceState(storage / f"{safe_id}.state.json")
+        if len(queue) or queue.corrupted:
+            self.stdout.write(self.style.WARNING(
+                f"[FLASH] {len(queue)} mesure(s) non transmise(s) retrouvée(s) après redémarrage"
+                + (f", {queue.corrupted} ligne(s) tronquée(s) écartée(s)" if queue.corrupted else "") + "."))
+
+        saved = eeprom.load()
+        if saved:
+            # Le compteur est l'autorité de son solde local : il repart de son EEPROM,
+            # pas du serveur (qui ignore ce qui a été consommé pendant la coupure).
+            state = {**saved, "relay_status": bool(saved["relay_status"])}
+            self.stdout.write(self.style.SUCCESS(f"[EEPROM] État local rechargé : solde {state['balance_kwh']:.3f} kWh."))
+        else:
+            # Premier démarrage : état connu du backend. Les recharges pas encore transmises
+            # sont exclues du solde local : elles arriveront dans `credits` (sinon comptées deux fois).
+            meter.refresh_from_db()
+            undelivered = sum(
+                float(recharge.energy_kwh)
+                for recharge in meter.recharges.filter(status=Recharge.STATUS_APPLIED, delivered_at__isnull=True)
+            )
+            state = {
+                "energy_kwh": float(meter.energy_kwh),
+                "balance_kwh": max(float(meter.balance_kwh) - undelivered, 0.0),
+                "relay_status": meter.relay_status == "ON",
+                # Crédits intégrés au solde local et pas encore confirmés par le backend.
+                "applied_credits": set(),
+            }
+        state.update({"voltage": 220.4, "current": 2.31, "power": 508.2, "signal_strength": 76})
+        eeprom.save(state)
+
+        started = time.monotonic()
+        outage_start, outage_end = options["outage_start"], options["outage_start"] + options["outage_duration"]
+
+        def network_down() -> bool:
+            elapsed = time.monotonic() - started
+            return bool(options["outage_start"]) and outage_start <= elapsed < outage_end
+
+        def send(kind: str, body: dict):
+            if network_down():
+                raise TransportError("réseau GSM indisponible (coupure simulée)")
+            # Comme le firmware : on signe exactement les octets envoyés.
+            raw = json.dumps(body).encode("utf-8")
+            url = endpoint if kind == "single" else f"{endpoint}/batch"
+            request = urllib.request.Request(
+                url, data=raw, method="POST",
+                headers={"Content-Type": "application/json", "X-Virunga-Signature": sign_body(raw, meter_secret(meter))},
+            )
+            try:
+                with urllib.request.urlopen(request, timeout=10) as response:
+                    return response.status, json.loads(response.read().decode("utf-8"))
+            except urllib.error.HTTPError as exc:
+                detail = exc.read().decode("utf-8", "replace")[:200]
+                raise TransportError(f"HTTP {exc.code} {detail}", status=exc.code, retry=classify_http_error(exc.code)) from exc
+            except (urllib.error.URLError, TimeoutError, ConnectionError, OSError, ValueError) as exc:
+                raise TransportError(str(getattr(exc, "reason", exc))) from exc
+
+        forwarder = Forwarder(queue, send, meter_id, base_delay=interval,
+                              log=lambda message: self.stderr.write(self.style.WARNING(f"[BUFFER] {message}")))
+
+        def apply_reply(body: dict) -> str:
+            # Le compteur applique ce que le backend lui renvoie : crédit des recharges et ordre
+            # de relais. Un crédit est appliqué une seule fois (par identifiant), puis accusé dans
+            # la télémétrie suivante ; le backend le renvoie tant qu'il n'a pas reçu l'accusé.
+            line = ""
+            listed = set()
+            for credit in body.get("credits") or []:
+                listed.add(credit["id"])
+                if credit["id"] not in state["applied_credits"]:
+                    state["applied_credits"].add(credit["id"])
+                    state["balance_kwh"] += float(credit["energy_kwh"])
+                    line += f" credit=+{credit['energy_kwh']} kWh (recharge {credit['id']})"
+            state["applied_credits"] &= listed  # les autres sont confirmés
+            if body.get("relay_command"):
+                state["relay_status"] = body["relay_command"].get("desired_state") == "ON"
+                line += f" relay_command={body['relay_command']}"
+            return line
+
+        measured = 0
+        was_down = False
         try:
-            while count == 0 or sent < count:
-                sent += 1
+            while count == 0 or measured < count:
+                measured += 1
                 # Variation réaliste de la charge (profil sinusoïdal + bruit)
                 t = time.time()
                 power = 350 + 280 * (0.5 + 0.5 * math.sin(t / 30.0)) + random.uniform(-25, 25)
@@ -197,44 +272,34 @@ class Command(BaseCommand):
                 # W -> kWh : diviser par 1000 (sinon la consommation explose)
                 consumed = state["power"] * (interval / 3600.0) / 1000.0
                 state["energy_kwh"] += consumed
-                # Consommation débitée du solde ; coupure locale immédiate si épuisé.
-                # Le rétablissement, lui, vient du backend (relay_command) après une recharge.
+                # Consommation débitée du solde ; coupure locale immédiate si épuisé, même hors
+                # réseau. Le rétablissement, lui, vient du backend (relay_command) après une recharge.
                 state["balance_kwh"] = max(state["balance_kwh"] - consumed, 0)
                 if state["balance_kwh"] <= 0:
                     state["relay_status"] = False
                 state["signal_strength"] = max(20, min(95, state["signal_strength"] + random.randint(-3, 3)))
 
-                payload = build_payload(meter_id, state)
-                signature = compute_signature(payload)
-                request = urllib.request.Request(
-                    endpoint,
-                    data=json.dumps(payload).encode("utf-8"),
-                    headers={"Content-Type": "application/json", "X-Virunga-Signature": signature},
-                    method="POST",
-                )
-                try:
-                    with urllib.request.urlopen(request, timeout=10) as response:
-                        body = json.loads(response.read().decode("utf-8"))
-                        http_status = response.status
-                    status_line = f"[{sent}] HTTP {http_status} accepted={body.get('accepted')}"
-                    # Le compteur applique ce que le backend lui renvoie : crédit des recharges
-                    # et ordre de relais (règle de solde ou commande de l'abonné).
-                    # Un crédit est appliqué une seule fois (par identifiant), puis accusé dans la
-                    # télémétrie suivante ; le backend le renvoie tant qu'il n'a pas reçu l'accusé.
-                    listed = set()
-                    for credit in body.get("credits") or []:
-                        listed.add(credit["id"])
-                        if credit["id"] not in state["applied_credits"]:
-                            state["applied_credits"].add(credit["id"])
-                            state["balance_kwh"] += float(credit["energy_kwh"])
-                            status_line += f" credit=+{credit['energy_kwh']} kWh (recharge {credit['id']})"
-                    state["applied_credits"] &= listed  # les autres sont confirmés
-                    if body.get("relay_command"):
-                        state["relay_status"] = body["relay_command"].get("desired_state") == "ON"
-                        status_line += f" relay_command={body['relay_command']}"
-                    self.stdout.write(self.style.SUCCESS(status_line))
-                except Exception as exc:
-                    self.stderr.write(self.style.ERROR(f"Erreur d'envoi : {exc}"))
+                # Écriture en mémoire non volatile AVANT l'envoi : rien n'est perdu si le
+                # réseau ou l'alimentation tombe pendant la transmission.
+                queue.append(build_payload(meter_id, state))
+                if network_down() and not was_down:
+                    self.stderr.write(self.style.WARNING("[DEMO] Coupure réseau simulée : les mesures sont stockées en flash."))
+                was_down = network_down()
+
+                if forwarder.ready(time.monotonic()):
+                    replies = forwarder.flush(time.monotonic(), timezone.now())
+                    if replies is not None:
+                        line = "".join(apply_reply(body) for body in replies)
+                        last = replies[-1] if replies else {}
+                        summary = (f"lot stored={last.get('stored')} duplicate={last.get('duplicate')}"
+                                   if "stored" in last else f"accepted={last.get('accepted')}")
+                        self.stdout.write(self.style.SUCCESS(f"[{measured}] {summary}{line}"))
+                else:
+                    self.stderr.write(self.style.WARNING(
+                        f"[{measured}] Hors ligne : {len(queue)} mesure(s) en flash, {queue.dropped} perdue(s) faute de place."))
+                eeprom.save(state)
                 time.sleep(interval)
         except KeyboardInterrupt:
-            self.stdout.write(self.style.WARNING("\nSimulateur arrêté."))
+            self.stdout.write(self.style.WARNING(f"\nSimulateur arrêté ({len(queue)} mesure(s) gardée(s) en flash)."))
+        finally:
+            eeprom.save(state)

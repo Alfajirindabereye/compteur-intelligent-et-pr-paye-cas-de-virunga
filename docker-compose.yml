@@ -1,0 +1,64 @@
+# Déploiement de production : application + PostgreSQL + Redis.
+#   1. cp backend/.env.example backend/.env   puis remplir les valeurs (section PRODUCTION)
+#   2. docker compose up -d --build
+#   3. docker compose exec app python manage.py createsuperuser
+# Placer un reverse-proxy TLS (Nginx, Caddy, Traefik…) devant le port 8000.
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: vse
+      POSTGRES_USER: vse
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?définir POSTGRES_PASSWORD dans .env à la racine}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vse -d vse"]
+      interval: 10s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: backend/.env
+    environment:
+      DATABASE_URL: postgres://vse:${POSTGRES_PASSWORD}@db:5432/vse
+      REDIS_URL: redis://redis:6379/0
+      DJANGO_DEBUG: "false"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    ports:
+      - "8000:8000"
+    volumes:
+      - media:/data/media
+
+  # Balayage des seuils de crédit (filet de sécurité), toutes les 5 minutes.
+  alert-sweep:
+    build: .
+    restart: unless-stopped
+    env_file: backend/.env
+    environment:
+      DATABASE_URL: postgres://vse:${POSTGRES_PASSWORD}@db:5432/vse
+      REDIS_URL: redis://redis:6379/0
+      DJANGO_DEBUG: "false"
+    depends_on:
+      - app
+    command: ["sh", "-c", "while true; do python manage.py alert_sweep; sleep 300; done"]
+    healthcheck:
+      disable: true
+
+volumes:
+  pgdata:
+  redisdata:
+  media:

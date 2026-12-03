@@ -30,6 +30,17 @@
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
+  /* Encre navy : texte pose sur un aplat de marque (le bloc sombre ne le remappe pas,
+     contrairement a .text-slate-900 qui devient var(--foreground)). */
+  --color-brand-navy: var(--brand-navy);
+  /* Bleu de marque (il remplace le vert de la charte initiale).
+     `-ink` porte l'ENCRE (texte, icônes, traits, bordures, pastilles) et
+     s'éclaircit en mode sombre pour rester lisible ; l'aplat plein (`-blue`)
+     et la teinte translucide (`-wash`) gardent la même valeur perçue dans les
+     deux thèmes, donc le texte blanc posé sur l'aplat reste conforme AA. */
+  --color-brand-blue: var(--brand-blue);
+  --color-brand-blue-ink: var(--brand-blue-ink);
+  --color-brand-blue-wash: var(--brand-blue-wash);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
   --color-sidebar: var(--sidebar);
@@ -43,74 +54,101 @@
 }
 
 :root {
-  --primary: var(--color-blue-700);
-  --primary-foreground: var(--color-blue-50);
-  --sidebar-primary: var(--color-blue-600);
-  --sidebar-primary-foreground: var(--color-blue-50);
-  --chart-1: var(--color-blue-300);
-  --chart-2: var(--color-blue-500);
-  --chart-3: var(--color-blue-600);
-  --chart-4: var(--color-blue-700);
-  --chart-5: var(--color-blue-800);
+  /* Charte graphique : quatre couleurs, valeurs exactes (aucune teinte
+     inventée). Ces jetons alimentent --primary, --destructive, --ring et
+     --chart-1…3 ; sans eux, les utilitaires `*-primary` / `*-destructive`
+     des composants shadcn étaient déclarés mais vides. */
+  --brand-navy: #0f172a;
+  --brand-white: #ffffff;
+  --brand-blue: #285b9c;       /* bleu de référence : aplats, barres, pastilles */
+  /* Graphiques : bleu institutionnel + ocre doux ; dégradé d'un seul bleu pour les séries ordonnées */
+  --viz-1: #2f62a3;
+  --viz-2: #c4862a;
+  --viz-seq-1: #1e3f6e;
+  --viz-seq-2: #2f62a3;
+  --viz-seq-3: #6b93c9;
+  --viz-seq-4: #a9c2e3;
+  --brand-blue-ink: #285b9c;   /* encre : identique en clair, éclaircie en sombre */
+  --brand-blue-wash: rgba(40, 91, 156, 0.14);
+  --brand-orange: #f59e0b;
+  --primary: var(--brand-blue);
+  --primary-foreground: var(--brand-white);
+  --sidebar-primary: var(--brand-blue);
+  --sidebar-primary-foreground: var(--brand-white);
+  --chart-1: var(--brand-blue-ink);
+  --chart-2: var(--brand-orange);
+  --chart-3: var(--brand-navy);
+  --chart-4: #94a3b8;
+  --chart-5: #cbd5e1;
   --radius: 0.65rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.235 0.015 65);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.235 0.015 65);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.235 0.015 65);
-  --secondary: oklch(0.98 0.001 286.375);
-  --secondary-foreground: oklch(0.4 0.015 65);
-  --muted: oklch(0.967 0.001 286.375);
-  --muted-foreground: oklch(0.552 0.016 285.938);
-  --accent: oklch(0.967 0.001 286.375);
-  --accent-foreground: oklch(0.141 0.005 285.823);
-  --destructive: oklch(0.577 0.245 27.325);
-  --destructive-foreground: oklch(0.985 0 0);
-  --border: oklch(0.92 0.004 286.32);
-  --input: oklch(0.92 0.004 286.32);
-  --ring: oklch(0.623 0.214 259.815);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.235 0.015 65);
-  --sidebar-accent: oklch(0.967 0.001 286.375);
-  --sidebar-accent-foreground: oklch(0.141 0.005 285.823);
-  --sidebar-border: oklch(0.92 0.004 286.32);
-  --sidebar-ring: oklch(0.623 0.214 259.815);
+  --background: #ffffff;
+  --foreground: #0f172a;
+  --card: #ffffff;
+  --card-foreground: #0f172a;
+  --popover: #ffffff;
+  --popover-foreground: #0f172a;
+  --secondary: #f1f5f9;
+  --secondary-foreground: #0f172a;
+  --muted: #f1f5f9;
+  --muted-foreground: #475569;
+  --accent: #f1f5f9;
+  --accent-foreground: #0f172a;
+  --destructive: var(--brand-orange);
+  --destructive-foreground: var(--brand-navy);
+  --border: #e2e8f0;
+  --input: #e2e8f0;
+  --ring: var(--brand-blue-ink);
+  --sidebar: #f8fafc;
+  --sidebar-foreground: #0f172a;
+  --sidebar-accent: #f1f5f9;
+  --sidebar-accent-foreground: #0f172a;
+  --sidebar-border: #e2e8f0;
+  --sidebar-ring: var(--brand-blue-ink);
 }
 
 .dark {
-  --primary: var(--color-blue-700);
-  --primary-foreground: var(--color-blue-50);
-  --sidebar-primary: var(--color-blue-500);
-  --sidebar-primary-foreground: var(--color-blue-50);
-  --background: oklch(0.141 0.005 285.823);
-  --foreground: oklch(0.85 0.005 65);
-  --card: oklch(0.21 0.006 285.885);
-  --card-foreground: oklch(0.85 0.005 65);
-  --popover: oklch(0.21 0.006 285.885);
-  --popover-foreground: oklch(0.85 0.005 65);
-  --secondary: oklch(0.24 0.006 286.033);
-  --secondary-foreground: oklch(0.7 0.005 65);
-  --muted: oklch(0.274 0.006 286.033);
-  --muted-foreground: oklch(0.705 0.015 286.067);
-  --accent: oklch(0.274 0.006 286.033);
-  --accent-foreground: oklch(0.92 0.005 65);
-  --destructive: oklch(0.704 0.191 22.216);
-  --destructive-foreground: oklch(0.985 0 0);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.488 0.243 264.376);
-  --chart-1: var(--color-blue-300);
-  --chart-2: var(--color-blue-500);
-  --chart-3: var(--color-blue-600);
-  --chart-4: var(--color-blue-700);
-  --chart-5: var(--color-blue-800);
-  --sidebar: oklch(0.21 0.006 285.885);
-  --sidebar-foreground: oklch(0.85 0.005 65);
-  --sidebar-accent: oklch(0.274 0.006 286.033);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.488 0.243 264.376);
+  /* Encre et teinte éclaircies : le bleu de référence (2,1:1 sur une carte
+     sombre) serait illisible en texte ; #5b94d8 monte à 4,65:1. */
+  --viz-1: #5a8fd0;
+  --viz-2: #c98f2e;
+  --viz-seq-1: #2c5491;
+  --viz-seq-2: #4877b8;
+  --viz-seq-3: #7ea3d6;
+  --viz-seq-4: #b5cbeb;
+  --brand-blue-ink: #5b94d8;
+  --brand-blue-wash: rgba(91, 148, 216, 0.2);
+  --primary: var(--brand-blue);
+  --primary-foreground: var(--brand-white);
+  --sidebar-primary: var(--brand-blue);
+  --sidebar-primary-foreground: var(--brand-white);
+  --background: #0f172a;
+  --foreground: #ffffff;
+  --card: #1e293b;
+  --card-foreground: #ffffff;
+  --popover: #1e293b;
+  --popover-foreground: #ffffff;
+  --secondary: #1e293b;
+  --secondary-foreground: #ffffff;
+  --muted: #1e293b;
+  --muted-foreground: #94a3b8;
+  --accent: #1e293b;
+  --accent-foreground: #ffffff;
+  --destructive: var(--brand-orange);
+  --destructive-foreground: var(--brand-navy);
+  --border: #334155;
+  --input: #334155;
+  --ring: var(--brand-blue-ink);
+  --chart-1: var(--brand-blue-ink);
+  --chart-2: var(--brand-orange);
+  --chart-3: var(--brand-navy);
+  --chart-4: #94a3b8;
+  --chart-5: #cbd5e1;
+  --sidebar: #0f172a;
+  --sidebar-foreground: #ffffff;
+  --sidebar-accent: #1e293b;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #334155;
+  --sidebar-ring: var(--brand-blue-ink);
 }
 
 @layer base {
@@ -199,23 +237,21 @@
 .dark .hover\:bg-slate-200:hover { background-color: var(--accent); }
 .dark .shadow-slate-200 { --tw-shadow-color: rgba(0, 0, 0, 0.45); }
 
-/* Déclinaisons sombres des pastilles colorées (recharges, actions, statut) */
-.dark .bg-emerald-100 { background-color: rgba(52, 211, 153, 0.16); }
-.dark .text-emerald-700 { color: #6ee7b7; }
-.dark .bg-sky-100 { background-color: rgba(56, 189, 248, 0.16); }
-.dark .text-sky-700 { color: #7dd3fc; }
-.dark .bg-violet-100 { background-color: rgba(167, 139, 250, 0.16); }
-.dark .text-violet-700 { color: #c4b5fd; }
-.dark .bg-amber-100 { background-color: rgba(245, 158, 11, 0.16); }
-.dark .text-amber-700 { color: #fcd34d; }
-.dark .bg-red-50 { background-color: rgba(248, 113, 113, 0.12); }
-.dark .text-red-700 { color: #fca5a5; }
-.dark .bg-red-100 { background-color: rgba(248, 113, 113, 0.16); }
-.dark .border-emerald-200 { border-color: rgba(52, 211, 153, 0.35); }
-.dark .border-red-200 { border-color: rgba(248, 113, 113, 0.35); }
+/* Sécurité pour les classes héritées hors palette (bleu ciel, violet, rouge) :
+   elles sont neutralisées sur les jetons de marque. La charte n'autorise que
+   navy, blanc, bleu (#285B9C) et orange (#F59E0B) — toute déclinaison de ces
+   deux couleurs passe par l'opacité, jamais par une autre teinte. */
+.dark .bg-sky-100,
+.dark .bg-violet-100,
+.dark .bg-red-50,
+.dark .bg-red-100 { background-color: var(--muted); }
+.dark .text-sky-700,
+.dark .text-violet-700 { color: var(--muted-foreground); }
+.dark .text-red-700 { color: var(--brand-orange); }
+.dark .border-red-200 { border-color: rgba(245, 158, 11, 0.35); }
 
 /* Sidebar toujours sombre, légèrement plus profonde en mode nuit */
-.dark .bg-slate-900 { background-color: #020817; }
+.dark .bg-slate-900 { background-color: #020617; }
 .dark .bg-slate-800\/70 { background-color: rgba(30, 41, 59, 0.75); }
 .dark .text-slate-300 { color: #cbd5e1; }
 
@@ -273,4 +309,103 @@
 
 @media (prefers-reduced-motion: reduce) {
   .carousel-caption, .chart-draw, .chart-bar { animation: none; stroke-dashoffset: 0; }
+}
+
+/* ===========================================================================
+   Navigation latérale et micro-interactions (09/10/2026).
+   Sous-menus déroulants fluides (hauteur animée), survols des entrées,
+   léger soulèvement des cartes et apparition en fondu à l'affichage.
+   Tout est neutralisé si l'utilisateur demande moins d'animations.
+   =========================================================================== */
+.vse-subnav {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease-out,
+    visibility 0s linear 280ms;
+}
+.vse-subnav[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    grid-template-rows 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease-out,
+    visibility 0s linear 0s;
+}
+.vse-subnav > div { overflow: hidden; }
+
+.vse-subnav-item {
+  transform: translateX(-8px);
+  opacity: 0;
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 240ms ease-out,
+    background-color 150ms ease-out,
+    color 150ms ease-out;
+}
+.vse-subnav[data-open="true"] .vse-subnav-item {
+  transform: translateX(0);
+  opacity: 1;
+}
+
+/* Cartes : soulèvement discret au survol, apparition en fondu au montage. */
+.vse-card {
+  transition:
+    box-shadow 220ms ease-out,
+    border-color 220ms ease-out,
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.vse-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px -14px rgba(15, 23, 42, 0.45);
+}
+/* « backwards » (et non « both ») : après l'animation, la carte retrouve son
+   transform de base pour que l'effet de survol fonctionne. */
+main .vse-card {
+  animation: vse-card-in 420ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+main .vse-card:nth-child(2) { animation-delay: 45ms; }
+main .vse-card:nth-child(3) { animation-delay: 90ms; }
+main .vse-card:nth-child(4) { animation-delay: 135ms; }
+main .vse-card:nth-child(5) { animation-delay: 180ms; }
+@keyframes vse-card-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; }
+}
+
+/* Ancres de navigation : on réserve la hauteur de l'en-tête collant. */
+[id^="panel-"],
+#blk-kpis,
+#blk-prevision,
+#blk-devices,
+#blk-footer {
+  scroll-margin-top: 5.5rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vse-subnav, .vse-subnav-item, .vse-card { transition: none !important; }
+  .vse-subnav-item { transform: none !important; opacity: 1 !important; }
+  .vse-card:hover { transform: none; }
+  main .vse-card { animation: none; }
+  button:active { transform: none !important; }
+}
+
+/* ===========================================================================
+   Boutons : enfoncement très court au clic. Micro-interaction commune à tous
+   les boutons de l'application (hors sous-rubriques, qui ont la leur).
+   =========================================================================== */
+button:not(:disabled):not(.vse-subnav-item),
+[role="button"]:not([aria-disabled="true"]):not(.vse-subnav-item) {
+  transition-property: color, background-color, border-color, box-shadow,
+    transform, opacity;
+  transition-duration: 150ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+button:not(:disabled):not(.vse-subnav-item):active,
+[role="button"]:not([aria-disabled="true"]):not(.vse-subnav-item):active {
+  transform: scale(0.985);
 }

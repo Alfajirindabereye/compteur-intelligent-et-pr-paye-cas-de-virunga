@@ -117,6 +117,10 @@ temp/
 # Webdev artifacts (checkpoint zips, migrations, etc.)
 .webdev/
 
-# Manus version file (auto-generated, not part of source)
-client/public/__manus__/version.json
 .project-config.json
+
+# Pièces jointes privées des revendeurs
+backend/media/
+
+# Mémoire non volatile du simulateur de compteur (file de mesures, état local)
+backend/var/

@@ -1,6 +1,8 @@
 import os
 import secrets
 import warnings
+
+from django.core.exceptions import ImproperlyConfigured
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -28,17 +30,43 @@ _load_dotenv(BASE_DIR / ".env")
 
 DEBUG = os.getenv("DJANGO_DEBUG", "false").lower() == "true"
 TESTING = os.getenv("DJANGO_TESTING") == "true"
-ALLOWED_HOSTS = [host.strip() for host in os.getenv("DJANGO_ALLOWED_HOSTS", "*").split(",") if host.strip()]
+# Production = ni DEBUG ni tests : la configuration doit alors être explicite.
+PRODUCTION = not DEBUG and not TESTING
+ALLOWED_HOSTS = [host.strip() for host in os.getenv("DJANGO_ALLOWED_HOSTS", "" if PRODUCTION else "*").split(",") if host.strip()]
+if PRODUCTION and (not ALLOWED_HOSTS or "*" in ALLOWED_HOSTS):
+    if os.getenv("DJANGO_ALLOW_ANY_HOST") != "true":
+        warnings.warn("DJANGO_ALLOWED_HOSTS n'est pas défini : seul l'accès local est autorisé.")
+        ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
+CSRF_TRUSTED_ORIGINS = [o.strip() for o in os.getenv("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",") if o.strip()]
+
+# Derrière un reverse-proxy TLS (Nginx), `request.is_secure()` doit refléter le
+# schéma d'origine : sinon le cookie de reconnexion serait posé sans `Secure` en
+# production. Sans proxy, l'en-tête n'est jamais renseigné et rien ne change.
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY") or os.getenv("JWT_SECRET") or ""
 if not SECRET_KEY:
     if DEBUG or TESTING:
         SECRET_KEY = "development-only-change-me"
+    elif os.getenv("DJANGO_REQUIRE_SECRET_KEY", "true").lower() == "true":
+        # En production, une clé absente ou faible permettrait de forger des JWT : on refuse de démarrer.
+        raise ImproperlyConfigured("DJANGO_SECRET_KEY doit être défini en production (au moins 50 caractères aléatoires).")
     else:
-        # Une clé par défaut connue permettrait de forger des JWT (y compris administrateur).
-        # Sans clé configurée, on en tire une aléatoire : les sessions ne survivent pas au redémarrage.
         SECRET_KEY = secrets.token_urlsafe(48)
         warnings.warn("DJANGO_SECRET_KEY n'est pas défini : clé aléatoire éphémère utilisée (sessions perdues à chaque redémarrage).")
+if PRODUCTION and len(SECRET_KEY) < 32:
+    raise ImproperlyConfigured("DJANGO_SECRET_KEY est trop courte pour la production (32 caractères minimum).")
+
+# --- HTTPS (activé derrière le reverse-proxy TLS de production : DJANGO_HTTPS=true) ---
+HTTPS = os.getenv("DJANGO_HTTPS", "false").lower() == "true"
+SESSION_COOKIE_SECURE = HTTPS
+CSRF_COOKIE_SECURE = HTTPS
+SECURE_SSL_REDIRECT = HTTPS and os.getenv("DJANGO_SSL_REDIRECT", "true").lower() == "true"
+SECURE_HSTS_SECONDS = int(os.getenv("DJANGO_HSTS_SECONDS", "31536000")) if HTTPS else 0
+SECURE_HSTS_INCLUDE_SUBDOMAINS = HTTPS
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = "same-origin"
+X_FRAME_OPTIONS = "DENY"
 
 # --- Agent IA DeepSeek (endpoint OpenAI-compatible) ---
 DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY", "")
@@ -66,6 +94,7 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "rest_framework",
+    "drf_spectacular",
     "channels",
     "energy",
 ]
@@ -77,6 +106,7 @@ MIDDLEWARE = [
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -96,13 +126,15 @@ TEMPLATES = [
     }
 ]
 
-# Base de données imposée par le prompt : SQLite en développement,
-# migration vers PostgreSQL (via DATABASE_URL) seulement après la phase Business.
+# Base de données : PostgreSQL en production (DATABASE_URL=postgres://…),
+# SQLite uniquement en développement local.
 DATABASE_URL = os.getenv("DATABASE_URL", "")
 parsed = urlparse(DATABASE_URL) if DATABASE_URL else None
 
 if TESTING:
     DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:"}}
+    # Tests uniquement : hachage rapide des PIN (PBKDF2 réel en dev et en production).
+    PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 elif parsed and parsed.scheme in ("postgres", "postgresql"):
     DATABASES = {
         "default": {
@@ -112,6 +144,10 @@ elif parsed and parsed.scheme in ("postgres", "postgresql"):
             "PASSWORD": parsed.password or "",
             "HOST": parsed.hostname or "",
             "PORT": parsed.port or "",
+            # Connexions réutilisées (évite d'ouvrir une connexion par requête) et vérifiées.
+            "CONN_MAX_AGE": int(os.getenv("DATABASE_CONN_MAX_AGE", "60")),
+            "CONN_HEALTH_CHECKS": True,
+            "OPTIONS": {"connect_timeout": 10},
         }
     }
 else:
@@ -126,25 +162,73 @@ else:
     }
 
 LANGUAGE_CODE = "fr-fr"
-TIME_ZONE = "Africa/Kigali"
+TIME_ZONE = "Africa/Lubumbashi"  # Goma / Rutshuru (UTC+2)
 USE_I18N = True
 USE_TZ = True
 STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+# Pièces jointes des revendeurs (documents de commerce, photos d'emplacement).
+# Dossier PRIVÉ : jamais servi en direct, uniquement via l'API administrateur.
+MEDIA_ROOT = Path(os.getenv("VIRUNGA_MEDIA_ROOT", str(BASE_DIR / "media")))
+MEDIA_URL = "/media-prive/"
+DATA_UPLOAD_MAX_MEMORY_SIZE = 12 * 1024 * 1024
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-CHANNEL_LAYERS = {
-    "default": {
-        "BACKEND": "channels.layers.InMemoryChannelLayer",
-    }
+# Temps réel : Redis dès qu'il est configuré (indispensable avec plusieurs processus
+# ou serveurs) ; mémoire locale seulement pour un processus unique en développement.
+REDIS_URL = os.getenv("REDIS_URL", "")
+if REDIS_URL and not TESTING:
+    CHANNEL_LAYERS = {"default": {"BACKEND": "channels_redis.core.RedisChannelLayer", "CONFIG": {"hosts": [REDIS_URL]}}}
+    CACHES = {"default": {"BACKEND": "django.core.cache.backends.redis.RedisCache", "LOCATION": REDIS_URL}}
+else:
+    CHANNEL_LAYERS = {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
+    if PRODUCTION:
+        warnings.warn("REDIS_URL n'est pas défini : temps réel et limites d'essais limités à un seul processus.")
+
+# Journalisation : erreurs et événements de sécurité/paiement sur la sortie standard
+# (collectés par Docker / systemd), niveau réglable par DJANGO_LOG_LEVEL.
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {"standard": {"format": "%(asctime)s %(levelname)s %(name)s : %(message)s"}},
+    "handlers": {"console": {"class": "logging.StreamHandler", "formatter": "standard"}},
+    "root": {"handlers": ["console"], "level": os.getenv("DJANGO_LOG_LEVEL", "INFO")},
+    "loggers": {"django.request": {"handlers": ["console"], "level": "WARNING", "propagate": False}},
 }
 
 REST_FRAMEWORK = {
+    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "energy.authentication.VirungaJWTAuthentication",
         "rest_framework.authentication.SessionAuthentication",
     ],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     # Frein aux essais de mots de passe sur la connexion administrateur.
-    "DEFAULT_THROTTLE_RATES": {"admin_login": "10/min", "notification_test": "5/min"},
+    # Connexion abonné : 10 essais/min par adresse IP, EN PLUS du verrouillage du compte
+    # après 5 PIN faux (accounts.verify_pin).
+    "DEFAULT_THROTTLE_RATES": {
+        "admin_login": "10/min",
+        "notification_test": "5/min",
+        "subscriber_register": "10/min",
+        "subscriber_login": "10/min",
+        "reseller_register": "10/min",
+        "reseller_login": "10/min",
+        "token_refresh": "30/min",
+    },
 }
+
+
+# Documentation OpenAPI 3 générée depuis le code (phase 3 du cahier des charges).
+SPECTACULAR_SETTINGS = {
+    "TITLE": "Virunga Smart Energy — API",
+    "DESCRIPTION": "API du prototype académique de compteur prépayé (TFC). "
+                   "Authentification : JWT Bearer ; télémétrie : HTTPS POST signé HMAC-SHA256.",
+    "VERSION": "1.0.0",
+    "SERVE_INCLUDE_SCHEMA": False,
+    "COMPONENT_SPLIT_REQUEST": True,
+}
+
+# Avertissements de documentation OpenAPI (vues APIView sans sérialiseur déclaré) :
+# sans effet sur la sécurité ni le fonctionnement. Le préchargement HSTS est un
+# engagement volontaire auprès des navigateurs, à décider avec l'exploitant.
+SILENCED_SYSTEM_CHECKS = ["drf_spectacular.W001", "drf_spectacular.W002", "security.W021"]

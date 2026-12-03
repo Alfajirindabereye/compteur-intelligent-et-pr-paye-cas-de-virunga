@@ -2,28 +2,30 @@
 <html lang="fr">
   <head>
     <meta charset="UTF-8" />
+    <!-- Pas de maximum-scale : le zoom à deux doigts reste possible (accessibilité).
+         viewport-fit=cover : la mise en page tient compte de l'encoche des iPhone. -->
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1.0, maximum-scale=1"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
-    <title>Virunga Énergie — Compteur intelligent</title>
+    <title>Virunga Smart Energy — Compteur intelligent</title>
+    <meta
+      name="description"
+      content="Compteur prépayé intelligent : solde, consommation en temps réel, recharges et alertes."
+    />
+    <link rel="icon" type="image/svg+xml" href="/img/vse-mark.svg" />
+    <link rel="apple-touch-icon" href="/img/vse-mark.svg" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0b1220" media="(prefers-color-scheme: dark)" />
+    <meta name="format-detection" content="telephone=no" />
     <script>
       try { if (localStorage.getItem("virunga-theme") === "dark") document.documentElement.classList.add("dark"); } catch (e) {}
     </script>
-    <!-- THIS IS THE START OF A COMMENT BLOCK, BLOCK TO BE DELETED: Google Fonts here, example:
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    THIS IS THE END OF A COMMENT BLOCK, BLOCK TO BE DELETED -->
   </head>
 
   <body>
+    <noscript>Cette application nécessite JavaScript.</noscript>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
-    <script
-      defer
-      src="%VITE_ANALYTICS_ENDPOINT%/umami"
-      data-website-id="%VITE_ANALYTICS_WEBSITE_ID%"
-    ></script>
   </body>
 </html>

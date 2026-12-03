@@ -1,0 +1,1245 @@
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  BadgeCheck,
+  Camera,
+  CheckCircle2,
+  Clock3,
+  Copy,
+  FileCheck2,
+  FileUp,
+  Gauge,
+  KeyRound,
+  Loader2,
+  LocateFixed,
+  LockKeyhole,
+  LogOut,
+  MapPin,
+  MessageCircle,
+  ReceiptText,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  Store,
+  Users,
+  Wallet,
+  X,
+  Zap,
+} from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { t, intlLocale } from "@/i18n";
+import { useLocale } from "@/i18n/I18nContext";
+import { Brand, ThemeToggle } from "@/components/vse/Brand";
+import { hasSessionHint } from "@/lib/djangoEnergy";
+import { LanguageSwitch } from "@/components/vse/LanguageSwitch";
+import {
+  FormField,
+  PLACE_SUGGESTIONS,
+  RememberCheckbox,
+  SecretCodeInput,
+  StepIndicator,
+  describedBy,
+} from "@/components/vse/AuthFields";
+import { ApiError, getRememberedIdentity, setRememberedIdentity, type RememberedIdentity } from "@/lib/djangoEnergy";
+import {
+  formatMeterCode,
+  isValidEmail,
+  isValidMeterCode,
+  isValidSecretCode,
+  isValidWhatsappNumber,
+  normalizeMeterCode,
+  normalizeWhatsappNumber,
+} from "@/lib/meterValidation";
+import {
+  DOC_TYPE_LABELS,
+  formatCdf,
+  getResellerDashboard,
+  getResellerSales,
+  getResellerToken,
+  loginReseller,
+  logoutReseller,
+  lookupMeter,
+  refreshResellerSession,
+  registerReseller,
+  sellCredit,
+  type BusinessDocType,
+  type MeterLookup,
+  type ResellerDashboard,
+  type ResellerSale,
+} from "@/lib/resellerApi";
+
+/**
+ * Espace revendeur (route /revendeur).
+ *
+ * - Visiteur : présentation + connexion (nom, prénom, code secret) ou
+ *   inscription en 4 étapes (identité, commerce et document, emplacement et
+ *   zone de vente avec photo/GPS facultatifs, code secret).
+ * - Revendeur connecté : statut de vérification, indicateurs de vente, vente
+ *   d'un token au client (vérification du compteur, montant, envoi WhatsApp)
+ *   et historique.
+ */
+
+const nf = (value: number, digits = 0) => new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: digits }).format(value);
+
+export default function Reseller() {
+  useLocale();
+  const [state, setState] = useState<"loading" | "public" | "dashboard">("loading");
+  const [dashboard, setDashboard] = useState<ResellerDashboard | null>(null);
+
+  const load = useCallback(async () => {
+    const data = await getResellerDashboard();
+    setDashboard(data);
+    setState("dashboard");
+  }, []);
+
+  // Reconnexion automatique : jeton de l'onglet, sinon cookie « Rester connecté ».
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        if (!getResellerToken()) {
+          // Jamais connecté sur ce navigateur : accueil public, sans requête inutile.
+          if (!hasSessionHint("reseller")) throw new Error("Aucune session");
+          await refreshResellerSession();
+        }
+        if (active) await load();
+      } catch {
+        if (active) setState("public");
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [load]);
+
+  const signOut = async () => {
+    await logoutReseller();
+    setDashboard(null);
+    setState("public");
+  };
+
+  if (state === "loading")
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background text-muted-foreground">
+        <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+        {t("Chargement de l'espace revendeur…")}
+      </div>
+    );
+  if (state === "dashboard" && dashboard)
+    return <ResellerHome data={dashboard} setData={setDashboard} reload={load} signOut={signOut} />;
+  return <ResellerPublic onSession={load} />;
+}
+
+// ---------------------------------------------------------------------------
+// En-tête commun
+// ---------------------------------------------------------------------------
+function TopBar({ children }: { children?: ReactNode }) {
+  return (
+    <header className="sticky top-0 z-40 border-b border-border bg-background/95 backdrop-blur">
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:h-20 sm:px-6 lg:px-8">
+        <a href="/revendeur" className="min-w-0">
+          <Brand subtitle={t("ESPACE REVENDEUR")} />
+        </a>
+        <div className="flex shrink-0 items-center gap-2">
+          {children}
+          <LanguageSwitch />
+          <ThemeToggle />
+        </div>
+      </div>
+    </header>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Visiteur : présentation + connexion / inscription
+// ---------------------------------------------------------------------------
+function ResellerPublic({ onSession }: { onSession: () => Promise<void> }) {
+  const [mode, setMode] = useState<"login" | "register">("login");
+  return (
+    <div className="min-h-screen overflow-x-clip bg-background text-foreground">
+      <TopBar>
+        <a href="/" className="hidden min-h-9 items-center rounded-full px-3 text-sm font-semibold text-muted-foreground hover:text-foreground sm:inline-flex">
+          {t("Espace abonné")}
+        </a>
+      </TopBar>
+      <main className="mx-auto grid max-w-7xl gap-10 px-4 py-8 sm:px-6 lg:grid-cols-[1fr_minmax(0,560px)] lg:gap-14 lg:px-8 lg:py-14">
+        <section className="flex flex-col justify-center">
+          <p className="inline-flex w-fit items-center gap-2 rounded-full border border-brand-blue/30 bg-brand-blue-wash px-3 py-1 text-xs font-bold uppercase tracking-[.14em] text-brand-blue-ink">
+            <Store className="h-3.5 w-3.5" />
+            {t("Réseau de revendeurs agréés")}
+          </p>
+          <h1 className="mt-5 max-w-xl text-4xl font-black leading-[1.02] tracking-[-.04em] sm:text-5xl lg:text-6xl">
+            {t("Vendez l'énergie Virunga dans votre quartier.")}
+          </h1>
+          <p className="mt-5 max-w-xl text-base leading-7 text-muted-foreground">
+            {t("Votre boutique devient un point de recharge : le client donne le code de son compteur, vous encaissez, et le token signé arrive aussitôt sur son téléphone.")}
+          </p>
+          <div className="mt-8 grid max-w-xl gap-3 sm:grid-cols-3">
+            {[
+              [Zap, t("Token instantané"), t("Signé par Virunga, impossible à falsifier.")],
+              [MessageCircle, t("Envoi WhatsApp"), t("Le foyer reçoit le token directement.")],
+              [Gauge, t("Ventes suivies"), t("Chiffre du jour et historique en direct.")],
+            ].map(([Icon, title, text]) => {
+              const I = Icon as typeof Zap;
+              return (
+                <div key={title as string} className="rounded-2xl border border-border bg-card p-4">
+                  <I className="h-5 w-5 text-brand-blue-ink" />
+                  <p className="mt-3 text-sm font-bold">{title as string}</p>
+                  <p className="mt-1 text-xs leading-5 text-muted-foreground">{text as string}</p>
+                </div>
+              );
+            })}
+          </div>
+          <ol className="mt-8 max-w-xl space-y-3">
+            {[
+              [t("Inscrivez-vous"), t("Identité, document de commerce et emplacement de votre point de vente.")],
+              [t("Vérification"), t("Virunga contrôle votre document (RCCM, patente…) et votre emplacement.")],
+              [t("Vendez"), t("Dès l'agrément, émettez des tokens pour vos clients.")],
+            ].map(([title, text], index) => (
+              <li key={title} className="flex gap-3">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-blue text-sm font-black text-white">{index + 1}</span>
+                <p className="text-sm leading-6">
+                  <span className="font-bold">{title}</span> — <span className="text-muted-foreground">{text}</span>
+                </p>
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        <section aria-label={t("Accès revendeur")} className="rounded-3xl border border-border bg-card p-5 shadow-xl sm:p-7">
+          <div role="tablist" aria-label={t("Accès revendeur")} className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
+            {([["login", t("Se connecter")], ["register", t("Devenir revendeur")]] as const).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                role="tab"
+                aria-selected={mode === value}
+                onClick={() => setMode(value)}
+                className={`min-h-11 rounded-lg px-3 text-sm font-bold transition-colors focus-visible:outline-2 focus-visible:outline-brand-blue ${
+                  mode === value ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="mt-6">
+            {mode === "login" ? (
+              <ResellerLogin onSession={onSession} goRegister={() => setMode("register")} />
+            ) : (
+              <ResellerRegister onSession={onSession} />
+            )}
+          </div>
+        </section>
+      </main>
+    </div>
+  );
+}
+
+function ServerAlert({ message, extra }: { message: string; extra?: ReactNode }) {
+  if (!message) return null;
+  return (
+    <div role="alert" className="flex gap-2 rounded-xl border border-red-500/40 bg-red-500/5 p-3 text-sm leading-5">
+      <LockKeyhole className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+      <div>
+        <p>{message}</p>
+        {extra}
+      </div>
+    </div>
+  );
+}
+
+function ResellerLogin({ onSession, goRegister }: { onSession: () => Promise<void>; goRegister: () => void }) {
+  const uid = useId().replace(/:/g, "");
+  const [remembered, setRemembered] = useState<RememberedIdentity | null>(() => getRememberedIdentity("reseller"));
+  const [lastName, setLastName] = useState(remembered?.lastName ?? "");
+  const [firstName, setFirstName] = useState(remembered?.firstName ?? "");
+  const [secret, setSecret] = useState("");
+  const [remember, setRemember] = useState(true);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [serverError, setServerError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    const found: Record<string, string> = {};
+    if (lastName.trim().length < 2) found.lastName = t("Le nom est requis.");
+    if (firstName.trim().length < 2) found.firstName = t("Le prénom est requis.");
+    if (!secret) found.secret = t("Saisissez votre code secret.");
+    setErrors(found);
+    setServerError("");
+    if (Object.keys(found).length) return;
+    setBusy(true);
+    try {
+      await loginReseller({ lastName: lastName.trim(), firstName: firstName.trim(), secretCode: secret, remember });
+      await onSession();
+    } catch (error) {
+      setSecret("");
+      setServerError(error instanceof Error ? error.message : t("Connexion impossible."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form noValidate onSubmit={submit} className="space-y-4">
+      <div>
+        <h2 className="text-2xl font-black tracking-tight">{remembered ? t("Bon retour !") : t("Connexion revendeur")}</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {remembered ? t("Saisissez simplement votre code secret.") : t("Votre nom, votre prénom et votre code secret suffisent.")}
+        </p>
+      </div>
+      {remembered ? (
+        <div className="flex items-center gap-3 rounded-2xl border border-border bg-muted/40 p-3">
+          <span aria-hidden className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand-blue text-base font-black text-white">
+            {(remembered.firstName[0] ?? "").toUpperCase()}
+            {(remembered.lastName[0] ?? "").toUpperCase()}
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="truncate font-bold">{remembered.firstName} {remembered.lastName.toUpperCase()}</p>
+            <button
+              type="button"
+              onClick={() => {
+                setRememberedIdentity("reseller", null);
+                setRemembered(null);
+                setLastName("");
+                setFirstName("");
+              }}
+              className="text-xs font-semibold text-brand-blue-ink underline-offset-2 hover:underline"
+            >
+              {t("Ce n'est pas vous ? Changer de compte")}
+            </button>
+          </div>
+          <input type="text" name="username" autoComplete="username" value={`${lastName} ${firstName}`} readOnly hidden />
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <FormField id={`${uid}-ln`} label={t("Nom")} error={errors.lastName}>
+            <Input id={`${uid}-ln`} autoComplete="family-name" value={lastName} onChange={event => setLastName(event.target.value)}
+              aria-invalid={Boolean(errors.lastName)} aria-describedby={describedBy(`${uid}-ln`, errors.lastName)} className="h-12" placeholder="Ex. Kahindo" />
+          </FormField>
+          <FormField id={`${uid}-fn`} label={t("Prénom")} error={errors.firstName}>
+            <Input id={`${uid}-fn`} autoComplete="given-name" value={firstName} onChange={event => setFirstName(event.target.value)}
+              aria-invalid={Boolean(errors.firstName)} aria-describedby={describedBy(`${uid}-fn`, errors.firstName)} className="h-12" placeholder="Ex. Furaha" />
+          </FormField>
+        </div>
+      )}
+      <SecretCodeInput id={`${uid}-secret`} label={t("Code secret")} value={secret} onChange={setSecret} error={errors.secret} mode="login" />
+      <RememberCheckbox id={`${uid}-remember`} checked={remember} onChange={setRemember} />
+      <ServerAlert message={serverError} />
+      <Button type="submit" disabled={busy} className="h-12 w-full rounded-xl bg-brand-blue text-base font-bold">
+        {busy ? <Loader2 className="mr-2 h-5 w-5 animate-spin" /> : <KeyRound className="mr-2 h-5 w-5" />}
+        {busy ? t("Vérification…") : t("Se connecter")}
+      </Button>
+      <p className="text-center text-xs text-muted-foreground">
+        {t("Pas encore revendeur ?")}{" "}
+        <button type="button" onClick={goRegister} className="inline-flex min-h-10 items-center font-semibold text-brand-blue-ink underline-offset-2 hover:underline lg:min-h-0">
+          {t("Déposer mon dossier")}
+        </button>
+      </p>
+    </form>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Inscription revendeur (4 étapes)
+// ---------------------------------------------------------------------------
+const EMPTY_RESELLER = {
+  lastName: "", middleName: "", firstName: "", phone: "", phone2: "", email: "", idNumber: "",
+  businessName: "", businessDocType: "RCCM" as BusinessDocType, businessDocNumber: "",
+  shopCity: "", shopLocality: "", shopAvenue: "", shopNumber: "", shopLandmark: "", salesZone: "",
+  secretCode: "", secretConfirm: "",
+};
+type ResellerForm = typeof EMPTY_RESELLER;
+const STEP_FIELDS: Record<string, number> = {
+  lastName: 0, middleName: 0, firstName: 0, phone: 0, phone2: 0, email: 0, idNumber: 0,
+  businessName: 1, businessDocType: 1, businessDocNumber: 1, businessDocFile: 1,
+  shopCity: 2, shopLocality: 2, shopAvenue: 2, shopNumber: 2, shopLandmark: 2, salesZone: 2, locationPhoto: 2, gps: 2,
+  secretCode: 3, secretConfirm: 3,
+};
+const SERVER_TO_FORM: Record<string, string> = {
+  last_name: "lastName", middle_name: "middleName", first_name: "firstName", phone: "phone", phone_2: "phone2",
+  email: "email", id_number: "idNumber", business_name: "businessName", business_doc_type: "businessDocType",
+  business_doc_number: "businessDocNumber", business_doc_file: "businessDocFile", shop_city: "shopCity",
+  shop_locality: "shopLocality", shop_avenue: "shopAvenue", shop_number: "shopNumber", shop_landmark: "shopLandmark",
+  sales_zone: "salesZone", location_photo: "locationPhoto", latitude: "gps", longitude: "gps", secret_code: "secretCode",
+};
+const MAX_FILE = 5 * 1024 * 1024;
+const ACCEPT = "image/jpeg,image/png,image/webp,application/pdf";
+
+function FilePicker({
+  id,
+  label,
+  hint,
+  error,
+  file,
+  onChange,
+  optional,
+  capture,
+  icon,
+}: {
+  id: string;
+  label: string;
+  hint: string;
+  error?: string;
+  file: File | null;
+  onChange: (file: File | null) => void;
+  optional?: boolean;
+  capture?: boolean;
+  icon: ReactNode;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const preview = useMemo(() => (file && file.type.startsWith("image/") ? URL.createObjectURL(file) : ""), [file]);
+  useEffect(() => () => {
+    if (preview) URL.revokeObjectURL(preview);
+  }, [preview]);
+  return (
+    <FormField id={id} label={label} optional={optional} error={error} hint={hint}>
+      <input
+        ref={inputRef}
+        id={id}
+        type="file"
+        accept={capture ? "image/jpeg,image/png,image/webp" : ACCEPT}
+        capture={capture ? "environment" : undefined}
+        className="sr-only"
+        aria-invalid={Boolean(error)}
+        aria-describedby={describedBy(id, error, hint)}
+        onChange={event => onChange(event.target.files?.[0] ?? null)}
+      />
+      {file ? (
+        <div className="flex items-center gap-3 rounded-xl border border-emerald-500/40 bg-emerald-500/5 p-3">
+          {preview ? (
+            <img src={preview} alt="" className="h-14 w-14 shrink-0 rounded-lg object-cover" />
+          ) : (
+            <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10">
+              <FileCheck2 className="h-6 w-6 text-emerald-600" />
+            </span>
+          )}
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-semibold">{file.name}</p>
+            <p className="text-xs text-muted-foreground">{nf(file.size / 1024)} Ko</p>
+          </div>
+          <button type="button" onClick={() => { onChange(null); if (inputRef.current) inputRef.current.value = ""; }}
+            aria-label={t("Retirer le fichier")} className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-muted">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      ) : (
+        <label
+          htmlFor={id}
+          className={`flex min-h-24 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed p-4 text-center text-sm transition-colors hover:border-brand-blue hover:bg-brand-blue-wash ${
+            error ? "border-red-500/60" : "border-border"
+          }`}
+        >
+          {icon}
+          <span className="font-semibold">{capture ? t("Prendre ou choisir une photo") : t("Choisir une photo ou un PDF")}</span>
+          <span className="text-xs text-muted-foreground">{t("JPG, PNG, WebP ou PDF — 5 Mo maximum")}</span>
+        </label>
+      )}
+    </FormField>
+  );
+}
+
+function ResellerRegister({ onSession }: { onSession: () => Promise<void> }) {
+  const uid = useId().replace(/:/g, "");
+  const [step, setStep] = useState(0);
+  const [form, setForm] = useState<ResellerForm>(EMPTY_RESELLER);
+  const [docFile, setDocFile] = useState<File | null>(null);
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [gps, setGps] = useState<{ lat: number; lng: number; accuracy: number } | null>(null);
+  const [gpsState, setGpsState] = useState<"idle" | "busy" | "error">("idle");
+  const [remember, setRemember] = useState(true);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [serverError, setServerError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const steps = [t("Identité"), t("Commerce"), t("Emplacement"), t("Code secret")];
+
+  const set = (key: keyof ResellerForm) => (value: string) => {
+    setForm(current => ({ ...current, [key]: value }));
+    if (errors[key]) setErrors(current => ({ ...current, [key]: "" }));
+  };
+
+  const checkFile = (file: File | null, key: string, setter: (file: File | null) => void) => {
+    if (file && file.size > MAX_FILE) {
+      setErrors(current => ({ ...current, [key]: t("Fichier trop lourd : 5 Mo maximum.") }));
+      return;
+    }
+    setErrors(current => ({ ...current, [key]: "" }));
+    setter(file);
+  };
+
+  const locate = () => {
+    if (!navigator.geolocation) {
+      setGpsState("error");
+      return;
+    }
+    setGpsState("busy");
+    navigator.geolocation.getCurrentPosition(
+      position => {
+        setGps({ lat: position.coords.latitude, lng: position.coords.longitude, accuracy: position.coords.accuracy });
+        setGpsState("idle");
+      },
+      () => setGpsState("error"),
+      { enableHighAccuracy: true, timeout: 15000 }
+    );
+  };
+
+  const validate = (target: number) => {
+    const next: Record<string, string> = {};
+    if (target === 0) {
+      if (form.lastName.trim().length < 2) next.lastName = t("Le nom est requis.");
+      if (form.firstName.trim().length < 2) next.firstName = t("Le prénom est requis.");
+      if (!isValidWhatsappNumber(form.phone)) next.phone = t("Numéro WhatsApp invalide.");
+      if (form.phone2 && !isValidWhatsappNumber(form.phone2)) next.phone2 = t("Numéro invalide.");
+      if (form.email.trim() && !isValidEmail(form.email)) next.email = t("Adresse e-mail invalide.");
+    }
+    if (target === 1) {
+      if (form.businessName.trim().length < 2) next.businessName = t("Le nom du commerce est requis.");
+      if (form.businessDocNumber.trim().length < 3) next.businessDocNumber = t("Le numéro du document de commerce est requis.");
+      if (!docFile) next.businessDocFile = t("Joignez une photo ou un PDF du document de commerce.");
+    }
+    if (target === 2) {
+      if (form.shopCity.trim().length < 2) next.shopCity = t("La ville ou le territoire du commerce est requis.");
+      if (form.salesZone.trim().length < 3) next.salesZone = t("Indiquez où vous allez commencer à vendre.");
+    }
+    if (target === 3) {
+      if (!isValidSecretCode(form.secretCode, [form.lastName, form.firstName, form.middleName]))
+        next.secretCode = t("Le code ne respecte pas encore toutes les règles ci-dessous.");
+      if (form.secretConfirm !== form.secretCode) next.secretConfirm = t("Les deux codes ne sont pas identiques.");
+    }
+    return next;
+  };
+
+  const focusFirst = (found: Record<string, string>) => {
+    const key = Object.keys(STEP_FIELDS).find(name => found[name]);
+    if (key) window.setTimeout(() => formRef.current?.querySelector<HTMLElement>(`#${uid}-${key}`)?.focus(), 0);
+  };
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    const found = validate(step);
+    setErrors(found);
+    if (Object.keys(found).length) {
+      focusFirst(found);
+      return;
+    }
+    if (step < 3) {
+      setStep(step + 1);
+      return;
+    }
+    setBusy(true);
+    setServerError("");
+    try {
+      await registerReseller({
+        lastName: form.lastName.trim(),
+        middleName: form.middleName.trim(),
+        firstName: form.firstName.trim(),
+        phone: form.phone,
+        phone2: form.phone2,
+        email: form.email.trim(),
+        idNumber: form.idNumber.trim(),
+        businessName: form.businessName.trim(),
+        businessDocType: form.businessDocType,
+        businessDocNumber: form.businessDocNumber.trim(),
+        businessDocFile: docFile as File,
+        shopCity: form.shopCity.trim(),
+        shopLocality: form.shopLocality.trim(),
+        shopAvenue: form.shopAvenue.trim(),
+        shopNumber: form.shopNumber.trim(),
+        shopLandmark: form.shopLandmark.trim(),
+        salesZone: form.salesZone.trim(),
+        latitude: gps?.lat ?? null,
+        longitude: gps?.lng ?? null,
+        locationPhoto: photo,
+        secretCode: form.secretCode,
+        remember,
+      });
+      await onSession();
+    } catch (error) {
+      if (error instanceof ApiError) {
+        const mapped: Record<string, string> = {};
+        for (const [key, message] of Object.entries(error.fieldErrors))
+          if (SERVER_TO_FORM[key]) mapped[SERVER_TO_FORM[key]] = message;
+        if (Object.keys(mapped).length) {
+          setErrors(mapped);
+          setStep(Math.min(...Object.keys(mapped).map(key => STEP_FIELDS[key] ?? 3)));
+          focusFirst(mapped);
+        }
+      }
+      setServerError(error instanceof Error ? error.message : t("Inscription impossible."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const text = (
+    key: keyof ResellerForm,
+    label: string,
+    options: { optional?: boolean; hint?: string; placeholder?: string; autoComplete?: string; list?: string; type?: string; inputMode?: "tel" | "email" | "text" } = {}
+  ) => (
+    <FormField id={`${uid}-${key}`} label={label} optional={options.optional} hint={options.hint} error={errors[key]}>
+      <Input
+        id={`${uid}-${key}`}
+        type={options.type ?? "text"}
+        inputMode={options.inputMode}
+        value={form[key]}
+        onChange={event => set(key)(options.type === "tel" ? normalizeWhatsappNumber(event.target.value) : event.target.value)}
+        autoComplete={options.autoComplete ?? "off"}
+        list={options.list}
+        aria-invalid={Boolean(errors[key])}
+        aria-describedby={describedBy(`${uid}-${key}`, errors[key], options.hint)}
+        className={`h-12 ${options.type === "tel" ? "font-mono" : ""}`}
+        placeholder={options.placeholder}
+      />
+    </FormField>
+  );
+
+  return (
+    <form ref={formRef} noValidate onSubmit={submit} className="space-y-5">
+      <div>
+        <h2 className="text-2xl font-black tracking-tight">{t("Devenir revendeur")}</h2>
+        <p className="mt-1 text-sm text-muted-foreground">{t("Votre dossier est vérifié par Virunga avant la première vente.")}</p>
+      </div>
+      <StepIndicator steps={steps} current={step} />
+      <datalist id={`${uid}-places`}>
+        {PLACE_SUGGESTIONS.map(place => <option key={place} value={place} />)}
+      </datalist>
+
+      {step === 0 && (
+        <fieldset className="space-y-4">
+          <legend className="sr-only">{steps[0]}</legend>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {text("lastName", t("Nom"), { autoComplete: "family-name", placeholder: "Ex. Kahindo" })}
+            {text("middleName", t("Postnom"), { optional: true, autoComplete: "additional-name" })}
+          </div>
+          {text("firstName", t("Prénom"), { autoComplete: "given-name", placeholder: "Ex. Furaha" })}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {text("phone", t("Numéro WhatsApp"), { type: "tel", inputMode: "tel", autoComplete: "tel", placeholder: "0993 456 789" })}
+            {text("phone2", t("Second numéro"), { optional: true, type: "tel", inputMode: "tel", placeholder: "0970 000 000" })}
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {text("email", t("E-mail"), { optional: true, type: "email", inputMode: "email", autoComplete: "email" })}
+            {text("idNumber", t("N° carte d'électeur / pièce d'identité"), { optional: true })}
+          </div>
+        </fieldset>
+      )}
+
+      {step === 1 && (
+        <fieldset className="space-y-4">
+          <legend className="sr-only">{steps[1]}</legend>
+          {text("businessName", t("Nom du commerce"), { placeholder: t("Ex. Boutique La Grâce") })}
+          <FormField id={`${uid}-businessDocType`} label={t("Document de commerce")} hint={t("Un document que seul le commerçant détient.")}>
+            <select
+              id={`${uid}-businessDocType`}
+              value={form.businessDocType}
+              onChange={event => set("businessDocType")(event.target.value)}
+              aria-describedby={`${uid}-businessDocType-hint`}
+              className="h-12 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-brand-blue"
+            >
+              {(Object.keys(DOC_TYPE_LABELS) as BusinessDocType[]).map(key => (
+                <option key={key} value={key}>{t(DOC_TYPE_LABELS[key])}</option>
+              ))}
+            </select>
+          </FormField>
+          {text("businessDocNumber", t("Numéro du document"), { placeholder: "Ex. CD/GOM/RCCM/24-A-01234" })}
+          <FilePicker
+            id={`${uid}-businessDocFile`}
+            label={t("Copie du document")}
+            hint={t("Photo lisible ou scan PDF : il est vu uniquement par l'équipe Virunga.")}
+            error={errors.businessDocFile}
+            file={docFile}
+            onChange={file => checkFile(file, "businessDocFile", setDocFile)}
+            icon={<FileUp className="h-6 w-6 text-brand-blue-ink" />}
+          />
+        </fieldset>
+      )}
+
+      {step === 2 && (
+        <fieldset className="space-y-4">
+          <legend className="sr-only">{steps[2]}</legend>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {text("shopCity", t("Ville ou territoire"), { list: `${uid}-places`, placeholder: "Ex. Goma" })}
+            {text("shopLocality", t("Commune, quartier ou village"), { optional: true, placeholder: "Ex. Katindo" })}
+          </div>
+          <div className="grid grid-cols-[1fr_7rem] gap-4">
+            {text("shopAvenue", t("Avenue"), { optional: true })}
+            {text("shopNumber", t("Numéro"), { optional: true })}
+          </div>
+          {text("shopLandmark", t("Point de repère"), { optional: true, placeholder: t("Ex. en face du marché Virunga") })}
+          {text("salesZone", t("Où allez-vous commencer à vendre ?"), {
+            placeholder: t("Ex. Katindo, Mabanga Sud et Office"),
+            hint: t("Quartiers ou villages que vous desservez."),
+          })}
+          <FormField id={`${uid}-gps`} label={t("Position GPS du point de vente")} optional error={errors.gps}
+            hint={gps ? undefined : t("Renforce la sécurité : la boutique est retrouvée sur la carte.")}>
+            {gps ? (
+              <div className="flex items-center gap-3 rounded-xl border border-emerald-500/40 bg-emerald-500/5 p-3 text-sm">
+                <MapPin className="h-5 w-5 shrink-0 text-emerald-600" />
+                <span className="min-w-0 flex-1 font-mono text-xs">
+                  {gps.lat.toFixed(5)}, {gps.lng.toFixed(5)} <span className="text-muted-foreground">(± {nf(gps.accuracy)} m)</span>
+                </span>
+                <button type="button" onClick={() => setGps(null)} aria-label={t("Retirer la position")} className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-muted">
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            ) : (
+              <Button id={`${uid}-gps`} type="button" variant="outline" onClick={locate} disabled={gpsState === "busy"} className="h-12 w-full rounded-xl">
+                {gpsState === "busy" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <LocateFixed className="mr-2 h-4 w-4" />}
+                {gpsState === "error" ? t("Position indisponible — réessayer") : t("Utiliser ma position actuelle")}
+              </Button>
+            )}
+          </FormField>
+          <FilePicker
+            id={`${uid}-locationPhoto`}
+            label={t("Photo de l'emplacement")}
+            optional
+            capture
+            hint={t("Façade ou enseigne de la boutique, si possible.")}
+            error={errors.locationPhoto}
+            file={photo}
+            onChange={file => checkFile(file, "locationPhoto", setPhoto)}
+            icon={<Camera className="h-6 w-6 text-brand-blue-ink" />}
+          />
+        </fieldset>
+      )}
+
+      {step === 3 && (
+        <fieldset className="space-y-4">
+          <legend className="sr-only">{steps[3]}</legend>
+          <dl className="divide-y divide-border rounded-2xl border border-border text-sm">
+            {[
+              [t("Revendeur"), `${form.firstName} ${form.lastName.toUpperCase()} ${form.middleName}`.trim()],
+              [t("Commerce"), form.businessName],
+              [t("Document"), `${t(DOC_TYPE_LABELS[form.businessDocType])} · ${form.businessDocNumber}`],
+              [t("Zone de vente"), form.salesZone],
+              [t("Pièces jointes"), [docFile ? t("document") : "", photo ? t("photo") : "", gps ? "GPS" : ""].filter(Boolean).join(" · ")],
+            ].map(([label, value]) => (
+              <div key={label} className="flex justify-between gap-3 px-4 py-2.5">
+                <dt className="text-muted-foreground">{label}</dt>
+                <dd className="min-w-0 truncate text-right font-semibold">{value}</dd>
+              </div>
+            ))}
+          </dl>
+          <input type="text" name="username" autoComplete="username" value={`${form.lastName} ${form.firstName}`} readOnly hidden />
+          <SecretCodeInput
+            id={`${uid}-secretCode`}
+            label={t("Choisissez votre code secret")}
+            value={form.secretCode}
+            onChange={set("secretCode")}
+            error={errors.secretCode}
+            mode="create"
+            names={[form.lastName, form.firstName, form.middleName]}
+            onSuggest={code => setForm(current => ({ ...current, secretCode: code, secretConfirm: code }))}
+          />
+          <SecretCodeInput
+            id={`${uid}-secretConfirm`}
+            label={t("Confirmez le code secret")}
+            value={form.secretConfirm}
+            onChange={set("secretConfirm")}
+            error={errors.secretConfirm}
+            mode="confirm"
+          />
+          <RememberCheckbox id={`${uid}-remember`} checked={remember} onChange={setRemember} />
+        </fieldset>
+      )}
+
+      <ServerAlert message={serverError} />
+      <div className="flex gap-2">
+        {step > 0 && (
+          <Button type="button" variant="outline" onClick={() => setStep(step - 1)} className="h-12 rounded-xl px-4">
+            <ArrowLeft className="h-5 w-5" />
+            <span className="sr-only sm:not-sr-only sm:ml-1">{t("Retour")}</span>
+          </Button>
+        )}
+        <Button type="submit" disabled={busy} className="h-12 flex-1 rounded-xl bg-brand-blue text-base font-bold">
+          {busy && <Loader2 className="mr-2 h-5 w-5 animate-spin" />}
+          {busy ? t("Envoi du dossier…") : step < 3 ? t("Continuer") : t("Envoyer mon dossier")}
+          {!busy && step < 3 && <ArrowRight className="ml-2 h-5 w-5" />}
+          {!busy && step === 3 && <ShieldCheck className="ml-2 h-5 w-5" />}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Revendeur connecté
+// ---------------------------------------------------------------------------
+function StatusBanner({ data }: { data: ResellerDashboard }) {
+  const { reseller } = data;
+  if (reseller.status === "APPROVED")
+    return (
+      <div className="flex items-center gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm">
+        <BadgeCheck className="h-5 w-5 shrink-0 text-emerald-600" />
+        <p><span className="font-bold">{t("Revendeur agréé")}</span> — {t("vous pouvez vendre du crédit à vos clients.")}</p>
+      </div>
+    );
+  if (reseller.status === "PENDING")
+    return (
+      <div className="flex items-start gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm">
+        <Clock3 className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+        <div>
+          <p className="font-bold">{t("Dossier en cours de vérification")}</p>
+          <p className="mt-0.5 leading-6 text-muted-foreground">
+            {t("Virunga contrôle votre document de commerce et votre emplacement. La vente s'ouvrira automatiquement dès l'agrément.")}
+          </p>
+        </div>
+      </div>
+    );
+  return (
+    <div role="alert" className="flex items-start gap-3 rounded-2xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm">
+      <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
+      <div>
+        <p className="font-bold">{t(reseller.status_label)}</p>
+        {reseller.status_reason && <p className="mt-0.5 text-muted-foreground">{t("Motif")} : {reseller.status_reason}</p>}
+        <p className="mt-0.5 text-muted-foreground">{t("Contactez votre agence Virunga pour régulariser le dossier.")}</p>
+      </div>
+    </div>
+  );
+}
+
+function Kpi({ icon, label, value, sub }: { icon: ReactNode; label: string; value: string; sub?: string }) {
+  return (
+    <div className="rounded-2xl border border-border bg-card p-4 sm:p-5">
+      <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+        {icon}
+        {label}
+      </div>
+      <p className="mt-2 text-2xl font-black tracking-tight sm:text-3xl">{value}</p>
+      {sub && <p className="mt-1 text-xs text-muted-foreground">{sub}</p>}
+    </div>
+  );
+}
+
+async function copyText(value: string) {
+  try {
+    await navigator.clipboard.writeText(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function ResellerHome({
+  data,
+  setData,
+  reload,
+  signOut,
+}: {
+  data: ResellerDashboard;
+  setData: (data: ResellerDashboard) => void;
+  reload: () => Promise<void>;
+  signOut: () => Promise<void>;
+}) {
+  const { reseller, stats } = data;
+  const [sales, setSales] = useState<ResellerSale[]>([]);
+  const [salesError, setSalesError] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
+
+  const loadSales = useCallback(async () => {
+    try {
+      const result = await getResellerSales();
+      setSales(result.sales);
+      setSalesError("");
+    } catch (error) {
+      setSalesError(error instanceof Error ? error.message : t("Historique indisponible."));
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadSales();
+  }, [loadSales]);
+
+  // Un dossier en attente se met à jour seul quand l'administrateur l'agrée.
+  useEffect(() => {
+    if (reseller.status !== "PENDING") return;
+    const timer = window.setInterval(() => void reload().catch(() => undefined), 30000);
+    return () => window.clearInterval(timer);
+  }, [reseller.status, reload]);
+
+  const refresh = async () => {
+    setRefreshing(true);
+    try {
+      await Promise.all([reload(), loadSales()]);
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen overflow-x-clip bg-muted/30 text-foreground">
+      <TopBar>
+        <Button variant="ghost" size="sm" onClick={() => void signOut()} className="min-h-9 rounded-full">
+          <LogOut className="h-4 w-4 sm:mr-1.5" />
+          <span className="hidden sm:inline">{t("Se déconnecter")}</span>
+        </Button>
+      </TopBar>
+      <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-sm text-muted-foreground">{t("Bonjour")} {reseller.first_name} 👋</p>
+            <h1 className="truncate text-3xl font-black tracking-tight sm:text-4xl">{reseller.business_name}</h1>
+            <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+              <span className="rounded-full bg-card px-2.5 py-0.5 font-mono text-xs font-bold text-foreground ring-1 ring-border">{reseller.reseller_code}</span>
+              <span className="inline-flex items-center gap-1"><MapPin className="h-3.5 w-3.5" />{reseller.shop_address || reseller.shop_city}</span>
+              {reseller.is_demo && <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-bold text-amber-700 dark:text-amber-400">DEMO</span>}
+            </p>
+          </div>
+          <Button variant="outline" onClick={() => void refresh()} disabled={refreshing} className="rounded-full">
+            <RefreshCw className={`mr-2 h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
+            {t("Actualiser")}
+          </Button>
+        </div>
+
+        <StatusBanner data={data} />
+
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <Kpi icon={<ReceiptText className="h-4 w-4" />} label={t("Ventes du jour")} value={nf(stats.today_count)} sub={formatCdf(stats.today_amount_cdf)} />
+          <Kpi icon={<Wallet className="h-4 w-4" />} label={t("Total encaissé")} value={nf(stats.total_amount_cdf)} sub={`CDF · ${nf(stats.total_count)} ${t("ventes")}`} />
+          <Kpi icon={<Zap className="h-4 w-4" />} label={t("Énergie vendue")} value={nf(stats.total_energy_kwh, 1)} sub="kWh" />
+          <Kpi icon={<Users className="h-4 w-4" />} label={t("Clients servis")} value={nf(stats.customers)} sub={t("compteurs distincts")} />
+        </div>
+
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+          <SellPanel
+            data={data}
+            onSold={(result, nextStats) => {
+              setData({ ...data, stats: nextStats });
+              setSales(current => [result, ...current]);
+            }}
+          />
+          <ShopCard data={data} />
+        </div>
+
+        <SalesHistory sales={sales} error={salesError} />
+      </main>
+    </div>
+  );
+}
+
+const QUICK_AMOUNTS = [2500, 5000, 10000, 25000, 50000];
+
+function SellPanel({
+  data,
+  onSold,
+}: {
+  data: ResellerDashboard;
+  onSold: (sale: ResellerSale, stats: ResellerDashboard["stats"]) => void;
+}) {
+  const uid = useId().replace(/:/g, "");
+  const canSell = data.reseller.can_sell;
+  const rate = data.tariff.cdf_per_kwh || 2500;
+  const [meterCode, setMeterCode] = useState("");
+  const [meter, setMeter] = useState<MeterLookup | null>(null);
+  const [amount, setAmount] = useState(5000);
+  const [custom, setCustom] = useState("");
+  const [customerPhone, setCustomerPhone] = useState("");
+  const [sendWhatsapp, setSendWhatsapp] = useState(true);
+  const [busy, setBusy] = useState<"" | "lookup" | "sell">("");
+  const [error, setError] = useState("");
+  const [result, setResult] = useState<(ResellerSale & { token: string; delivery: { household: string; customer: string } }) | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const effective = custom ? Number(custom) : amount;
+  const kwh = effective > 0 ? Math.floor((effective / rate) * 1000) / 1000 : 0;
+
+  const verify = async (event?: FormEvent) => {
+    event?.preventDefault();
+    setError("");
+    if (!isValidMeterCode(meterCode)) {
+      setError(t("Le code compteur doit contenir exactement 20 chiffres."));
+      return;
+    }
+    setBusy("lookup");
+    try {
+      setMeter(await lookupMeter(meterCode));
+    } catch (cause) {
+      setMeter(null);
+      setError(cause instanceof Error ? cause.message : t("Compteur introuvable."));
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const sell = async (event: FormEvent) => {
+    event.preventDefault();
+    setError("");
+    if (!meter) return;
+    if (!Number.isFinite(effective) || effective < 500) {
+      setError(t("Montant minimum : 500 CDF."));
+      return;
+    }
+    if (customerPhone && !isValidWhatsappNumber(customerPhone)) {
+      setError(t("Numéro du client invalide."));
+      return;
+    }
+    setBusy("sell");
+    try {
+      const sale = await sellCredit({ meterCode, amountCdf: Math.round(effective), customerPhone, sendWhatsapp });
+      setResult(sale);
+      onSold(sale, sale.stats);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t("Vente impossible."));
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const restart = () => {
+    setResult(null);
+    setMeter(null);
+    setMeterCode("");
+    setCustom("");
+    setCustomerPhone("");
+    setCopied(false);
+    window.setTimeout(() => document.getElementById(`${uid}-meter`)?.focus(), 0);
+  };
+
+  const whatsappShare = result
+    ? `https://wa.me/${(customerPhone || "").replace(/\D/g, "")}?text=${encodeURIComponent(
+        `${t("Virunga Smart Energy — votre token de recharge")} (${nf(result.energy_kwh, 3)} kWh) :\n${result.token}`
+      )}`
+    : "";
+
+  return (
+    <section aria-labelledby={`${uid}-title`} className="relative overflow-hidden rounded-3xl border border-border bg-card shadow-sm">
+      <div className="border-b border-border bg-gradient-to-br from-brand-blue to-brand-navy px-5 py-5 text-white sm:px-6">
+        <h2 id={`${uid}-title`} className="flex items-center gap-2 text-xl font-black tracking-tight">
+          <Zap className="h-5 w-5" />
+          {t("Vendre du crédit")}
+        </h2>
+        <p className="mt-1 text-sm text-white/80">{t("1 kWh = {r} CDF · le token est signé par Virunga.", { r: nf(rate) })}</p>
+      </div>
+
+      <div className="p-5 sm:p-6">
+        {result ? (
+          <div className="space-y-4" role="status">
+            <div className="flex items-center gap-3">
+              <CheckCircle2 className="h-8 w-8 shrink-0 text-emerald-600" />
+              <div>
+                <p className="text-lg font-black">{t("Token émis : {k} kWh", { k: nf(result.energy_kwh, 3) })}</p>
+                <p className="text-sm text-muted-foreground">{formatCdf(result.amount_cdf)} · {result.holder} · {formatMeterCode(result.meter_code)}</p>
+              </div>
+            </div>
+            <div className="rounded-2xl border-2 border-dashed border-brand-blue/50 bg-brand-blue-wash p-4">
+              <p className="text-xs font-bold uppercase tracking-wider text-brand-blue-ink">{t("Token à saisir sur le compteur")}</p>
+              <p className="mt-2 break-all font-mono text-sm leading-6">{result.token}</p>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Button type="button" variant="outline" className="h-11 rounded-xl" onClick={async () => setCopied(await copyText(result.token))}>
+                <Copy className="mr-2 h-4 w-4" />
+                {copied ? t("Copié !") : t("Copier le token")}
+              </Button>
+              <Button asChild variant="outline" className="h-11 rounded-xl">
+                <a href={whatsappShare} target="_blank" rel="noreferrer">
+                  <MessageCircle className="mr-2 h-4 w-4" />
+                  {t("Partager sur WhatsApp")}
+                </a>
+              </Button>
+            </div>
+            <p className="text-xs leading-5 text-muted-foreground">
+              {result.delivery.household === "queued"
+                ? t("Envoi automatique au foyer en cours (WhatsApp / SMS / e-mail selon la configuration du serveur).")
+                : t("Aucun envoi automatique : remettez le token au client.")}
+            </p>
+            <Button type="button" onClick={restart} className="h-12 w-full rounded-xl bg-brand-blue text-base font-bold">
+              {t("Nouvelle vente")}
+            </Button>
+          </div>
+        ) : (
+          <div className={canSell ? "" : "pointer-events-none select-none opacity-50"} aria-disabled={!canSell}>
+            <form noValidate onSubmit={verify} className="space-y-2">
+              <FormField id={`${uid}-meter`} label={t("1. Code du compteur du client")} hint={t("{n}/20 chiffres", { n: meterCode.length })}>
+                <div className="flex gap-2">
+                  <Input
+                    id={`${uid}-meter`}
+                    inputMode="numeric"
+                    value={formatMeterCode(meterCode)}
+                    onChange={event => {
+                      setMeterCode(normalizeMeterCode(event.target.value));
+                      setMeter(null);
+                    }}
+                    className="h-12 flex-1 font-mono text-base tracking-wider"
+                    placeholder="0000 0000 0000 0000 0000"
+                    maxLength={24}
+                    disabled={!canSell}
+                    aria-describedby={`${uid}-meter-hint`}
+                  />
+                  <Button type="submit" variant="outline" disabled={!canSell || busy === "lookup"} className="h-12 rounded-xl px-4">
+                    {busy === "lookup" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
+                    <span className="ml-1.5 hidden sm:inline">{t("Vérifier")}</span>
+                  </Button>
+                </div>
+              </FormField>
+            </form>
+
+            {meter && (
+              <form noValidate onSubmit={sell} className="mt-4 space-y-5">
+                <div className="flex items-center gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-3">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white"><Gauge className="h-5 w-5" /></span>
+                  <div className="min-w-0">
+                    <p className="font-bold">{meter.holder}</p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {[meter.locality, meter.city, meter.sector].filter(Boolean).join(" · ") || t("Compteur Virunga")}
+                      {!meter.registered && ` · ${t("espace abonné non activé")}`}
+                    </p>
+                  </div>
+                </div>
+                <div>
+                  <p className="text-sm font-semibold">{t("2. Montant encaissé")}</p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {QUICK_AMOUNTS.map(value => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={!custom && amount === value}
+                        onClick={() => {
+                          setAmount(value);
+                          setCustom("");
+                        }}
+                        className={`min-h-11 rounded-xl border px-3.5 text-sm font-bold transition-colors ${
+                          !custom && amount === value ? "border-brand-blue bg-brand-blue text-white" : "border-border hover:border-brand-blue"
+                        }`}
+                      >
+                        {nf(value)}
+                      </button>
+                    ))}
+                  </div>
+                  <FormField id={`${uid}-custom`} label={t("Autre montant (CDF)")} optional className="mt-3">
+                    <Input id={`${uid}-custom`} inputMode="numeric" value={custom}
+                      onChange={event => setCustom(event.target.value.replace(/\D/g, "").slice(0, 7))} className="h-12" placeholder="Ex. 7500" />
+                  </FormField>
+                  <p className="mt-3 rounded-xl bg-muted/60 px-4 py-3 text-sm">
+                    {t("Le client reçoit")} <span className="font-black">{nf(kwh, 3)} kWh</span> {t("pour")} <span className="font-black">{formatCdf(effective || 0)}</span>
+                  </p>
+                </div>
+                <FormField id={`${uid}-phone`} label={t("3. WhatsApp du client")} optional hint={t("Pour lui envoyer le token directement.")}>
+                  <Input id={`${uid}-phone`} type="tel" inputMode="tel" value={customerPhone}
+                    onChange={event => setCustomerPhone(normalizeWhatsappNumber(event.target.value))} className="h-12 font-mono" placeholder="0993 456 789"
+                    aria-describedby={`${uid}-phone-hint`} />
+                </FormField>
+                <label className="flex cursor-pointer items-center gap-3 text-sm">
+                  <input type="checkbox" checked={sendWhatsapp} onChange={event => setSendWhatsapp(event.target.checked)} className="h-5 w-5 accent-brand-blue" />
+                  {t("Envoyer aussi le token aux responsables du foyer")}
+                </label>
+                <Button type="submit" disabled={busy === "sell"} className="h-12 w-full rounded-xl bg-brand-blue text-base font-bold">
+                  {busy === "sell" ? <Loader2 className="mr-2 h-5 w-5 animate-spin" /> : <ShieldCheck className="mr-2 h-5 w-5" />}
+                  {t("Émettre le token")}
+                </Button>
+              </form>
+            )}
+            {error && <p role="alert" className="mt-3 rounded-xl border border-red-500/40 bg-red-500/5 p-3 text-sm">{error}</p>}
+          </div>
+        )}
+      </div>
+      {!canSell && !result && (
+        <div className="absolute inset-x-0 bottom-0 top-[88px] flex items-center justify-center p-6">
+          <div className="max-w-xs rounded-2xl border border-border bg-card/95 p-5 text-center shadow-lg backdrop-blur">
+            <LockKeyhole className="mx-auto h-7 w-7 text-amber-600" />
+            <p className="mt-2 font-bold">{t("Vente verrouillée")}</p>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">{t("Elle s'ouvrira dès que Virunga aura agréé votre dossier.")}</p>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function ShopCard({ data }: { data: ResellerDashboard }) {
+  const { reseller } = data;
+  const rows: Array<[string, string]> = [
+    [t("Titulaire"), `${reseller.first_name} ${reseller.last_name.toUpperCase()} ${reseller.middle_name}`.trim()],
+    [t("Document"), `${t(DOC_TYPE_LABELS[reseller.business_doc_type])} · ${reseller.business_doc_number}`],
+    [t("Adresse"), [reseller.shop_address, reseller.shop_landmark && `(${reseller.shop_landmark})`].filter(Boolean).join(" ") || "—"],
+    [t("Zone de vente"), reseller.sales_zone],
+    [t("WhatsApp"), [reseller.phone, reseller.phone_2].filter(Boolean).join(" · ")],
+  ];
+  return (
+    <section className="rounded-3xl border border-border bg-card p-5 shadow-sm sm:p-6">
+      <h2 className="flex items-center gap-2 text-lg font-black"><Store className="h-5 w-5 text-brand-blue-ink" />{t("Mon point de vente")}</h2>
+      <dl className="mt-4 space-y-3 text-sm">
+        {rows.map(([label, value]) => (
+          <div key={label}>
+            <dt className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{label}</dt>
+            <dd className="mt-0.5 font-medium leading-6">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="mt-4 flex flex-wrap gap-2 text-xs">
+        <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-semibold ${reseller.has_document ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" : "bg-muted text-muted-foreground"}`}>
+          <FileCheck2 className="h-3.5 w-3.5" />{reseller.has_document ? t("Document transmis") : t("Document absent")}
+        </span>
+        <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-semibold ${reseller.has_location_photo ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" : "bg-muted text-muted-foreground"}`}>
+          <Camera className="h-3.5 w-3.5" />{reseller.has_location_photo ? t("Photo transmise") : t("Sans photo")}
+        </span>
+        {reseller.latitude != null && reseller.longitude != null && (
+          <a
+            href={`https://www.openstreetmap.org/?mlat=${reseller.latitude}&mlon=${reseller.longitude}#map=18/${reseller.latitude}/${reseller.longitude}`}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 rounded-full bg-brand-blue-wash px-2.5 py-1 font-semibold text-brand-blue-ink hover:underline"
+          >
+            <MapPin className="h-3.5 w-3.5" />{t("Voir sur la carte")}
+          </a>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function SalesHistory({ sales, error }: { sales: ResellerSale[]; error: string }) {
+  const [copiedId, setCopiedId] = useState<number | null>(null);
+  return (
+    <section className="rounded-3xl border border-border bg-card shadow-sm">
+      <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-4 sm:px-6">
+        <h2 className="flex items-center gap-2 text-lg font-black"><ReceiptText className="h-5 w-5 text-brand-blue-ink" />{t("Historique des ventes")}</h2>
+        <span className="text-xs text-muted-foreground">{t("{n} dernières", { n: sales.length })}</span>
+      </div>
+      {error ? (
+        <p className="p-6 text-sm text-red-600">{error}</p>
+      ) : sales.length === 0 ? (
+        <div className="p-10 text-center text-sm text-muted-foreground">
+          <ReceiptText className="mx-auto mb-2 h-8 w-8 opacity-40" />
+          {t("Aucune vente pour le moment. Votre première vente apparaîtra ici.")}
+        </div>
+      ) : (
+        <ul className="divide-y divide-border">
+          {sales.map(sale => (
+            <li key={sale.id} className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 px-5 py-3.5 sm:grid-cols-[9rem_1fr_8rem_7rem_auto] sm:px-6">
+              <p className="text-xs text-muted-foreground sm:text-sm">
+                {new Date(sale.created_at).toLocaleString(intlLocale(), { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}
+              </p>
+              <p className="order-first col-span-2 min-w-0 truncate font-semibold sm:order-none sm:col-span-1">
+                {sale.holder} <span className="font-mono text-xs font-normal text-muted-foreground">…{sale.meter_code.slice(-6)}</span>
+              </p>
+              <p className="text-sm font-bold sm:text-right">{formatCdf(sale.amount_cdf)}</p>
+              <p className="hidden text-sm text-muted-foreground sm:block sm:text-right">{nf(sale.energy_kwh, 3)} kWh</p>
+              <div className="col-span-2 flex items-center justify-between gap-2 sm:col-span-1 sm:justify-end">
+                <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${sale.token_used ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" : "bg-amber-500/10 text-amber-700 dark:text-amber-400"}`}>
+                  {sale.token_used ? t("Utilisé") : t("En attente")}
+                </span>
+                {sale.token && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (await copyText(sale.token ?? "")) setCopiedId(sale.id);
+                    }}
+                    aria-label={t("Copier le token")}
+                    className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-muted"
+                  >
+                    {copiedId === sale.id ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
+                  </button>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

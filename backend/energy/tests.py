@@ -3,21 +3,35 @@ import hmac
 import json
 import os
 import uuid
+from datetime import datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 from asgiref.sync import async_to_sync
 from channels.testing import WebsocketCommunicator
+from django.conf import settings
+from django.contrib.auth.hashers import make_password
 from django.contrib.auth.models import User
 from django.test import TestCase
+
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from config.asgi import application
 from config.urls import frontend_file
-from .models import Alert, Meter, NewsArticle, PaymentEvent, Recharge, RelayCommand, Sector
+from .models import Alert, AuthSession, EnergyPlan, Meter, NewsArticle, PaymentEvent, Recharge, RelayCommand, Sector, Subscriber, Telemetry
 from .serializers import TelemetryPayloadSerializer
+from .services import (
+    assistant_answer,
+    assistant_context,
+    assistant_system_prompt,
+    consumption_between,
+    energy_plan_status,
+    evaluate_energy_plans,
+)
 
 IOT_SECRET = "test-secret"
 
@@ -41,10 +55,19 @@ def make_payload(**overrides):
     return payload
 
 
-def signed_headers(payload, secret=IOT_SECRET):
-    """Signe le payload brut, exactement tel qu'il sera envoyé (contrat HMAC)."""
-    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode()
-    signature = hmac.new(secret.encode(), canonical, hashlib.sha256).hexdigest()
+TEST_PIN = "Kiv@2580"
+METER_CODE = "12345678901234567890"
+LOGIN = {"last_name": "Kambale", "first_name": "Amani", "secret_code": TEST_PIN}
+
+
+def encode_payload(payload) -> bytes:
+    """Octets envoyés par le compteur (format libre : seul l'octet signé fait foi)."""
+    return json.dumps(payload, default=str).encode()
+
+
+def signed_headers(body: bytes, secret=IOT_SECRET):
+    """Signe le corps BRUT, exactement tel qu'il est envoyé (contrat HMAC)."""
+    signature = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
     return {"HTTP_X_VIRUNGA_SIGNATURE": signature}
 
 
@@ -63,14 +86,20 @@ class EnergyApiIntegrationTests(TestCase):
             subscriber_first_name="Amani",
             subscriber_last_name="Kambale",
         )
+        # Profil abonné activé (PIN haché) : seule voie de connexion.
+        self.account = Subscriber.objects.create(
+            meter=self.meter, meter_code=METER_CODE, first_name="Amani", last_name="Kambale",
+            email="", whatsapp_phone="", secret_hash=make_password(TEST_PIN),
+        )
         self.client = APIClient()
         # Le crédit de référence et les compteurs de limitation vivent en cache : état neuf par test.
         from django.core.cache import cache
         cache.clear()
 
-    def ingest(self, payload):
+    def ingest(self, payload, secret=IOT_SECRET):
+        body = encode_payload(payload)
         with patch.dict(os.environ, {"VIRUNGA_IOT_HMAC_SECRET": IOT_SECRET}):
-            return APIClient().post("/api/iot/telemetry", payload, format="json", **signed_headers(payload))
+            return APIClient().post("/api/iot/telemetry", body, content_type="application/json", **signed_headers(body, secret))
 
     def test_dashboard_endpoint_returns_contract(self):
         self.client.force_authenticate(self.user)
@@ -156,74 +185,123 @@ class EnergyApiIntegrationTests(TestCase):
             # semaine = 4 relevés veille + 4 relevés jour (max−min = 3.0+3.0 = 6.0).
             self.assertEqual(sum(entry["kwh"] for entry in weekly), round(sum(entry["kwh"] for entry in daily), 3) + 3.0)
 
-    def test_subscriber_login_issues_access_and_refresh_tokens(self):
-        response = self.client.post("/api/auth/subscriber/login/", {"first_name": "Amani", "last_name": "Kambale", "meter_code": "12345678901234567890"}, format="json")
+    def test_subscriber_login_with_pin_issues_access_token_and_cookie(self):
+        response = self.client.post("/api/auth/subscriber/login/", LOGIN, format="json")
         self.assertEqual(response.status_code, 200)
         self.assertIn("access_token", response.data)
-        self.assertIn("refresh_token", response.data)
+        # Le refresh token ne circule QUE dans le cookie HTTP-only.
+        self.assertNotIn("refresh_token", response.data)
+        self.assertIn("vse_refresh", response.cookies)
+        self.assertTrue(response.cookies["vse_refresh"]["httponly"])
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {response.data['access_token']}")
         dashboard = self.client.get("/api/dashboard/")
         self.assertEqual(dashboard.status_code, 200)
         self.assertEqual(dashboard.data["meter"]["id"], self.meter.meter_id)
 
-    def test_login_sets_persistent_refresh_cookie_and_stores_contact(self):
-        response = self.client.post(
-            "/api/auth/subscriber/login/",
-            {"first_name": "Amani", "last_name": "Kambale", "meter_code": "12345678901234567890",
-             "email": "amani.kambale@example.com", "phone": "+243993456789", "address": "Av. du Lac 12, Goma"},
-            format="json",
-        )
+    def test_pin_is_stored_hashed_never_in_clear(self):
+        from django.test import override_settings
+
+        from .accounts import set_secret
+
+        # Hacheur réel (les autres tests utilisent un hacheur rapide, cf. settings TESTING).
+        with override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.PBKDF2PasswordHasher"]):
+            set_secret(self.account, TEST_PIN)
+            self.account.save()
+        self.account.refresh_from_db()
+        self.assertNotIn(TEST_PIN, self.account.secret_hash)
+        self.assertTrue(self.account.secret_hash.startswith("pbkdf2_sha256$"))
+
+    def test_login_never_rewrites_the_profile(self):
+        # Avant : envoyer email/téléphone au login détournait les alertes vers l'intrus.
+        response = self.client.post("/api/auth/subscriber/login/",
+                                    {**LOGIN, "email": "intrus@example.com", "phone": "+243990000000"}, format="json")
         self.assertEqual(response.status_code, 200)
-        self.assertIn("vse_refresh", response.cookies)
-        self.assertEqual(response.data["subscriber"]["email"], "amani.kambale@example.com")
-        self.assertEqual(response.data["subscriber"]["phone"], "+243993456789")
-        self.assertEqual(response.data["subscriber"]["address"], "Av. du Lac 12, Goma")
         self.meter.refresh_from_db()
-        self.assertEqual(self.meter.subscriber_email, "amani.kambale@example.com")
-        self.assertEqual(self.meter.subscriber_phone, "+243993456789")
-        self.assertEqual(self.meter.subscriber_address, "Av. du Lac 12, Goma")
+        self.assertEqual(self.meter.subscriber_email, "")
+        self.assertEqual(self.meter.subscriber_phone, "")
+
+    def test_wrong_pin_reports_remaining_attempts_then_locks_after_five(self):
+        for remaining in (4, 3, 2, 1):
+            response = self.client.post("/api/auth/subscriber/login/", {**LOGIN, "secret_code": "Bad#9999"}, format="json")
+            self.assertEqual(response.status_code, 401)
+            self.assertEqual(response.data["remaining_attempts"], remaining)
+        locked = self.client.post("/api/auth/subscriber/login/", {**LOGIN, "secret_code": "Bad#9999"}, format="json")
+        self.assertEqual(locked.status_code, 423)
+        self.assertEqual(locked.data["code"], "secret_locked")
+        # Même le BON PIN est refusé pendant le verrouillage.
+        still = self.client.post("/api/auth/subscriber/login/", LOGIN, format="json")
+        self.assertEqual(still.status_code, 423)
+        # Fin du verrouillage (15 min) : le bon PIN passe et remet le compteur à zéro.
+        with patch("django.utils.timezone.now", return_value=timezone.now() + timedelta(minutes=16)):
+            unlocked = self.client.post("/api/auth/subscriber/login/", LOGIN, format="json")
+        self.assertEqual(unlocked.status_code, 200)
+        self.account.refresh_from_db()
+        self.assertEqual(self.account.failed_secret_attempts, 0)
+
+    def test_login_is_rate_limited_per_client(self):
+        statuses = [self.client.post("/api/auth/subscriber/login/", {"last_name": "Inconnu", "first_name": "Personne", "secret_code": "Xy#13579"}, format="json").status_code
+                    for _ in range(11)]
+        self.assertEqual(statuses[:10], [401] * 10)
+        self.assertEqual(statuses[10], 429)
+
+    def test_unknown_code_and_wrong_pin_share_the_same_message(self):
+        unknown = self.client.post("/api/auth/subscriber/login/", {**LOGIN, "last_name": "Inconnu"}, format="json")
+        wrong = self.client.post("/api/auth/subscriber/login/", {**LOGIN, "secret_code": "Bad#9999"}, format="json")
+        self.assertEqual(unknown.status_code, 401)
+        self.assertTrue(unknown.data["detail"].startswith("Nom, prénom ou code secret incorrect"))
+        self.assertTrue(wrong.data["detail"].startswith("Nom, prénom ou code secret incorrect"))
+
+    def test_login_rejects_malformed_pin(self):
+        for payload in ({**LOGIN, "secret_code": "12"}, {**LOGIN, "first_name": ""}, {"secret_code": TEST_PIN}):
+            response = self.client.post("/api/auth/subscriber/login/", payload, format="json")
+            self.assertEqual(response.status_code, 400, payload)
 
     def test_refresh_works_from_cookie_for_auto_login(self):
-        # Login → le client conserve le cookie vse_refresh ; un refresh sans corps doit réussir (auto-login).
-        self.client.post("/api/auth/subscriber/login/", {"first_name": "Amani", "last_name": "Kambale", "meter_code": "12345678901234567890"}, format="json")
+        self.client.post("/api/auth/subscriber/login/", LOGIN, format="json")
         response = self.client.post("/api/auth/token/refresh/", {}, format="json")
         self.assertEqual(response.status_code, 200)
         self.assertIn("access_token", response.data)
-        self.assertIn("subscriber", response.data)
         self.assertEqual(response.data["subscriber"]["meter_id"], self.meter.meter_id)
 
     def test_refresh_without_token_or_cookie_is_rejected(self):
         response = self.client.post("/api/auth/token/refresh/", {}, format="json")
         self.assertEqual(response.status_code, 401)
 
-    def test_logout_clears_persistent_refresh_cookie(self):
-        self.client.post("/api/auth/subscriber/login/", {"first_name": "Amani", "last_name": "Kambale", "meter_code": "12345678901234567890"}, format="json")
+    def test_logout_revokes_the_refresh_token(self):
+        self.client.post("/api/auth/subscriber/login/", LOGIN, format="json")
+        stolen = self.client.cookies["vse_refresh"].value
         response = self.client.post("/api/auth/subscriber/logout/", {}, format="json")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data["logged_out"], True)
-        self.assertIn("vse_refresh", response.cookies)
         self.assertEqual(response.cookies["vse_refresh"].value, "")
+        # Une copie du refresh token (volée avant la déconnexion) ne rouvre plus la session.
+        replay = APIClient().post("/api/auth/token/refresh/", {"refresh_token": stolen}, format="json")
+        self.assertEqual(replay.status_code, 401)
 
-    def test_refresh_token_rotates_and_issues_new_access(self):
-        login = self.client.post("/api/auth/subscriber/login/", {"first_name": "Amani", "last_name": "Kambale", "meter_code": "12345678901234567890"}, format="json")
-        refresh = login.data["refresh_token"]
-        response = self.client.post("/api/auth/token/refresh/", {"refresh_token": refresh}, format="json")
+    def test_refresh_token_rotates_and_old_one_dies_after_grace(self):
+        self.client.post("/api/auth/subscriber/login/", LOGIN, format="json")
+        first = self.client.cookies["vse_refresh"].value
+        response = self.client.post("/api/auth/token/refresh/", {}, format="json")
         self.assertEqual(response.status_code, 200)
-        self.assertIn("access_token", response.data)
-        self.assertIn("refresh_token", response.data)
-        self.assertNotEqual(response.data["refresh_token"], refresh)
-        # Un refresh token non-refresh est rejeté
-        rejected = self.client.post("/api/auth/token/refresh/", {"refresh_token": login.data["access_token"]}, format="json")
+        self.assertNotEqual(self.client.cookies["vse_refresh"].value, first)
+        # Deux onglets qui rafraîchissent en même temps : toléré dans le délai de grâce.
+        self.assertEqual(APIClient().post("/api/auth/token/refresh/", {"refresh_token": first}, format="json").status_code, 200)
+        # Rejeu tardif = vol probable : refusé, et toutes les sessions de l'abonné tombent.
+        with patch("django.utils.timezone.now", return_value=timezone.now() + timedelta(minutes=5)):
+            late = APIClient().post("/api/auth/token/refresh/", {"refresh_token": first}, format="json")
+        self.assertEqual(late.status_code, 401)
+        self.assertFalse(AuthSession.objects.filter(username="meter-VSF-000001", revoked_at__isnull=True).exists())
+        # Un access token n'est pas un refresh token.
+        login = APIClient().post("/api/auth/subscriber/login/", LOGIN, format="json")
+        rejected = APIClient().post("/api/auth/token/refresh/", {"refresh_token": login.data["access_token"]}, format="json")
         self.assertEqual(rejected.status_code, 401)
 
-    def test_subscriber_login_rejects_mismatched_identity(self):
-        response = self.client.post("/api/auth/subscriber/login/", {"first_name": "Mauvaise", "last_name": "Kambale", "meter_code": "12345678901234567890"}, format="json")
-        self.assertEqual(response.status_code, 401)
-
-    def test_seeded_alfajiri_demo_subscriber_can_login(self):
-        response = self.client.post("/api/auth/subscriber/login/", {"first_name": "Ndabereye", "last_name": "ALFAJIRI", "meter_code": "16985283257989916672"}, format="json")
+    def test_seeded_alfajiri_demo_subscriber_can_login_with_names_and_secret(self):
+        # Accents, casse et espaces sont ignorés dans la recherche par nom.
+        response = self.client.post("/api/auth/subscriber/login/",
+                                    {"last_name": " alfajiri ", "first_name": "NDABEREYE", "secret_code": "Vse@2026"}, format="json")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["subscriber"]["meter_id"], "VSF-DEMO-ALF-001")
+        self.assertEqual(response.data["subscriber"]["last_name"], "ALFAJIRI")
 
     def test_relay_command_waits_for_signed_telemetry_acknowledgement(self):
         self.client.force_authenticate(self.user)
@@ -378,8 +456,11 @@ class EnergyApiIntegrationTests(TestCase):
         self.assertEqual(saved.data["email"], "amani@example.com")
         self.assertIn(saved.data["channels"]["sms"], ("ready", "not_configured"))
         self.assertEqual(self.client.post("/api/profile/", {"phone": "12"}, format="json").status_code, 400)
+        # Le profil Subscriber (source de vérité) est mis à jour puis recopié sur le compteur.
+        self.account.refresh_from_db()
+        self.assertEqual(self.account.whatsapp_phone, "+243993456789")
         self.meter.refresh_from_db()
-        self.assertEqual(self.meter.subscriber_phone, "+243 993 456 789")
+        self.assertEqual(self.meter.subscriber_phone, "+243993456789")
 
         self.ingest(make_payload(voltage=260.0, power=480.0))
         alert = Alert.objects.get(meter=self.meter, kind="SURTENSION")
@@ -411,11 +492,11 @@ class EnergyApiIntegrationTests(TestCase):
         issued = client.post("/api/recharges/manual/issue/", {"meter_id": "VSF-000001", "energy_kwh": 5}, format="json")
         self.assertEqual(issued.status_code, 201)
         # Un jeton portant le rôle administrateur pour un compte qui ne l'est pas reste sans pouvoir.
-        forged = pyjwt.encode({"sub": "simple", "domain_role": "administrateur", "exp": timezone.now() + timezone.timedelta(hours=1)}, jwt_secret(), algorithm="HS256")
+        forged = pyjwt.encode({"sub": "simple", "domain_role": "administrateur", "exp": timezone.now() + timedelta(hours=1)}, jwt_secret(), algorithm="HS256")
         client.credentials(HTTP_AUTHORIZATION=f"Bearer {forged}")
         self.assertEqual(client.get("/api/admin/overview/").status_code, 403)
         # Le jeton d'un abonné n'ouvre pas la supervision.
-        subscriber = self.client.post("/api/auth/subscriber/login/", {"first_name": "Amani", "last_name": "Kambale", "meter_code": "12345678901234567890"}, format="json")
+        subscriber = self.client.post("/api/auth/subscriber/login/", LOGIN, format="json")
         client.credentials(HTTP_AUTHORIZATION=f"Bearer {subscriber.data['access_token']}")
         self.assertEqual(client.get("/api/admin/overview/").status_code, 403)
 
@@ -473,11 +554,35 @@ class EnergyApiIntegrationTests(TestCase):
         self.assertEqual(self.client.get("/api/budget/").data["limit_kwh"], 5.0)
         self.assertEqual(self.client.post("/api/budget/", {"limit_kwh": "abc"}, format="json").status_code, 400)
 
+    def test_budget_warning_percentage_is_persisted(self):
+        """Le seuil d'avertissement envoye par le client doit etre ECRIT en base."""
+        from .models import BudgetSetting
+        self.client.force_authenticate(self.user)
+
+        created = self.client.post("/api/budget/", {"limit_kwh": 35, "warning_percentage": 75}, format="json")
+        self.assertEqual(created.status_code, 200)
+        self.assertEqual(created.data["warning_percentage"], 75)
+        budget = BudgetSetting.objects.get(meter=self.meter)
+        self.assertEqual(budget.limit_kwh, Decimal("35.000"))
+        self.assertEqual(budget.warning_percentage, 75)
+
+        again = self.client.post("/api/budget/", {"limit_kwh": 41, "warning_percentage": 60}, format="json")
+        self.assertEqual(again.data["warning_percentage"], 60)
+        self.assertEqual(BudgetSetting.objects.filter(meter=self.meter).count(), 1)
+        self.assertEqual(BudgetSetting.objects.get(meter=self.meter).warning_percentage, 60)
+
+        bad = self.client.post("/api/budget/", {"limit_kwh": 42, "warning_percentage": 150}, format="json")
+        self.assertEqual(bad.status_code, 400)
+        self.assertEqual(BudgetSetting.objects.get(meter=self.meter).limit_kwh, Decimal("41.000"))
+        self.assertEqual(BudgetSetting.objects.get(meter=self.meter).warning_percentage, 60)
+
+
     def test_refresh_token_cannot_be_used_as_access_token(self):
-        login = self.client.post("/api/auth/subscriber/login/", {"first_name": "Amani", "last_name": "Kambale", "meter_code": "12345678901234567890"}, format="json")
+        self.client.post("/api/auth/subscriber/login/", LOGIN, format="json")
+        refresh = self.client.cookies["vse_refresh"].value
         client = APIClient()
-        client.credentials(HTTP_AUTHORIZATION=f"Bearer {login.data['refresh_token']}")
-        self.assertIn(client.get("/api/dashboard/").status_code, (401, 403))
+        client.credentials(HTTP_AUTHORIZATION=f"Bearer {refresh}")
+        self.assertEqual(client.get("/api/dashboard/").status_code, 401)
 
     def test_manual_token_response_reports_new_balance(self):
         self.client.force_authenticate(self.admin)
@@ -495,7 +600,7 @@ class EnergyApiIntegrationTests(TestCase):
         self.assertEqual(second.status_code, 409)
 
     def test_telemetry_rejects_invalid_signature(self):
-        response = APIClient().post("/api/iot/telemetry", make_payload(), format="json", HTTP_X_VIRUNGA_SIGNATURE="deadbeef")
+        response = APIClient().post("/api/iot/telemetry", encode_payload(make_payload()), content_type="application/json", HTTP_X_VIRUNGA_SIGNATURE="deadbeef")
         self.assertEqual(response.status_code, 401)
 
     def test_anomaly_detection_on_overvoltage(self):
@@ -621,15 +726,15 @@ class EnergyApiIntegrationTests(TestCase):
     def test_payment_initiate_without_sandbox_keys_is_explicit(self):
         with patch.dict(os.environ, {"PAWAPAY_SANDBOX_TOKEN": ""}, clear=False):
             self.client.force_authenticate(self.user)
-            response = self.client.post("/api/payments/initiate/", {"provider": "pawapay", "amount_cdf": 5000, "phone_number": "993456789", "network": "ORANGE_COD"}, format="json")
+            response = self.client.post("/api/payments/initiate/", {"provider": "pawapay", "amount_cdf": 5000, "phone_number": "993456789", "network": "ORANGE_COD", "secret_code": TEST_PIN}, format="json")
             self.assertEqual(response.status_code, 503)
-            self.assertIn("Aucun paiement n'a été débité", response.data["detail"])
+            self.assertIn("Aucun montant n'a été débité", response.data["detail"])
 
     def test_pawapay_initiate_requires_phone_number(self):
         # Sans numéro de téléphone, un paiement PawaPay est refusé explicitement (pas de paiement silencieux).
         with patch.dict(os.environ, {"PAWAPAY_SANDBOX_TOKEN": "tok"}, clear=False):
             self.client.force_authenticate(self.user)
-            response = self.client.post("/api/payments/initiate/", {"provider": "pawapay", "amount_cdf": 5000}, format="json")
+            response = self.client.post("/api/payments/initiate/", {"provider": "pawapay", "amount_cdf": 5000, "secret_code": TEST_PIN}, format="json")
             self.assertEqual(response.status_code, 400)
 
     def test_pawapay_callback_completes_pending_recharge_and_idempotent(self):
@@ -697,7 +802,7 @@ class EnergyApiIntegrationTests(TestCase):
     def test_pawapay_initiate_uses_uuid_deposit_id_and_fails_rejected_deposit(self):
         from energy import views as views_mod
         self.client.force_authenticate(self.user)
-        request_body = {"provider": "pawapay", "amount_cdf": 5000, "phone_number": "0993456789", "network": "ORANGE_COD"}
+        request_body = {"provider": "pawapay", "amount_cdf": 5000, "phone_number": "0993456789", "network": "ORANGE_COD", "secret_code": TEST_PIN}
         with patch.dict(os.environ, {"PAWAPAY_SANDBOX_TOKEN": "tok"}, clear=False):
             with patch.object(views_mod, "_http_post_json", return_value=(200, {"status": "ACCEPTED"})) as post:
                 accepted = self.client.post("/api/payments/initiate/", request_body, format="json")
@@ -781,7 +886,7 @@ class TelemetryContractTests(TestCase):
         self.assertFalse(serializer.is_valid())
 
     def test_serializer_rejects_stale_timestamp(self):
-        stale = timezone.now() - timezone.timedelta(minutes=30)
+        stale = timezone.now() - timedelta(minutes=30)
         serializer = TelemetryPayloadSerializer(data=make_payload(device_timestamp=stale.isoformat()))
         self.assertFalse(serializer.is_valid())
 
@@ -839,3 +944,458 @@ class FrontendStaticFileTests(TestCase):
                 response = frontend_file(self.client.get("/").wsgi_request, "assets/app.js")
                 self.assertEqual(response["Content-Disposition"], 'inline; filename="app.js"')
                 response.close()  # libère le fichier (indispensable sous Windows)
+
+
+class DevicesAndConsumptionApiTests(TestCase):
+    """Contrats des écrans « Appareils » et « Analyse par période ».
+
+    Les deux endpoints ne doivent servir que des données persistées : un
+    compteur muet ressort hors ligne et une journee sans releve vaut 0 kWh.
+    """
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="subscriber")
+        self.sector = Sector.objects.create(name="Goma - Karisimbi", territory="Goma")
+        self.meter = Meter.objects.create(
+            meter_id="VSF-000002",
+            sector=self.sector,
+            owner_open_id="subscriber",
+            device_status="ONLINE",
+            balance_kwh=10,
+            signal_gsm=86,
+            firmware_version="v2.4.1",
+            subscriber_code="12345678901234567891",
+            subscriber_first_name="Amani",
+            subscriber_last_name="Kambale",
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+
+    def telemetry(self, applied_at, energy_kwh, message_id):
+        return Telemetry.objects.create(
+            meter=self.meter,
+            message_id=message_id,
+            applied_at=applied_at,
+            voltage_v=220,
+            current_a=2,
+            power_w=440,
+            energy_kwh=energy_kwh,
+            balance_kwh=10,
+            relay_status="ON",
+            signal_gsm=86,
+        )
+
+    # --- Page « Appareils » -------------------------------------------------
+    def test_devices_endpoint_lists_the_three_modules_with_real_states(self):
+        self.telemetry(timezone.now() - timedelta(seconds=5), 10, "dev-1")
+        response = self.client.get("/api/devices/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["count"], 3)
+        self.assertEqual(response.data["online"], 3)
+        for device in response.data["devices"]:
+            for field in ("id", "name", "kind", "state", "connection", "last_activity_label", "origin"):
+                self.assertIn(field, device)
+            self.assertEqual(device["state"], "CONNECTE")
+        self.assertEqual(response.data["devices"][0]["name"], "Compteur prépayé")
+        self.assertIn("GSM 86 %", response.data["devices"][0]["connection"])
+        self.assertIn("v2.4.1", response.data["devices"][0]["detail"])
+
+    def test_devices_report_offline_without_any_telemetry(self):
+        self.meter.device_status = "OFFLINE"
+        self.meter.save(update_fields=["device_status"])
+        response = self.client.get("/api/devices/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["online"], 0)
+        states = {device["name"]: device["state"] for device in response.data["devices"]}
+        self.assertEqual(states["Compteur prépayé"], "HORS_LIGNE")
+        self.assertEqual(states["Module de communication"], "HORS_LIGNE")
+        self.assertEqual(response.data["devices"][0]["last_activity"], None)
+        self.assertEqual(response.data["devices"][0]["last_activity_label"], "jamais")
+
+    def test_devices_requires_an_authenticated_subscriber(self):
+        anonymous = APIClient()
+        self.assertEqual(anonymous.get("/api/devices/").status_code, 401)
+
+    def test_devices_endpoint_is_forbidden_without_attached_meter(self):
+        orphan = User.objects.create_user(username="orphan")
+        client = APIClient()
+        client.force_authenticate(orphan)
+        self.assertEqual(client.get("/api/devices/").status_code, 403)
+
+    # --- Analyse par periode ------------------------------------------------
+    def test_consumption_24h_returns_hourly_points_from_stored_telemetry(self):
+        now = timezone.now()
+        self.telemetry(now - timedelta(hours=3), 10, "c-1")
+        self.telemetry(now - timedelta(hours=2), 12, "c-2")
+        self.telemetry(now - timedelta(hours=1), 15, "c-3")
+        response = self.client.get("/api/consumption/?period=24h")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["granularity"], "hour")
+        # Échelle de temps régulière : les 25 créneaux horaires de la fenêtre, dans l'ordre.
+        points = response.data["points"]
+        self.assertEqual(len(points), 25)
+        self.assertEqual(sum(1 for point in points if not point.get("no_data")), 3)
+        self.assertEqual(response.data["total_kwh"], 5.0)
+        self.assertEqual(response.data["max_kwh"], 3.0)
+        self.assertIn("label", response.data["points"][0])
+
+    def test_consumption_7j_and_30j_return_one_daily_point_per_day(self):
+        for period, expected in (("7j", 7), ("30j", 30)):
+            response = self.client.get(f"/api/consumption/?period={period}")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.data["granularity"], "day")
+            self.assertEqual(len(response.data["points"]), expected)
+            # Aucune donnee inventee : sans telemetrie, tous les points sont a zero.
+            self.assertEqual(response.data["total_kwh"], 0.0)
+            for point in response.data["points"]:
+                self.assertEqual(point["kwh"], 0.0)
+                self.assertIn("date", point)
+
+    def test_consumption_custom_range_covers_the_requested_days(self):
+        today = timezone.localdate()
+        start = today - timedelta(days=4)
+        self.telemetry(
+            timezone.now().replace(hour=1, minute=0, second=0, microsecond=0) - timedelta(days=1),
+            20,
+            "r-1",
+        )
+        self.telemetry(
+            timezone.now().replace(hour=20, minute=0, second=0, microsecond=0) - timedelta(days=1),
+            25,
+            "r-2",
+        )
+        response = self.client.get(
+            f"/api/consumption/?period=custom&from={start.isoformat()}&to={today.isoformat()}"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data["points"]), 5)
+        self.assertEqual(response.data["from"], start.isoformat())
+        self.assertEqual(response.data["to"], today.isoformat())
+        self.assertEqual(response.data["total_kwh"], 5.0)
+
+    def test_consumption_custom_range_validates_dates(self):
+        today = timezone.localdate()
+        missing = self.client.get("/api/consumption/?period=custom")
+        self.assertEqual(missing.status_code, 400)
+        inverted = self.client.get(
+            f"/api/consumption/?period=custom&from={today.isoformat()}&to={(today - timedelta(days=3)).isoformat()}"
+        )
+        self.assertEqual(inverted.status_code, 400)
+        too_long = self.client.get(
+            f"/api/consumption/?period=custom&from={(today - timedelta(days=200)).isoformat()}&to={today.isoformat()}"
+        )
+        self.assertEqual(too_long.status_code, 400)
+        self.assertIn("92", str(too_long.data["detail"]))
+        malformed = self.client.get("/api/consumption/?period=custom&from=08/10/2026&to=09/10/2026")
+        self.assertEqual(malformed.status_code, 400)
+
+    def test_consumption_rejects_an_unknown_period(self):
+        response = self.client.get("/api/consumption/?period=annee")
+        self.assertEqual(response.status_code, 400)
+
+    def test_consumption_requires_an_authenticated_subscriber(self):
+        self.assertEqual(APIClient().get("/api/consumption/?period=24h").status_code, 401)
+
+
+class EnergyPlanTrackingTests(TestCase):
+    """Programmes d'énergie : le suivi ne vient que des télémétries réelles.
+
+    Les instants sont fixés explicitement (fuseau local) : les valeurs attendues
+    sont calculées à la main, jamais déduites du code testé.
+    """
+
+    def setUp(self):
+        self.local = ZoneInfo(settings.TIME_ZONE)
+        self.sector = Sector.objects.create(name="Goma — Karisimbi", territory="Goma")
+        self.meter = Meter.objects.create(
+            meter_id="VSF-PLAN-1",
+            sector=self.sector,
+            device_status="ONLINE",
+            balance_kwh=20,
+            subscriber_first_name="Ndabereye",
+            subscriber_last_name="ALFAJIRI",
+        )
+        self.now = datetime(2026, 3, 10, 16, 30, tzinfo=self.local)
+
+    def reading(self, moment, energy_kwh, message_id):
+        return Telemetry.objects.create(
+            meter=self.meter,
+            message_id=message_id,
+            applied_at=moment,
+            voltage_v=220,
+            current_a=2,
+            power_w=440,
+            energy_kwh=energy_kwh,
+            balance_kwh=20,
+            relay_status="ON",
+            signal_gsm=86,
+        )
+
+    def history(self):
+        """100 kWh la veille au soir, 103 à 09 h, 103,5 juste avant 14 h, 108 à 16 h."""
+        self.reading(datetime(2026, 3, 9, 23, 30, tzinfo=self.local), 100, "t-1")
+        self.reading(datetime(2026, 3, 10, 9, 0, tzinfo=self.local), 103, "t-2")
+        self.reading(datetime(2026, 3, 10, 13, 59, tzinfo=self.local), Decimal("103.5"), "t-3")
+        self.reading(datetime(2026, 3, 10, 16, 0, tzinfo=self.local), 108, "t-4")
+
+    def test_daily_plan_counts_only_energy_since_local_midnight(self):
+        self.history()
+        plan = EnergyPlan.objects.create(meter=self.meter, mode=EnergyPlan.MODE_DAILY, target_kwh=10)
+        state = energy_plan_status(plan, self.now)
+        self.assertEqual(state["period_label"], "aujourd'hui")
+        self.assertEqual(state["consumed_kwh"], 8.0)  # 108 − 100 (relevé avant minuit)
+        self.assertEqual(state["remaining_kwh"], 2.0)
+        self.assertEqual(state["percent"], 80.0)
+        self.assertEqual(state["status"], "PROCHE")
+        self.assertFalse(state["exceeded"])
+
+    def test_window_plan_restricts_the_count_to_the_window_and_projects_the_pace(self):
+        self.history()
+        plan = EnergyPlan.objects.create(
+            meter=self.meter, mode=EnergyPlan.MODE_WINDOW, target_kwh=6, start_hour=14, end_hour=18
+        )
+        state = energy_plan_status(plan, self.now)
+        self.assertEqual(state["period_label"], "de 14:00 à 18:00")
+        self.assertEqual(state["consumed_kwh"], 4.5)  # 108 − 103,5 (relevé juste avant 14 h)
+        self.assertEqual(state["elapsed_percent"], 62.5)  # 2 h 30 sur 4 h
+        self.assertEqual(state["projection_kwh"], 7.2)  # 4,5 / 0,625
+        self.assertEqual(state["status"], "EN_COURS")
+
+    def test_window_plan_before_its_hours_reads_zero(self):
+        self.history()
+        plan = EnergyPlan.objects.create(
+            meter=self.meter, mode=EnergyPlan.MODE_WINDOW, target_kwh=2, start_hour=20, end_hour=22
+        )
+        morning = datetime(2026, 3, 10, 8, 0, tzinfo=self.local)
+        state = energy_plan_status(plan, morning)
+        self.assertEqual(state["consumed_kwh"], 0.0)
+        self.assertEqual(state["status"], "A_VENIR")
+
+    def test_plan_never_guesses_without_telemetry(self):
+        plan = EnergyPlan.objects.create(meter=self.meter, mode=EnergyPlan.MODE_DAILY, target_kwh=5)
+        state = energy_plan_status(plan, self.now)
+        self.assertEqual(state["consumed_kwh"], 0.0)
+        self.assertEqual(state["percent"], 0.0)
+
+    def test_exceeded_plan_raises_one_alert_per_period_and_never_cuts_power(self):
+        self.history()
+        plan = EnergyPlan.objects.create(meter=self.meter, mode=EnergyPlan.MODE_DAILY, target_kwh=5)
+        created = evaluate_energy_plans(self.meter, self.now)
+        kinds = [alert.kind for alert in created]
+        self.assertEqual(kinds, [f"PLAN_QUOTA_DEPASSE_{plan.id}"])
+        self.assertEqual(self.meter.alerts.filter(kind=f"PLAN_QUOTA_DEPASSE_{plan.id}").count(), 1)
+        # Aucun doublon tant que la même période est en cours.
+        self.assertEqual(evaluate_energy_plans(self.meter, self.now), [])
+        # Le programme avertit seulement : il ne touche jamais au relais.
+        self.meter.refresh_from_db()
+        self.assertEqual(self.meter.relay_status, "ON")
+        self.assertEqual(RelayCommand.objects.count(), 0)
+
+    def test_inactive_plan_is_not_tracked(self):
+        self.history()
+        plan = EnergyPlan.objects.create(
+            meter=self.meter, mode=EnergyPlan.MODE_DAILY, target_kwh=5, is_active=False
+        )
+        self.assertEqual(energy_plan_status(plan, self.now)["status"], "INACTIF")
+        self.assertEqual(evaluate_energy_plans(self.meter, self.now), [])
+
+    def test_consumption_between_returns_zero_without_any_reading(self):
+        start = datetime(2026, 3, 10, 0, 0, tzinfo=self.local)
+        self.assertEqual(consumption_between(self.meter, start, self.now), 0.0)
+
+
+class EnergyPlanApiTests(TestCase):
+    """Contrat HTTP de /api/energy-plans/ (création, suivi, mise à jour, suppression)."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="plan-api")
+        sector = Sector.objects.create(name="Goma - Karisimbi", territory="Goma")
+        self.meter = Meter.objects.create(
+            meter_id="VSF-PLAN-2",
+            sector=sector,
+            owner_open_id="plan-api",
+            device_status="ONLINE",
+            balance_kwh=15,
+            subscriber_code="16985283257989916678",
+            subscriber_first_name="Ndabereye",
+            subscriber_last_name="ALFAJIRI",
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+
+    def test_create_list_update_and_delete_a_daily_plan(self):
+        created = self.client.post("/api/energy-plans/", {"mode": "DAILY", "target_kwh": "10"}, format="json")
+        self.assertEqual(created.status_code, 201)
+        self.assertEqual(created.data["target_kwh"], 10.0)
+        self.assertEqual(created.data["period_label"], "aujourd'hui")
+        self.assertEqual(created.data["warning_percentage"], 80)
+
+        listing = self.client.get("/api/energy-plans/")
+        self.assertEqual(listing.status_code, 200)
+        self.assertEqual(len(listing.data["plans"]), 1)
+        self.assertEqual(listing.data["max_plans"], 10)
+        self.assertEqual([entry["code"] for entry in listing.data["modes"]], ["DAILY", "WINDOW"])
+
+        plan_id = created.data["id"]
+        updated = self.client.patch(f"/api/energy-plans/{plan_id}/", {"is_active": False, "target_kwh": "7.5"}, format="json")
+        self.assertEqual(updated.status_code, 200)
+        self.assertEqual(updated.data["target_kwh"], 7.5)
+        self.assertFalse(updated.data["is_active"])
+        self.assertEqual(updated.data["status"], "INACTIF")
+
+        self.assertEqual(self.client.delete(f"/api/energy-plans/{plan_id}/").status_code, 204)
+        self.assertEqual(self.client.get("/api/energy-plans/").data["plans"], [])
+
+    def test_window_plan_needs_consistent_hours(self):
+        missing = self.client.post("/api/energy-plans/", {"mode": "WINDOW", "target_kwh": 2}, format="json")
+        self.assertEqual(missing.status_code, 400)
+        inverted = self.client.post(
+            "/api/energy-plans/", {"mode": "WINDOW", "target_kwh": 2, "start_hour": 22, "end_hour": 6}, format="json"
+        )
+        self.assertEqual(inverted.status_code, 400)
+        out_of_range = self.client.post(
+            "/api/energy-plans/", {"mode": "WINDOW", "target_kwh": 2, "start_hour": 0, "end_hour": 24}, format="json"
+        )
+        self.assertEqual(out_of_range.status_code, 400)
+        ok = self.client.post(
+            "/api/energy-plans/", {"mode": "WINDOW", "target_kwh": 2, "start_hour": 18, "end_hour": 22}, format="json"
+        )
+        self.assertEqual(ok.status_code, 201)
+        self.assertEqual(ok.data["period_label"], "de 18:00 à 22:00")
+        self.assertEqual(ok.data["start_hour"], 18)
+
+    def test_deleting_a_plan_also_removes_its_quota_alerts(self):
+        """Supprimer un programme ne doit pas laisser d'alerte orpheline sur lui.
+
+        Les alertes de quota portent l'identifiant du programme
+        (PLAN_QUOTA_DEPASSE_<id>) : sans le programme elles resteraient affichees
+        comme alertes en cours. Les alertes sans rapport sont conservees.
+        """
+        plan = EnergyPlan.objects.create(meter=self.meter, mode=EnergyPlan.MODE_DAILY, target_kwh=1)
+        Alert.objects.create(meter=self.meter, kind=f"PLAN_QUOTA_DEPASSE_{plan.id}", severity="CRITICAL", message="Quota depasse.")
+        Alert.objects.create(meter=self.meter, kind="SOLDE_BAS", severity="WARNING", message="Solde bas.")
+
+        self.assertEqual(self.client.delete(f"/api/energy-plans/{plan.id}/").status_code, 204)
+        self.assertFalse(Alert.objects.filter(meter=self.meter, kind__startswith="PLAN_QUOTA_").exists())
+        self.assertTrue(Alert.objects.filter(meter=self.meter, kind="SOLDE_BAS").exists())
+
+
+    def test_invalid_targets_and_modes_are_rejected(self):
+        for payload in (
+            {"mode": "DAILY", "target_kwh": 0},
+            {"mode": "DAILY", "target_kwh": "abc"},
+            {"mode": "HORAIRE", "target_kwh": 5},
+            {"mode": "DAILY", "target_kwh": 200000},
+            {"mode": "DAILY", "target_kwh": 5, "warning_percentage": 150},
+        ):
+            response = self.client.post("/api/energy-plans/", payload, format="json")
+            self.assertEqual(response.status_code, 400, payload)
+
+    def test_plans_are_limited_per_meter(self):
+        for index in range(10):
+            response = self.client.post("/api/energy-plans/", {"mode": "DAILY", "target_kwh": 5 + index}, format="json")
+            self.assertEqual(response.status_code, 201)
+        extra = self.client.post("/api/energy-plans/", {"mode": "DAILY", "target_kwh": 5}, format="json")
+        self.assertEqual(extra.status_code, 400)
+        self.assertIn("10", str(extra.data["detail"]))
+
+    def test_another_subscriber_cannot_touch_the_plan(self):
+        plan = EnergyPlan.objects.create(meter=self.meter, mode=EnergyPlan.MODE_DAILY, target_kwh=10)
+        self.client.force_authenticate(User.objects.create_user(username="other-plan-user"))
+        self.assertEqual(self.client.get("/api/energy-plans/").status_code, 403)
+        self.assertEqual(self.client.patch(f"/api/energy-plans/{plan.id}/", {"is_active": False}, format="json").status_code, 403)
+        self.assertEqual(self.client.delete(f"/api/energy-plans/{plan.id}/").status_code, 403)
+        self.assertTrue(EnergyPlan.objects.filter(pk=plan.id).exists())
+
+    def test_anonymous_access_is_refused(self):
+        self.assertEqual(APIClient().get("/api/energy-plans/").status_code, 401)
+        self.assertEqual(APIClient().post("/api/energy-plans/", {"mode": "DAILY", "target_kwh": 3}, format="json").status_code, 401)
+
+    def test_dashboard_payload_exposes_the_plan_states(self):
+        EnergyPlan.objects.create(meter=self.meter, mode=EnergyPlan.MODE_DAILY, target_kwh=10)
+        response = self.client.get("/api/dashboard/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data["energy_plans"]), 1)
+        self.assertEqual(response.data["energy_plans"][0]["target_kwh"], 10.0)
+        self.assertIn("status", response.data["energy_plans"][0])
+
+
+class AssistantKnowledgeTests(TestCase):
+    """Agent IA : conseils d'usage répondus, données réelles respectées."""
+
+    def setUp(self):
+        self.local = ZoneInfo(settings.TIME_ZONE)
+        sector = Sector.objects.create(name="Goma - Karisimbi", territory="Goma")
+        self.meter = Meter.objects.create(
+            meter_id="VSF-ASSIST-1",
+            sector=sector,
+            device_status="ONLINE",
+            balance_kwh=Decimal("12.5"),
+            power_w=440,
+            subscriber_code="16985283257989916679",
+            subscriber_first_name="Ndabereye",
+            subscriber_last_name="ALFAJIRI",
+        )
+        for index, energy in enumerate((100, 104, 109)):
+            Telemetry.objects.create(
+                meter=self.meter,
+                message_id=f"assist-{index}",
+                applied_at=timezone.now() - timedelta(days=2 - index),
+                voltage_v=220,
+                current_a=2,
+                power_w=440,
+                energy_kwh=energy,
+                balance_kwh=Decimal("12.5"),
+                relay_status="ON",
+                signal_gsm=86,
+            )
+
+    def test_saving_question_is_answered_with_concrete_tips_and_real_balance(self):
+        answer = assistant_answer(self.meter, "Comment puis-je économiser mon énergie ?")
+        self.assertNotIn("Je ne peux pas", answer)
+        self.assertIn("12.50 kWh", answer)
+        self.assertIn("veille", answer.lower())
+        self.assertIn("LED", answer)
+
+    def test_management_question_points_to_the_energy_program(self):
+        answer = assistant_answer(self.meter, "Comment gérer ma consommation d'énergie ?")
+        self.assertIn("Programme d'énergie", answer)
+        self.assertNotIn("Je ne peux pas", answer)
+
+    def test_appliance_question_lists_indicative_powers(self):
+        answer = assistant_answer(self.meter, "Quel appareil consomme le plus dans la maison ?")
+        self.assertIn("Fer à repasser", answer)
+        self.assertIn("indicatif", answer.lower())
+        self.assertIn("2 500", answer)
+
+    def test_quota_question_reports_the_real_plan(self):
+        EnergyPlan.objects.create(meter=self.meter, mode=EnergyPlan.MODE_DAILY, target_kwh=10)
+        answer = assistant_answer(self.meter, "Où en est mon programme d'énergie aujourd'hui ?")
+        self.assertIn("Programme d'énergie", answer)
+        self.assertIn("10 kWh", answer)
+        self.assertIn("Vos programmes d'énergie", answer)
+
+    def test_billing_question_uses_the_real_tariff(self):
+        answer = assistant_answer(self.meter, "Quel est le prix du kWh en FC ?")
+        self.assertIn("2 500", answer)
+        self.assertIn("12.50 kWh", answer)
+
+    def test_out_of_scope_question_is_refused_honestly(self):
+        answer = assistant_answer(self.meter, "Donne-moi le numéro de téléphone du président de la RDC")
+        self.assertIn("Je ne peux pas", answer)
+
+    def test_system_prompt_carries_the_knowledge_base_and_real_data(self):
+        prompt = assistant_system_prompt(self.meter)
+        self.assertIn("BASE DE CONNAISSANCES", prompt)
+        self.assertIn("COMMENT ÉCONOMISER", prompt)
+        self.assertIn("programmes_energie", prompt)
+        self.assertIn("tarif", prompt)
+
+    def test_context_exposes_tariff_consumption_and_plans(self):
+        EnergyPlan.objects.create(meter=self.meter, mode=EnergyPlan.MODE_WINDOW, target_kwh=2, start_hour=18, end_hour=22)
+        context = assistant_context(self.meter)
+        self.assertEqual(context["tarif"]["fc_par_kwh"], 2500.0)
+        self.assertEqual(context["tarif"]["fc_par_usd"], 2500.0)
+        self.assertIn("depuis_minuit_kwh", context["consommation"])
+        self.assertEqual(context["programmes_energie"][0]["objectif_kwh"], 2.0)
+        self.assertEqual(context["relais"], "ON (alimentation active)")

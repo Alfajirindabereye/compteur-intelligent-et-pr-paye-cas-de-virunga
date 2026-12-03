@@ -12,9 +12,10 @@ import hmac
 import io
 import json
 import os
+import re
 import urllib.error
 import urllib.request
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 
 from django.conf import settings
@@ -23,7 +24,7 @@ from django.db import transaction
 from django.db.models import Max, Q
 from django.utils import timezone
 
-from .models import Alert, ManualToken, Meter, Recharge, RelayCommand
+from .models import Alert, EnergyPlan, ManualToken, Meter, Recharge, RelayCommand
 
 # ---------------------------------------------------------------------------
 # Bornes physiques et seuils (contrat du prompt d'ingénierie)
@@ -60,16 +61,26 @@ def iot_secret() -> str:
     return os.getenv("VIRUNGA_IOT_HMAC_SECRET", "")
 
 
-def compute_signature(payload) -> str:
-    return hmac.new(iot_secret().encode(), canonical_json(payload), hashlib.sha256).hexdigest()
+def meter_secret(meter: Meter | None) -> str:
+    """Clé HMAC du boîtier : la sienne si elle est provisionnée, sinon la clé globale."""
+    return (meter.hmac_secret if meter is not None and meter.hmac_secret else "") or iot_secret()
 
 
-def verify_signature(payload, provided) -> bool:
-    secret = iot_secret()
+def sign_body(body: bytes, secret: str | None = None) -> str:
+    """Signature HMAC-SHA256 (hex) des OCTETS exacts envoyés par le compteur."""
+    return hmac.new((secret if secret is not None else iot_secret()).encode(), body, hashlib.sha256).hexdigest()
+
+
+def verify_signature(body: bytes, provided: str, secret: str | None = None) -> bool:
+    """Vérifie la signature sur le corps BRUT reçu, jamais sur un JSON re-sérialisé.
+
+    Re-sérialiser côté serveur (ordre des clés, format des flottants) ferait
+    échouer les signatures d'un vrai ESP32 (ArduinoJson) : seul l'octet reçu fait foi.
+    """
+    secret = secret if secret is not None else iot_secret()
     if not secret or not provided:
         return False
-    expected = hmac.new(secret.encode(), canonical_json(payload), hashlib.sha256).hexdigest()
-    return hmac.compare_digest(expected, provided)
+    return hmac.compare_digest(sign_body(body, secret), str(provided))
 
 
 # ---------------------------------------------------------------------------
@@ -307,11 +318,59 @@ def detect_anomalies(meter: Meter, data: dict | None = None) -> list[Alert]:
             add("DEPASSEMENT_BUDGET", "WARNING", f"Budget dépassé : {used_24h} kWh consommés sur un plafond de {budget.limit_kwh} kWh.")
         elif used_24h >= warning_at:
             add("BUDGET_APPROCHE", "INFO", f"Budget presque atteint : {used_24h} kWh sur {budget.limit_kwh} kWh.")
+
+    # Programmes d'énergie définis par l'abonné (« je veux utiliser X kWh ») :
+    # suivis en direct, une alerte par plan et par période (jamais de doublon).
+    if meter.energy_plans.exists():
+        already = {alert.kind for alert in created}
+        created.extend(alert for alert in evaluate_energy_plans(meter) if alert.kind not in already)
     return created
 
 
-def check_heartbeats() -> list[Meter]:
-    """Marque OFFLINE les compteurs sans télémétrie depuis HEARTBEAT_TIMEOUT."""
+def sweep_credit_alerts(now=None) -> dict:
+    """Tâche de fond périodique : réévalue les seuils de crédit de TOUS les compteurs.
+
+    La détection principale reste événementielle — chaque télémétrie appelle
+    ``detect_anomalies`` puis ``dispatch_alerts``, qui pousse immédiatement le
+    message WhatsApp/e-mail. Ce balayage est le FILET DE SÉCURITÉ des compteurs
+    silencieux : après une recharge ou un changement de plafond, le compteur peut
+    tarder à transmettre et l'alerte de seuil (15 % en tête) doit partir quand même.
+
+    Les règles de déduplication de ``detect_anomalies`` s'appliquent : une alerte
+    déjà émise pour le cycle de recharge en cours n'est jamais recréée ni renvoyée.
+    """
+    from .notifications import NOTIFIED_PREFIXES, dispatch_alerts
+
+    checked = alerts_created = notified = 0
+    for meter in Meter.objects.select_related("sector").all():
+        checked += 1
+        created = detect_anomalies(meter)
+        if not created:
+            continue
+        alerts_created += len(created)
+        dispatch_alerts(meter, created)
+        notified += sum(1 for alert in created if alert.kind.startswith(NOTIFIED_PREFIXES))
+    return {
+        "checked": checked,
+        "alerts_created": alerts_created,
+        "notified": notified,
+        "at": (now or timezone.now()).isoformat(),
+    }
+
+
+HEARTBEAT_SWEEP_INTERVAL = 15  # secondes
+
+
+def check_heartbeats(force: bool = False) -> list[Meter]:
+    """Marque OFFLINE les compteurs sans télémétrie depuis HEARTBEAT_TIMEOUT.
+
+    Appelée à chaque télémétrie et à chaque lecture du tableau de bord, elle
+    parcourait TOUTE la table des compteurs plusieurs fois par seconde. Le
+    balayage est désormais fait au plus une fois toutes les 15 s (verrou en
+    cache), ce qui reste très inférieur au délai de perte (2 min).
+    """
+    if not force and not cache.add("heartbeat-sweep", 1, HEARTBEAT_SWEEP_INTERVAL):
+        return []
     threshold = timezone.now() - HEARTBEAT_TIMEOUT
     stale = list(Meter.objects.filter(device_status="ONLINE", updated_at__lt=threshold))
     for meter in stale:
@@ -337,6 +396,171 @@ def estimate_hours(meter: Meter) -> float:
 
 
 # ---------------------------------------------------------------------------
+# Programme d'énergie : « je veux utiliser X kWh » (journée ou plage horaire)
+# ---------------------------------------------------------------------------
+PLAN_MAX_PER_METER = 10
+
+
+def consumption_between(meter: Meter, start, end=None) -> float:
+    """Énergie réellement consommée entre deux instants, télémétries cumulées.
+
+    L'énergie du compteur est CUMULÉE depuis sa mise en service : on soustrait
+    la dernière valeur connue AVANT le début de la fenêtre (la « ligne de base »).
+    Sans télémétrie dans la fenêtre, la consommation vaut 0 kWh — rien n'est
+    deviné ni extrapolé.
+    """
+    if end is None:
+        end = timezone.now()
+    if end <= start:
+        return 0.0
+    baseline = meter.telemetry.filter(applied_at__lt=start).order_by("-applied_at").first()
+    rows = [
+        float(value)
+        for value in meter.telemetry.filter(applied_at__gte=start, applied_at__lte=end)
+        .order_by("applied_at")
+        .values_list("energy_kwh", flat=True)
+    ]
+    if not rows:
+        return 0.0
+    start_energy = float(baseline.energy_kwh) if baseline else rows[0]
+    return max(rows[-1] - start_energy, 0.0)
+
+
+def energy_plan_period(plan: EnergyPlan, now=None) -> tuple:
+    """Fenêtre courante du plan : ``(début, fin, libellé)`` en heure locale.
+
+    - ``DAILY`` : de minuit local à minuit local suivant ;
+    - ``WINDOW`` : de ``start_hour`` à ``end_hour`` de la journée locale en cours.
+    """
+    now = now or timezone.now()
+    local = timezone.localtime(now)
+    if plan.mode == EnergyPlan.MODE_WINDOW and plan.start_hour is not None and plan.end_hour is not None:
+        start = local.replace(hour=int(plan.start_hour), minute=0, second=0, microsecond=0)
+        end = local.replace(hour=int(plan.end_hour), minute=0, second=0, microsecond=0)
+        return start, end, f"de {int(plan.start_hour):02d}:00 à {int(plan.end_hour):02d}:00"
+    start = local.replace(hour=0, minute=0, second=0, microsecond=0)
+    emd = start + timedelta(days=1)
+    return start, emd, "aujourd'hui"
+
+
+def energy_plan_status(plan: EnergyPlan, now=None) -> dict:
+    """Suivi d'un plan, calculé en direct depuis les télémétries (aucun chiffre inventé)."""
+    now = now or timezone.now()
+    start, end, label = energy_plan_period(plan, now)
+    target = float(plan.target_kwh)
+    window_open = start <= now
+    running = window_open and now < end
+    consumed = consumption_between(plan.meter, start, min(now, end)) if window_open else 0.0
+    percent = round(consumed / target * 100, 1) if target > 0 else 0.0
+    remaining = max(target - consumed, 0.0)
+    exceeded = target > 0 and consumed >= target
+    threshold = target * (plan.warning_percentage / 100.0)
+    near = not exceeded and target > 0 and consumed >= threshold
+
+    # Rythme observé : part de la fenêtre déjà écoulée et projection de fin de fenêtre.
+    elapsed_percent = None
+    projection = None
+    if running and end > start:
+        elapsed_percent = round((now - start).total_seconds() / (end - start).total_seconds() * 100, 1)
+        if elapsed_percent >= 5:
+            projection = round(consumed / (elapsed_percent / 100.0), 3)
+
+    if not plan.is_active:
+        status = "INACTIF"
+    elif not window_open and plan.mode == EnergyPlan.MODE_WINDOW:
+        status = "A_VENIR"
+    elif exceeded:
+        status = "DEPASSE"
+    elif near:
+        status = "PROCHE"
+    elif running or plan.mode == EnergyPlan.MODE_DAILY:
+        status = "EN_COURS"
+    else:
+        status = "TERMINE"
+
+    if status == "A_VENIR":
+        message = f"Objectif de {target:g} kWh {label} : cette plage n'a pas encore commencé."
+    elif status == "DEPASSE":
+        message = f"Objectif dépassé : {consumed:.2f} kWh consommés sur {target:g} kWh {label}."
+    elif status == "PROCHE":
+        message = f"Objectif presque atteint : {consumed:.2f} kWh sur {target:g} kWh {label}, il reste {remaining:.2f} kWh."
+    elif status == "INACTIF":
+        message = f"Objectif de {target:g} kWh {label} en pause : il n'est pas suivi."
+    elif target > 0:
+        message = f"{consumed:.2f} kWh consommés sur {target:g} kWh {label}, il reste {remaining:.2f} kWh."
+    else:
+        message = f"{consumed:.2f} kWh consommés {label}."
+
+    return {
+        "id": plan.id,
+        "mode": plan.mode,
+        "target_kwh": round(target, 3),
+        "warning_percentage": plan.warning_percentage,
+        "start_hour": plan.start_hour,
+        "end_hour": plan.end_hour,
+        "is_active": plan.is_active,
+        "period_label": label,
+        "period_start": start.isoformat(),
+        "period_end": end.isoformat(),
+        "consumed_kwh": round(consumed, 3),
+        "remaining_kwh": round(remaining, 3),
+        "percent": percent,
+        "exceeded": exceeded,
+        "near_limit": near,
+        "elapsed_percent": elapsed_percent,
+        "projection_kwh": projection,
+        "status": status,
+        "message": message,
+    }
+
+
+def energy_plan_states(meter: Meter, now=None) -> list:
+    """État de tous les programmes d'énergie du compteur (actifs d'abord)."""
+    plans = list(meter.energy_plans.all())
+    now = now or timezone.now()
+    states = [energy_plan_status(plan, now) for plan in plans]
+    order = {"DEPASSE": 0, "PROCHE": 1, "EN_COURS": 2, "A_VENIR": 3, "TERMINE": 4, "INACTIF": 5}
+    states.sort(key=lambda state: (order.get(state["status"], 9), -state["id"]))
+    return states
+
+
+def evaluate_energy_plans(meter: Meter, now=None) -> list:
+    """Alertes pour les programmes d'énergie : une par plan et par période.
+
+    Le dépassement est un avertissement réel (l'abonné a fixé l'objectif lui-même) ;
+    l'approche du seuil est une information. Aucune coupure automatique : le plan
+    n'agit jamais sur le relais, la coupure reste régie par le solde.
+    """
+    created = []
+    for state in energy_plan_states(meter, now):
+        if state["status"] not in ("DEPASSE", "PROCHE"):
+            continue
+        plan = meter.energy_plans.get(pk=state["id"])
+        kind = f"PLAN_QUOTA_{'DEPASSE' if state['status'] == 'DEPASSE' else 'APPROCHE'}_{plan.id}"
+        period_start = datetime.fromisoformat(state["period_start"])
+        if meter.alerts.filter(kind=kind, created_at__gte=period_start).exists():
+            continue
+        severity = "CRITICAL" if state["status"] == "DEPASSE" else "WARNING"
+        created.append(
+            Alert.objects.create(
+                meter=meter,
+                kind=kind,
+                severity=severity,
+                message=(
+                    f"Programme d'énergie {state['period_label']} "
+                    f"({plan.target_kwh:g} kWh visés). {state['message']} "
+                    + (
+                        f"Au rythme actuel, la fin de la plage atteindrait environ {state['projection_kwh']:.2f} kWh."
+                        if state["projection_kwh"] is not None
+                        else "Réduisez vos appareils les plus énergivores pour tenir l'objectif."
+                    )
+                ),
+            )
+        )
+    return created
+
+
+# ---------------------------------------------------------------------------
 # Reçu PDF réel (générateur pur Python, sans dépendance externe)
 # ---------------------------------------------------------------------------
 def _pdf_escape(text: str) -> str:
@@ -348,7 +572,7 @@ def generate_receipt_pdf(recharge: Recharge, meter: Meter, subscriber_name: str 
     """Génère un reçu PDF valide (structure PDF 1.4, police Helvetica)."""
     lines = [
         ("VIRUNGA SMART ENERGY — REÇU DE RECHARGE", 14, True),
-        ("Simulation academique independante — source d'inspiration : Virunga Energies", 9, False),
+        ("Recharge prepayee — conservez ce recu", 9, False),
         ("", 10, False),
         (f"Recharge n° {recharge.id}", 10, True),
         (f"Compteur : {meter.meter_id}", 10, False),
@@ -402,52 +626,372 @@ def generate_receipt_pdf(recharge: Recharge, meter: Meter, subscriber_name: str 
 # ---------------------------------------------------------------------------
 # Assistant contextuel (réponses à partir des données réelles uniquement)
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# Base de connaissances de l'agent IA : repères, conseils et ordres de grandeur
+# ---------------------------------------------------------------------------
+ASSISTANT_KNOWLEDGE = """REPÈRES SUR LE COMPTEUR PRÉPAYÉ (connaissances générales, valables pour tout abonné)
+- Principe : le crédit s'achète à l'avance en kWh ; le compteur décompte l'énergie réellement consommée ; à 0 kWh le relais coupe l'alimentation.
+- Tarif de la plateforme : 2 500 FC par kWh ; 1 USD = 2 500 FC (donc 1 kWh ≈ 1 USD).
+- Recharge : depuis l'espace abonné par mobile money (Airtel, Orange, Vodacom) ou par carte bancaire, avec reçu PDF ; ou par token d'un revendeur agréé (format VSE.…) à saisir dans l'espace abonné.
+- Suivi disponible : solde en kWh/FC/USD, durée restante estimée d'après la puissance instantanée, courbe et répartition de consommation, alertes de crédit dégressives (15/10/5/3/1 %), alertes techniques (surtension, sous-tension, surconsommation, perte de communication, solde bas, solde épuisé).
+- Outils de maîtrise : « Mode budget » (plafond de consommation) et « Programme d'énergie » (objectif du type « aujourd'hui je veux utiliser 10 kWh » ou « de 18 h à 22 h, 2 kWh »), suivis en temps réel avec alerte en cas de dépassement.
+- Le relais peut être coupé ou rétabli par l'abonné depuis l'espace abonné ; le rétablissement est refusé si le solde est nul.
+- Sécurité : ne jamais ouvrir, ponter ni modifier le compteur (dangereux et illégal) ; le compteur est scellé et transmet ses relevés automatiquement ; toute intervention passe par un technicien agréé.
+
+COMMENT ÉCONOMISER L'ÉNERGIE (bonnes pratiques)
+1. Supprimer les veilles : débrancher chargeurs, téléviseur, décodeur, ordinateur — une veille consomme en permanence.
+2. Éclairage : ampoules LED (jusqu'à 5 fois moins qu'une ampoule à incandescence) et extinction des pièces inoccupées.
+3. Froid : réfrigérateur loin de la cuisinière et du soleil, joint de porte vérifié, dégivrage régulier, aucun aliment chaud introduit.
+4. Cuisson : couvercle sur les casseroles, feu adapté au diamètre ; la cuisinière électrique est un gros poste, le gaz coûte souvent moins cher.
+5. Fer à repasser : regrouper le linge en une seule séance (le chauffage initial coûte plus que le repassage lui-même).
+6. Chauffe-eau électrique : ne le mettre en marche que peu avant l'usage ; le solaire est préférable quand il est disponible.
+7. Climatisation et ventilation : consigne 24–26 °C, portes et fenêtres fermées, filtres entretenus ; privilégier la ventilation naturelle.
+8. Gros appareils : machine à laver et pompage à pleine charge, et jamais plusieurs gros postes en même temps.
+9. Suivre et corriger : consulter la courbe, le pic journalier et le programme d'énergie, puis corriger le jour même.
+10. Planifier : définir un programme d'énergie et décaler les usages non urgents vers les heures où vous êtes présent.
+
+POURQUOI ET COMMENT GÉRER SON ÉNERGIE
+- Le crédit est décompté au fur et à mesure : chaque appareil laissé en marche réduit l'autonomie restante.
+- Le calcul de base : puissance (W) × durée (h) ÷ 1 000 = kWh ; × 2 500 FC = coût en francs congolais.
+- Repérer le pic : la consommation se concentre souvent en fin de journée (éclairage + cuisson + eau chaude) ; décaler un seul gros poste suffit à réduire le total.
+- Se donner un objectif chiffré (programme d'énergie) est le moyen le plus efficace de tenir un budget : l'application compare l'objectif à la consommation réelle et alerte avant le dépassement.
+
+ORDRES DE GRANDEUR DE PUISSANCE (indicatifs — l'étiquette de l'appareil fait foi)
+- Ampoule LED : 5–15 W ; ampoule à incandescence : 40–100 W
+- Téléviseur : 60–150 W ; décodeur : 10–20 W ; chargeur de téléphone : 5–15 W
+- Réfrigérateur : 100–200 W lorsque le compresseur tourne
+- Fer à repasser : 1 000–2 000 W ; bouilloire ou chauffe-eau : 1 500–3 000 W
+- Plaque de cuisinière électrique : 1 000–2 000 W par foyer ; pompe à eau : 500–1 500 W ; climatiseur : 1 000–2 000 W
+Exemple de calcul : un fer de 1 500 W utilisé 30 min = 0,75 kWh, soit environ 1 875 FC."""
+
+SAVING_TIPS = (
+    "Débranchez téléviseurs, décodeurs et chargeurs : la veille consomme en permanence.",
+    "Remplacez les ampoules par des LED et éteignez les pièces inoccupées.",
+    "Regroupez le repassage en une seule séance et couvrez vos casseroles.",
+    "N'allumez le chauffe-eau que peu avant l'usage.",
+    "Évitez de cumuler plusieurs gros appareils en même temps (fer + bouilloire + cuisinière).",
+    "Décalez le pompage et la machine à laver vers les heures creuses de votre foyer.",
+    "Vérifiez le joint du réfrigérateur et dégivrez-le régulièrement.",
+    "Définissez un programme d'énergie (par exemple 10 kWh pour la journée) et surveillez la consommation en direct.",
+)
+
+APPLIANCE_HINTS = (
+    ("Ampoule LED", "5–15 W", "Remplacer une incandescence de 60 W par une LED divise sa consommation par 5 environ."),
+    ("Téléviseur + décodeur", "70–170 W", "Couper l'interrupteur, pas seulement la télécommande : la veille reste active."),
+    ("Réfrigérateur", "100–200 W en marche", "Le placer à l'ombre, vérifier le joint, ne jamais y mettre d'aliments chauds."),
+    ("Fer à repasser", "1 000–2 000 W", "Une séance groupée de 30 min consomme moins que trois séances de 10 min."),
+    ("Bouilloire / chauffe-eau", "1 500–3 000 W", "Ne chauffer que la quantité d'eau nécessaire, juste avant l'usage."),
+    ("Cuisinière électrique", "1 000–2 000 W par foyer", "Couvercle et feu adapté au diamètre de la casserole : jusqu'à 30 % en moins."),
+    ("Pompe à eau", "500–1 500 W", "Remplir la citerne en une fois plutôt que plusieurs petits pompages."),
+    ("Climatiseur", "1 000–2 000 W", "Consigne 24–26 °C, pièces fermées, filtres propres."),
+)
+
+HELP_TOPICS = (
+    "votre solde (kWh, FC, USD) et la durée restante estimée",
+    "votre consommation (24 h, 7 jours, pic d'usage, répartition)",
+    "vos recharges, votre token et vos reçus PDF",
+    "vos alertes de crédit et alertes techniques",
+    "l'état de votre relais et les coupures",
+    "vos programmes d'énergie et votre mode budget",
+    "les conseils pour économiser et mieux gérer l'énergie",
+    "la compréhension des mesures (tension, courant, puissance) et du tarif",
+)
+
+
+def _situation_line(meter: Meter) -> str:
+    """Résumé factuel de la situation du compteur, uniquement à partir du réel."""
+    balance = float(meter.balance_kwh)
+    parts = [f"solde actuel {balance:.2f} kWh (environ {balance * float(CDF_PER_KWH):,.0f} FC)".replace(",", " ")]
+    hours = estimate_hours(meter)
+    if hours > 0:
+        parts.append(f"environ {hours:.1f} h d'autonomie au rythme actuel ({float(meter.power_w):.0f} W)")
+    average = _average_daily_kwh(meter)
+    if average:
+        parts.append(f"moyenne {average:.1f} kWh par jour sur 7 jours")
+    peak = _peak_hour(meter)
+    if peak:
+        parts.append(f"pic d'usage vers {peak[0]:02d} h")
+    return "Votre situation : " + ", ".join(parts) + "."
+
+
+def _average_daily_kwh(meter: Meter, days: int = 7):
+    """Consommation moyenne par jour sur la fenêtre (None si trop peu de relevés)."""
+    since = timezone.now() - timedelta(days=days)
+    rows = [
+        float(value)
+        for value in meter.telemetry.filter(applied_at__gte=since).order_by("applied_at").values_list("energy_kwh", flat=True)
+    ]
+    if len(rows) < 2:
+        return None
+    return round(max(rows[-1] - rows[0], 0.0) / days, 3)
+
+
+def _peak_hour(meter: Meter, days: int = 7):
+    """Heure locale du pic de consommation (None si l'historique est insuffisant)."""
+    since = timezone.now() - timedelta(days=days)
+    rows = list(meter.telemetry.filter(applied_at__gte=since).order_by("applied_at").values_list("applied_at", "energy_kwh"))
+    if len(rows) < 2:
+        return None
+    per_hour = {}
+    previous = None
+    for applied_at, energy in rows:
+        value = float(energy)
+        if previous is not None:
+            hour = timezone.localtime(applied_at).hour
+            per_hour[hour] = per_hour.get(hour, 0.0) + max(value - previous, 0.0)
+        previous = value
+    if not per_hour:
+        return None
+    hour = max(per_hour, key=per_hour.get)
+    return hour, round(per_hour[hour], 3)
+
+
+def _plan_lines(meter: Meter) -> list:
+    """Lignes d'état des programmes d'énergie, à partir du suivi réel."""
+    states = energy_plan_states(meter)
+    if not states:
+        return []
+    lines = ["Vos programmes d'énergie :"]
+    for state in states:
+        prefix = "" if state["is_active"] else "[en pause] "
+        lines.append(f"- {prefix}{state['target_kwh']:g} kWh {state['period_label']} — {state['status'].lower()} : {state['message']}")
+    return lines
+
+
+def _saving_answer(meter: Meter, extra: str = "") -> str:
+    tips = "\n".join(f"- {tip}" for tip in SAVING_TIPS)
+    answer = f"{_situation_line(meter)}\n\nComment économiser dès maintenant :\n{tips}"
+    if extra:
+        answer += f"\n\n{extra}"
+    return answer
+
+
 def assistant_answer(meter: Meter, question: str) -> str:
+    """Moteur de règles de l'agent IA : répond sans réseau, sans rien inventer.
+
+    Même contrat que l'agent DeepSeek : toute donnée du compteur vient de la base
+    (solde, télémétries, recharges, alertes, programmes d'énergie) ; les conseils
+    d'usage proviennent de la base de connaissances et sont présentés comme des
+    ordres de grandeur indicatifs.
+    """
     q = question.strip().lower()
     first = f"{meter.subscriber_first_name} {meter.subscriber_last_name}".strip() or "abonné"
 
-    if any(word in q for word in ["bonjour", "salut", "hello", "coucou"]):
-        return f"Bonjour {first} ! Je suis l'assistant Virunga Smart Energy. Je peux vous renseigner sur votre solde, votre consommation, vos recharges et les alertes de votre compteur {meter.meter_id}."
+    def has(*words) -> bool:
+        """Mot-clé présent dans la question ; les sigles courts sont cherchés
+        comme mots entiers (évite qu'un « fc » se cache dans un autre mot)."""
+        for word in words:
+            if len(word) <= 3:
+                if re.search(rf"(?<![0-9a-zéèêàçùûôî]){re.escape(word)}(?![0-9a-zéèêàçùûôî])", q):
+                    return True
+            elif word in q:
+                return True
+        return False
 
-    if any(word in q for word in ["solde", "crédit", "sold"]):
-        return (f"Votre solde est de {meter.balance_kwh:.2f} kWh, soit environ {float(meter.balance_kwh) * float(CDF_PER_KWH):,.0f} CDF "
-                f"ou {float(meter.balance_kwh) * float(USD_PER_KWH):,.2f} USD.")
+    # --- Salutations, remerciements, capacités -----------------------------
+    if has("bonjour", "bonsoir", "salut", "hello", "coucou", "muraho"):
+        return (f"Bonjour {first} ! Je suis l'agent IA de Virunga Smart Energy, au service de votre compteur "
+                f"{meter.meter_id}. Je peux vous renseigner sur votre solde, votre consommation, vos recharges, "
+                f"vos alertes, vos programmes d'énergie — et vous conseiller pour économiser l'énergie. "
+                f"Que voulez-vous savoir ?")
 
-    if any(word in q for word in ["durée", "combien de temps", "jusqu'à", "encore"]):
-        hours = estimate_hours(meter)
-        if hours <= 0:
-            return "Votre solde est épuisé ou la consommation actuelle est nulle : je ne peux pas estimer de durée restante."
-        return f"Au rythme de consommation actuel, votre crédit restant ({meter.balance_kwh} kWh) devrait durer environ {hours:.1f} heures."
+    if has("merci", "thanks", "asante"):
+        return (f"Avec plaisir, {first}. Je reste disponible pour votre solde, votre consommation, "
+                f"vos programmes d'énergie et vos conseils d'économie.")
 
-    if any(word in q for word in ["recharge", "paiement", "token"]):
-        last = meter.recharges.filter(status=Recharge.STATUS_APPLIED).order_by("-applied_at").first()
-        if not last:
-            return "Aucune recharge n'est encore enregistrée sur votre compteur."
-        return (f"Votre dernière recharge provient de la source {last.source} : {last.energy_kwh} kWh, "
-                f"appliquée le {last.applied_at.strftime('%d/%m/%Y %H:%M')} (reçue par le serveur le {last.synced_at.strftime('%d/%m/%Y %H:%M')}).")
+    if has("au revoir", "bye", "bonne journée", "à bientôt", "a bientot"):
+        return f"Au revoir {first} ! Surveillez votre solde et rechargez avant la coupure automatique."
 
-    if any(word in q for word in ["consommation", "consomme", "tension", "courant", "puissance"]):
-        last = meter.telemetry.order_by("-applied_at").first()
-        if not last:
-            return "Aucune télémétrie n'a encore été reçue de votre compteur."
-        return (f"Dernière mesure ({last.applied_at.strftime('%d/%m/%Y %H:%M')}) : tension {last.voltage_v} V, "
-                f"courant {last.current_a} A, puissance {last.power_w} W, énergie cumulée {last.energy_kwh} kWh.")
+    if has("que peux-tu", "que sais-tu", "tu sers à quoi", "tu sers a quoi", "aide-moi", "besoin d'aide", "help", "tes capacités", "tes capacites"):
+        topics = "\n".join(f"- {topic}" for topic in HELP_TOPICS)
+        return (f"Je suis l'agent IA de votre compteur {meter.meter_id} et je réponds à partir de vos données réelles. "
+                f"Je peux vous renseigner sur :\n{topics}\n\n"
+                f"Exemples : « combien ai-je consommé aujourd'hui ? », « comment économiser mon énergie ? », "
+                f"« je veux utiliser 10 kWh aujourd'hui », « est-ce que je vais tenir jusqu'à demain ? »")
 
-    if any(word in q for word in ["alerte", "anomalie", "problème", "incident"]):
+    # --- Programmes d'énergie (quota) --------------------------------------
+    if has("programme", "quota", "objectif", "je veux utiliser", "je veux consommer", "me limiter", "limite d'énergie", "limite d'energie", "planifier ma consommation"):
+        lines = _plan_lines(meter)
+        intro = ("Un programme d'énergie fixe un objectif de consommation : « aujourd'hui, X kWh » dans "
+                 "« Programme d'énergie » (un objectif pour la journée) ou « de telle heure à telle heure, X kWh » "
+                 "(un objectif sur une plage horaire). L'application compare l'objectif à la consommation réelle, "
+                 "affiche le reste à consommer et vous alerte à l'approche puis au dépassement.")
+        if lines:
+            return f"{intro}\n\n" + "\n".join(lines) + f"\n\n{_situation_line(meter)}"
+        return (f"{intro}\n\nVous n'avez aucun programme d'énergie enregistré. "
+                f"Ouvrez « Programme d'énergie » pour créer par exemple un objectif de 10 kWh pour la journée. "
+                f"{_situation_line(meter)}")
+
+    # --- Mode budget -------------------------------------------------------
+    if has("budget", "plafond"):
+        budget = getattr(meter, "budget", None)
+        if budget is None or float(budget.limit_kwh) <= 0:
+            return ("Le mode budget définit un plafond de consommation et vous avertit quand vous l'approchez "
+                    "ou le dépassez. Aucun plafond n'est défini actuellement : ouvrez « Mode budget » pour en poser un, "
+                    "ou utilisez « Programme d'énergie » pour un objectif daté (aujourd'hui, ou une plage horaire).")
+        used = _consumption_last_24h(meter)
+        return (f"Votre plafond est de {float(budget.limit_kwh):.2f} kWh avec un avertissement à "
+                f"{budget.warning_percentage} % ({float(budget.limit_kwh) * budget.warning_percentage / 100:.2f} kWh). "
+                f"Sur les dernières 24 h vous avez consommé {float(used):.2f} kWh. {_situation_line(meter)}")
+
+    # --- Épuisement, coupure, plus de courant ------------------------------
+    if has("plus de courant", "pas de courant", "coupé", "coupe", "coupure", "éteint", "eteint", "épuisé", "epuise", "0 kwh", "zéro"):
+        state = "COUPÉ (OFF)" if meter.relay_status == "OFF" else "ACTIF (ON)"
+        if meter.balance_kwh <= 0:
+            return (f"Votre solde est à {float(meter.balance_kwh):.2f} kWh : le compteur coupe l'alimentation "
+                    f"automatiquement à zéro (relais {state}). Rechargez depuis l'espace abonné (mobile money ou carte) "
+                    f"ou avec un token de revendeur : l'alimentation est rétablie par la règle de solde dès l'arrivée du crédit.")
+        return (f"Votre relais est {state} et votre solde est de {float(meter.balance_kwh):.2f} kWh. "
+                f"Une coupure peut venir du solde épuisé, d'une commande de coupure envoyée depuis l'espace abonné "
+                f"ou d'une perte de communication. Vérifiez le solde puis l'état du relais dans « Temps réel ».")
+
+    # --- Relais / isolement ------------------------------------------------
+    if has("relais", "rétablir", "retablir", "isolement", "réactiver", "reactiver", "interrupteur"):
+        state = "COUPÉ (OFF)" if meter.relay_status == "OFF" else "ACTIF (ON)"
+        return (f"Le relais de votre compteur est {state}. La coupure et le rétablissement se font depuis l'espace abonné ; "
+                f"le rétablissement est refusé tant que le solde est nul. {_situation_line(meter)}")
+
+    # --- Alertes -----------------------------------------------------------
+    if has("alerte", "anomalie", "problème", "probleme", "incident", "notification technique"):
         alerts = list(meter.alerts.filter(acknowledged_at__isnull=True)[:5])
         if not alerts:
-            return "Aucune anomalie ouverte sur votre compteur. Tout est nominal."
-        lines = [f"Voici les {len(alerts)} anomalie(s) ouverte(s) :"]
-        lines += [f"- [{a.kind}] {a.message}" for a in alerts]
-        return "\n".join(lines)
+            return ("Aucune anomalie ouverte sur votre compteur : les mesures sont dans les plages normales "
+                    "(tension, puissance, communication). Les alertes sont créées automatiquement et restent visibles "
+                    "dans « Alertes » jusqu'à ce que vous les marquiez comme lues.")
+        lines = "\n".join(f"- [{alert.kind}] {alert.message}" for alert in alerts)
+        return f"Voici vos {len(alerts)} anomalie(s) ouverte(s) :\n{lines}\n\nMarquez-les comme lues dans « Alertes » une fois traitées."
 
-    if any(word in q for word in ["relais", "coupé", "coupure", "isolement"]):
-        state = "COUPÉ (OFF)" if meter.relay_status == "OFF" else "ACTIF (ON)"
-        return f"Le relais de votre compteur est {state}. La coupure/le rétablissement est automatique selon votre solde."
+    # --- Recharges, token, paiement ---------------------------------------
+    if has("recharge", "paiement", "payer", "token", "revendeur", "acheter du crédit", "acheter du credit", "reçu", "recu", "facture"):
+        last = meter.recharges.filter(status=Recharge.STATUS_APPLIED).order_by("-applied_at").first()
+        base = ("Pour recharger : ouvrez « Recharges » et payez par mobile money (Airtel, Orange, Vodacom) ou par carte "
+                "bancaire — le crédit arrive en kWh, un reçu PDF est généré. Un token de revendeur agréé (format VSE.…) "
+                "se saisit au même endroit.")
+        if not last:
+            return f"{base}\n\nAucune recharge n'est encore enregistrée sur votre compteur."
+        return (f"{base}\n\nVotre dernière recharge : {float(last.energy_kwh):.2f} kWh par {last.source}, "
+                f"appliquée le {timezone.localtime(last.applied_at).strftime('%d/%m/%Y à %H:%M')}. "
+                f"Solde actuel : {float(meter.balance_kwh):.2f} kWh.")
 
-    return (f"Je n'ai pas compris votre demande. Je peux répondre uniquement à partir des données réelles de votre compteur "
-            f"({meter.meter_id}) : solde, durée restante estimée, consommation, recharges, alertes et état du relais. "
-            f"Je ne peux pas inventer une information que je ne possède pas.")
+    # --- Conseils d'économie (intentions explicites) ----------------------
+    if has("économis", "economis", "réduire", "reduire", "baisser", "moins consommer", "faire des économies", "faire des economies", "consommer moins"):
+        return _saving_answer(meter)
+
+    if has("gérer", "gerer", "maîtriser", "maitriser", "mieux consommer", "optimis", "planifi", "organis", "contrôler ma consommation", "controler ma consommation"):
+        return _saving_answer(
+            meter,
+            "Pour piloter dans le temps : définissez un objectif chiffré dans « Programme d'énergie » "
+            "(ex. 10 kWh pour la journée, ou 2 kWh entre 18 h et 22 h). L'application affiche alors le reste "
+            "à consommer et vous alerte avant le dépassement.",
+        )
+
+    if has("appareil", "électroménager", "electromenager", "quel appareil", "consomme le plus", "gros consommateur", "fer à repasser", "fer a repasser", "frigo", "réfrigérateur", "refrigerateur", "climatiseur", "bouilloire", "pompe", "cuisinière", "cuisiniere", "ampoule"):
+        rows = "\n".join(f"- {name} : {power} — {tip}" for name, power, tip in APPLIANCE_HINTS)
+        return (f"{_situation_line(meter)}\n\nOrdres de grandeur de puissance des appareils courants "
+                f"(indicatifs : l'étiquette de l'appareil fait foi) :\n{rows}\n\n"
+                f"Calcul du coût : puissance (W) × durée (h) ÷ 1 000 = kWh, puis × 2 500 FC. "
+                f"Exemple : 1 500 W pendant 30 min = 0,75 kWh ≈ 1 875 FC.")
+
+    if has("pic", "heure de pointe", "décaler", "decaler", "heures creuses", "quelle heure"):
+        peak = _peak_hour(meter)
+        if not peak:
+            return ("Historique insuffisant pour situer votre pic de consommation : il apparaîtra après quelques "
+                    "jours de relevés. En général le pic se situe en fin de journée (éclairage, cuisson, eau chaude).")
+        return (f"Votre pic de consommation se situe vers {peak[0]:02d} h ({peak[1]:.2f} kWh cumulés sur la période analysée). "
+                f"Décaler un seul gros poste (pompe, fer à repasser, machine à laver) hors de cette heure réduit "
+                f"immédiatement votre total. {_situation_line(meter)}")
+
+    # --- Tarif, conversions, mesures --------------------------------------
+    if has("tarif", "prix", "combien coûte", "combien coute", "fc", "cdf", "usd", "dollar", "franc", "taux"):
+        balance = float(meter.balance_kwh)
+        return (f"Tarif appliqué : {float(CDF_PER_KWH):,.0f} FC par kWh".replace(",", " ") +
+                f" (taux officiel 1 USD = {float(CDF_PER_USD):,.0f} FC".replace(",", " ") +
+                f", soit environ {float(USD_PER_KWH):.2f} USD par kWh).\n\n"
+                f"Votre solde de {balance:.2f} kWh représente environ {balance * float(CDF_PER_KWH):,.0f} FC".replace(",", " ") +
+                f" ou {balance * float(USD_PER_KWH):,.2f} USD.\n"
+                f"Pour estimer un usage : puissance (W) × durée (h) ÷ 1 000 × 2 500 FC.")
+
+    if has("tension", "courant", "puissance", "volt", "ampère", "ampere", "watt", "mesure", "temps réel", "temps reel"):
+        last = meter.telemetry.order_by("-applied_at").first()
+        if not last:
+            return "Aucune télémétrie n'a encore été reçue de votre compteur : les mesures s'afficheront dès le premier relevé transmis."
+        return (f"Dernière mesure le {timezone.localtime(last.applied_at).strftime('%d/%m/%Y à %H:%M')} : "
+                f"tension {float(last.voltage_v):.1f} V, courant {float(last.current_a):.2f} A, "
+                f"puissance {float(last.power_w):.0f} W, énergie cumulée {float(last.energy_kwh):.2f} kWh.\n"
+                f"Repères : la puissance (W) indique la demande instantanée ; au-delà de 5 000 W le compteur signale "
+                f"une surconsommation. La tension doit rester entre {UNDERVOLTAGE_V:.0f} V et {OVERVOLTAGE_V:.0f} V.")
+
+    if has("consommation", "consommé", "consomme", "consommation du jour", "cette semaine", "combien j'ai", "historique", "courbe", "graphique"):
+        last = meter.telemetry.order_by("-applied_at").first()
+        if not last:
+            return "Aucune télémétrie n'a encore été reçue : la consommation s'affichera dès le premier relevé de votre compteur."
+        day = consumption_between(meter, timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0))
+        week = consumption_between(meter, timezone.now() - timedelta(days=7))
+        peak = _peak_hour(meter)
+        lines = [f"Depuis minuit : {day:.2f} kWh.", f"Sur les 7 derniers jours : {week:.2f} kWh."]
+        average = _average_daily_kwh(meter)
+        if average:
+            lines.append(f"Moyenne quotidienne : {average:.2f} kWh.")
+        if peak:
+            lines.append(f"Pic d'usage vers {peak[0]:02d} h.")
+        plans = _plan_lines(meter)
+        if plans:
+            lines.append("")
+            lines.extend(plans)
+        return f"{_situation_line(meter)}\n\n" + "\n".join(lines)
+
+    # --- Solde et durée restante ------------------------------------------
+    if has("solde", "crédit", "credit", "combien il me reste", "combien me reste", "reste-t-il", "reste t il"):
+        return (f"Votre solde est de {float(meter.balance_kwh):.2f} kWh, soit environ "
+                f"{float(meter.balance_kwh) * float(CDF_PER_KWH):,.0f} FC".replace(",", " ") +
+                f" ou {float(meter.balance_kwh) * float(USD_PER_KWH):,.2f} USD. "
+                f"Autonomie estimée au rythme actuel : {estimate_hours(meter):.1f} heures.")
+
+    if has("durée", "duree", "combien de temps", "jusqu'à", "jusqu'a", "encore", "tenir", "autonomie", "épuiser", "epuiser"):
+        hours = estimate_hours(meter)
+        average = _average_daily_kwh(meter)
+        if hours <= 0:
+            return ("Votre solde est épuisé (ou la consommation instantanée est nulle) : je ne peux pas estimer "
+                    "de durée restante. Rechargez votre compteur pour rétablir l'alimentation.")
+        detail = f" (puissance actuelle {float(meter.power_w):.0f} W)"
+        if average:
+            detail += f". À votre moyenne de {average:.2f} kWh par jour, votre solde représente environ {float(meter.balance_kwh) / average:.1f} jour(s)"
+        return (f"Avec {float(meter.balance_kwh):.2f} kWh, votre crédit devrait durer environ {hours:.1f} heures "
+                f"au rythme de consommation actuel{detail}.")
+
+    # --- Compréhension de l'application, profil, support -------------------
+    if has("comment ça marche", "comment ca marche", "ça sert à quoi", "ca sert a quoi", "explique", "c'est quoi", "cest quoi", "kwh", "kilowatt"):
+        return ("Le kWh (kilowattheure) est l'unité d'énergie facturée : 1 kWh = un appareil de 1 000 W qui fonctionne "
+                "pendant 1 heure. Votre compteur prépayé décompte cette énergie ; le crédit acheté se transforme donc "
+                "directement en durée d'utilisation.\n\n" + _situation_line(meter) + "\n\n" + ASSISTANT_KNOWLEDGE.split("COMMENT ÉCONOMISER")[0].strip())
+
+    if has("code compteur", "mon numéro", "mon numero", "profil", "mes coordonnées", "mes coordonnees", "mon email", "mon e-mail", "mon téléphone", "mon telephone", "mon adresse", "mon quartier", "mon secteur", "mon compte"):
+        contact = meter.subscriber_phone or "non renseigné"
+        mail = meter.subscriber_email or "non renseigné"
+        return (f"Votre compte : {first}, compteur {meter.meter_id}, secteur {meter.sector.name} ({meter.sector.territory}). "
+                f"Code compteur : {meter.subscriber_code or 'non renseigné'}. Téléphone : {contact}. E-mail : {mail}. "
+                f"Modifiez ces coordonnées dans « Paramètres » ; ce sont elles qui reçoivent les alertes par SMS, "
+                f"WhatsApp ou e-mail.")
+
+    if has("communication", "hors ligne", "pas de réseau", "pas de reseau", "signal", "gsm", "connexion"):
+        status = "en ligne" if meter.device_status == "ONLINE" else "hors ligne"
+        return (f"Votre compteur est {status} avec un signal GSM de {meter.signal_gsm} %. "
+                f"Un compteur hors ligne n'envoie plus ses relevés : l'application affiche alors les dernières "
+                f"mesures reçues et signale une perte de communication. Le compteur reprend automatiquement "
+                f"lorsque le réseau revient.")
+
+    if has("sécurité", "securite", "trafiquer", "ponter", "ouvrir le compteur", "voler", "contourner"):
+        return ("Ne jamais ouvrir, ponter ni modifier le compteur : c'est dangereux (risque d'électrocution et "
+                "d'incendie) et illégal. Le compteur est scellé et transmet ses relevés automatiquement ; toute "
+                "intervention doit être faite par un technicien agréé. Un compteur trafiqué est détecté et peut être "
+                "déconnecté du réseau.")
+
+    # --- Repli honnête : questions hors périmètre --------------------------
+    topics = "\n".join(f"- {topic}" for topic in HELP_TOPICS)
+    return (f"Je ne peux pas répondre à cette question : mon domaine est l'utilisation de votre compteur prépayé "
+            f"{meter.meter_id}. Je réponds, à partir de vos données réelles, sur :\n{topics}\n\n"
+            f"Reformulez votre question sur l'un de ces sujets et je vous réponds précisément. "
+            f"Pour un problème qui persiste (panne, compteur endommagé), contactez le service clientèle de votre fournisseur d'électricité.")
 
 
 # ---------------------------------------------------------------------------
@@ -458,24 +1002,63 @@ def assistant_context(meter: Meter) -> dict:
     last = meter.telemetry.order_by("-applied_at").first()
     last_recharge = meter.recharges.filter(status=Recharge.STATUS_APPLIED).order_by("-applied_at").first()
     alerts = list(meter.alerts.filter(acknowledged_at__isnull=True)[:5])
+    budget = getattr(meter, "budget", None)
+    credit = credit_status(meter)
+    peak = _peak_hour(meter)
+    plans = [
+        {
+            "objectif_kwh": state["target_kwh"],
+            "periode": state["period_label"],
+            "consomme_kwh": state["consumed_kwh"],
+            "reste_kwh": state["remaining_kwh"],
+            "pourcentage": state["percent"],
+            "etat": state["status"],
+            "suivi_actif": state["is_active"],
+            "projection_fin_periode_kwh": state["projection_kwh"],
+        }
+        for state in energy_plan_states(meter)
+    ]
     ctx = {
         "abonne": f"{meter.subscriber_first_name} {meter.subscriber_last_name}".strip() or "abonné",
         "compteur": meter.meter_id,
+        "secteur": f"{meter.sector.name} ({meter.sector.territory})",
+        "tarif": {
+            "fc_par_kwh": float(CDF_PER_KWH),
+            "fc_par_usd": float(CDF_PER_USD),
+            "usd_par_kwh": float(USD_PER_KWH),
+        },
         "solde_kwh": round(float(meter.balance_kwh), 3),
         "solde_cdf": round(float(meter.balance_kwh) * float(CDF_PER_KWH), 2),
         "solde_usd": round(float(meter.balance_kwh) * float(USD_PER_KWH), 2),
         "duree_estimee_heures": round(estimate_hours(meter), 1),
+        "credit": {"pourcentage": credit["percent"], "seuil_franchi": credit["threshold"], "reference_kwh": credit["reference_kwh"]},
         "relais": "ON (alimentation active)" if meter.relay_status == "ON" else "OFF (coupé)",
+        "compteur_en_ligne": meter.device_status == "ONLINE",
+        "signal_gsm_pourcent": meter.signal_gsm,
+        "consommation": {
+            "depuis_minuit_kwh": round(
+                consumption_between(meter, timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)), 3
+            ),
+            "7_derniers_jours_kwh": round(consumption_between(meter, timezone.now() - timedelta(days=7)), 3),
+            "moyenne_journaliere_kwh": _average_daily_kwh(meter),
+            "pic_usage_heure_locale": peak[0] if peak else None,
+        },
+        "budget": (
+            {"plafond_kwh": float(budget.limit_kwh), "consomme_24h_kwh": float(_consumption_last_24h(meter)),
+             "seuil_avertissement_pourcent": budget.warning_percentage}
+            if budget else "aucun plafond défini"
+        ),
+        "programmes_energie": plans if plans else "aucun programme défini",
         "derniere_recharge": (
             f"{float(last_recharge.energy_kwh)} kWh (source {last_recharge.source}) "
-            f"le {last_recharge.applied_at.strftime('%d/%m/%Y %H:%M')}"
+            f"le {timezone.localtime(last_recharge.applied_at).strftime('%d/%m/%Y %H:%M')}"
             if last_recharge else "aucune recharge enregistrée"
         ),
         "alertes_ouvertes": [{"type": a.kind, "message": a.message} for a in alerts],
     }
     if last:
         ctx["derniere_mesure"] = {
-            "horodatage": last.applied_at.strftime("%d/%m/%Y %H:%M"),
+            "horodatage": timezone.localtime(last.applied_at).strftime("%d/%m/%Y %H:%M"),
             "tension_v": float(last.voltage_v),
             "courant_a": float(last.current_a),
             "puissance_w": float(last.power_w),
@@ -485,18 +1068,33 @@ def assistant_context(meter: Meter) -> dict:
 
 
 def assistant_system_prompt(meter: Meter) -> str:
-    """Prompt système : identité, règles anti-hallucination et données réelles."""
+    """Prompt système : identité, base de connaissances, règles anti-hallucination."""
     return (
-        "Tu es l'assistant IA de « Virunga Smart Energy », une plateforme de compteurs "
-        "électriques prépayés inspirée de Virunga Energies (Goma/Rutshuru, RDC). "
-        "Réponds en français, de façon claire, concise et chaleureuse.\n\n"
-        "RÈGLES STRICTES (anti-hallucination) :\n"
-        "1. Tu réponds UNIQUEMENT à partir des données RÉELLES de l'abonné fournies ci-dessous. "
-        "N'invente jamais un nombre, une date ou une information absente.\n"
-        "2. Si la question sort de ce périmètre (solde, consommation, recharges, alertes, "
-        "relais, budget, estimation de durée), réponds honnêtement que tu ne peux pas y répondre.\n"
-        "3. Tu peux faire de simples calculs (ex. convertir kWh en CDF/USD) à partir des valeurs "
-        "fournies, en restant cohérent avec elles.\n\n"
+        "Tu es l'agent IA de « Virunga Smart Energy », la plateforme de compteurs électriques "
+        "prépayés de l'abonné (inspirée de Virunga Energies, Goma/Rutshuru, RDC). "
+        "Ta mission : aider l'abonné à COMPRENDRE, GÉRER et ÉCONOMISER son énergie, et à utiliser "
+        "correctement son compteur prépayé.\n\n"
+        "STYLE : français simple et chaleureux, réponses courtes et structurées (phrases courtes, "
+        "listes à puces avec « - », aucun emoji, aucun tableau), tutoiement interdit (vouvoiement). "
+        "Termine par une action concrète quand c'est utile.\n\n"
+        "RÈGLES STRICTES :\n"
+        "1. Pour tout ce qui concerne SON compteur (solde, consommation, autonomie, recharges, alertes, "
+        "relais, budget, programme d'énergie), utilise EXCLUSIVEMENT les données réelles fournies "
+        "ci-dessous. N'invente jamais un nombre, une date, une recharge, une alerte ni une mesure.\n"
+        "2. Pour les questions d'usage et de conseil (comment économiser, comment gérer, quel appareil "
+        "consomme, comment planifier, comprendre une mesure, recharger, sécurité, que faire en cas de "
+        "coupure), appuie-toi sur la BASE DE CONNAISSANCES ci-dessous. Les puissances d'appareils y sont "
+        "des ORDRES DE GRANDEUR indicatifs : présente-les comme tels, jamais comme une mesure de son "
+        "compteur, et rappelle que l'étiquette de l'appareil fait foi.\n"
+        "3. Tu peux calculer : conversions kWh ↔ FC ↔ USD avec le tarif fourni, puissance × durée → kWh, "
+        "comparaison avec son solde et son programme d'énergie. Reste cohérent avec les valeurs fournies.\n"
+        "4. Si une donnée manque (aucune télémétrie, aucune recharge, aucun programme), dis-le clairement "
+        "et propose l'action utile au lieu d'estimer.\n"
+        "5. Si la question sort du domaine du compteur et de l'énergie (politique, santé, sujets "
+        "personnels sans lien, etc.), refuse en une phrase et ramène vers ce que tu sais faire.\n"
+        "6. N'invente aucune coordonnée de support, aucun tarif ni aucun délai non fourni.\n\n"
+        "BASE DE CONNAISSANCES (repères, conseils d'économie, ordres de grandeur) :\n"
+        f"{ASSISTANT_KNOWLEDGE}\n\n"
         f"DONNÉES RÉELLES DE L'ABONNÉ (compteur {meter.meter_id}) :\n"
         f"{json.dumps(assistant_context(meter), ensure_ascii=False, indent=2)}"
     )
@@ -525,14 +1123,37 @@ def deepseek_chat(system_prompt: str, user_question: str,
     )
     with urllib.request.urlopen(request, timeout=timeout) as response:
         data = json.loads(response.read().decode("utf-8"))
-    choice = data["choices"][0]["message"]["content"] or ""
-    return choice.strip()
+    message = data["choices"][0]["message"]
+    content = (message.get("content") or "").strip()
+    if not content:
+        # Certains modèles (ou certains fournisseurs compatibles) renvoient le
+        # texte utile dans « reasoning_content » : on ne perd pas la réponse.
+        content = (message.get("reasoning_content") or "").strip()
+    if not content:
+        # Réponse vide : le moteur de règles prend le relais (jamais de réponse vide).
+        raise ValueError("réponse vide du modèle DeepSeek")
+    return content
 
 
 # ---------------------------------------------------------------------------
 # Notification temps réel (Django Channels)
 # ---------------------------------------------------------------------------
+ADMIN_REFRESH_GROUP = "telemetry"
+
+
+def meter_group(meter_id: str) -> str:
+    """Groupe Channels propre à un compteur (noms autorisés : alphanumérique . _ -)."""
+    return "meter." + re.sub(r"[^A-Za-z0-9._-]", "_", str(meter_id))[:90]
+
+
 def notify_telemetry_refresh(meter: Meter | None = None) -> None:
+    """Signale « relire l'état » aux SEULS clients concernés.
+
+    Avant, chaque télémétrie (toutes les 5 s, pour chaque compteur) était diffusée
+    à TOUS les navigateurs connectés : chaque tableau de bord se rechargeait pour
+    les compteurs des autres, et apprenait leurs identifiants. Désormais le
+    signal va au groupe du compteur (abonné authentifié) et au groupe admin.
+    """
     from asgiref.sync import async_to_sync
     from channels.layers import get_channel_layer
 
@@ -540,10 +1161,126 @@ def notify_telemetry_refresh(meter: Meter | None = None) -> None:
     if layer is None:
         return
     payload = {"type": "telemetry.refresh"}
+    groups = [ADMIN_REFRESH_GROUP]
     if meter is not None:
         payload["meter_id"] = meter.meter_id
+        groups.append(meter_group(meter.meter_id))
     try:
-        async_to_sync(layer.group_send)("telemetry", payload)
+        for group in groups:
+            async_to_sync(layer.group_send)(group, payload)
     except Exception:
         # Le temps réel ne doit jamais faire échouer le flux principal.
         pass
+
+
+# ---------------------------------------------------------------------------
+# Appareils connectés (page « Appareils »)
+# ---------------------------------------------------------------------------
+SIGNAL_LEVELS = ((70, "excellent"), (40, "moyen"), (1, "faible"))
+
+
+def signal_label(value) -> str:
+    """Qualifie le signal GSM relevé sur le compteur (aucune valeur inventée)."""
+    try:
+        level = int(value or 0)
+    except (TypeError, ValueError):
+        level = 0
+    if level <= 0:
+        return "Signal non relevé"
+    for threshold, label in SIGNAL_LEVELS:
+        if level >= threshold:
+            return f"GSM {level} % · {label}"
+    return f"GSM {level} %"
+
+
+def human_age(seconds) -> str:
+    """Ancienneté lisible d'un relevé (« il y a 12 s », « il y a 3 h »)."""
+    if seconds is None:
+        return "jamais"
+    seconds = max(float(seconds), 0.0)
+    if seconds < 60:
+        return f"il y a {int(seconds)} s"
+    if seconds < 3600:
+        return f"il y a {int(seconds // 60)} min"
+    if seconds < 86400:
+        return f"il y a {int(seconds // 3600)} h"
+    return f"il y a {int(seconds // 86400)} j"
+
+
+def connected_devices(meter: Meter) -> list[dict]:
+    """Appareils rattachés au compteur de l'abonné.
+
+    Chaque ligne est déduite de données réellement persistées : ``device_status``,
+    ``signal_gsm``, ``relay_status``, ``firmware_version``, la dernière télémétrie
+    et la dernière commande de relais. Le champ ``origin`` documente la source de
+    chaque ligne ; aucune valeur n'est inventée — un compteur muet s'affiche
+    « hors ligne » plutôt qu'avec un état supposé.
+    """
+    last = (
+        meter.telemetry.order_by("-applied_at")
+        .values_list("applied_at", flat=True)
+        .first()
+    )
+    now = timezone.now()
+    age = (now - last).total_seconds() if last else None
+    fresh = age is not None and age <= HEARTBEAT_TIMEOUT.total_seconds()
+    pending = meter.relay_commands.filter(status=RelayCommand.PENDING).first()
+    last_command = meter.relay_commands.order_by("-created_at").first()
+    signal = signal_label(meter.signal_gsm)
+    seen = human_age(age)
+
+    def row(device_id, name, kind, detail, state, connection, activity, origin):
+        return {
+            "id": device_id,
+            "name": name,
+            "kind": kind,
+            "detail": detail,
+            "state": state,
+            "connection": connection,
+            "last_activity": activity.isoformat() if activity else None,
+            "last_activity_label": (
+                human_age((now - activity).total_seconds()) if activity else "jamais"
+            ),
+            "origin": origin,
+        }
+
+    return [
+        row(
+            meter.meter_id,
+            "Compteur prépayé",
+            "Compteur d'énergie",
+            meter.firmware_version or "Firmware non renseigné",
+            "CONNECTE" if meter.device_status == "ONLINE" else "HORS_LIGNE",
+            signal,
+            last,
+            "Meter.device_status · signal_gsm · dernière télémétrie",
+        ),
+        row(
+            f"{meter.meter_id}-GSM",
+            "Module de communication",
+            "GSM / GPRS",
+            signal,
+            "CONNECTE"
+            if fresh
+            else ("EN_ATTENTE" if meter.device_status == "ONLINE" else "HORS_LIGNE"),
+            f"Dernière télémétrie {seen}",
+            last,
+            "fraîcheur de la télémétrie (seuil 2 min) · signal_gsm",
+        ),
+        row(
+            f"{meter.meter_id}-RELAY",
+            "Relais / contacteur",
+            "Coupure d'alimentation",
+            "Fermé (alimentation active)"
+            if meter.relay_status == "ON"
+            else "Ouvert (alimentation coupée)",
+            "EN_ATTENTE" if pending else ("CONNECTE" if fresh else "HORS_LIGNE"),
+            (
+                f"Commande {'en attente' if pending else 'appliquée'} · {seen}"
+                if last_command
+                else "Aucune commande enregistrée"
+            ),
+            last_command.created_at if last_command else last,
+            "Meter.relay_status · RelayCommand",
+        ),
+    ]

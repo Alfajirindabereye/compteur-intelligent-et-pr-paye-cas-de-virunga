@@ -120,5 +120,220 @@ python manage.py simulate_meter --meter VSF-DEMO-ALF-001   # données DEMO
 ```
 
 Compte de démonstration (seed de migration) : prénom `Ndabereye`, nom
-`ALFAJIRI`, code compteur `16985283257989916672` → compteur
+`ALFAJIRI`, code compteur `16985283225789916672` → compteur
 `VSF-DEMO-ALF-001` (is_demo).
+
+
+## Priorité 1 — robustesse et sécurité (26/11/2026, vérifié par exécution)
+
+- Connexion abonné = code compteur (20 chiffres) + PIN 4/6 chiffres haché
+  (PBKDF2). Nom/prénom ne servent plus à s'authentifier. Verrouillage 15 min
+  après 5 PIN faux (HTTP 423), limitation 10 essais/min/IP (429), message
+  identique pour un code inconnu et un PIN faux. Compte démo : PIN `1234`
+  (migration 0010, stocké haché).
+- La connexion ne modifie plus jamais le profil (faille de détournement des
+  alertes corrigée). `Subscriber` est la source unique du profil.
+- Paiement en ligne validé par le PIN côté serveur (même verrouillage).
+- Refresh token : uniquement en cookie HTTP-only, usage unique (rotation),
+  révoqué à la déconnexion ; rejeu tardif = révocation de toutes les sessions.
+- Télémétrie : HMAC sur les octets bruts reçus + clé optionnelle par compteur
+  (`Meter.hmac_secret`). Simulateur adapté ; vérifié en réel (202 toutes les 5 s).
+- Bugs corrigés : heures des graphiques décalées de 2 h (UTC → heure de Goma) ;
+  reçu `/api/receipts/abc/` en 500 → 404 ; index `Telemetry(meter, applied_at)`.
+- Tâches répétées supprimées : garde « aucun compteur » (15 copies → 1),
+  émission de session (3 → 1), recopie du profil (3 → 1), calcul horaire du
+  dashboard (dupliqué → `hourly_series`), balayage heartbeat (à chaque requête
+  → 1 fois / 15 s), WebSocket diffusé à tous les clients (→ groupe du compteur),
+  sondage 5 s + WebSocket (→ sondage de secours seulement).
+- Frontend : nouvelle connexion (`SubscriberAuthDialog`) et nouveau parcours de
+  recharge en 3 étapes (`RechargePanel`), traduits FR/EN/SW.
+- Tests : backend 115/115 (`manage.py test energy`), frontend 64/64 (Vitest),
+  `tsc --noEmit` sans erreur, `pnpm build` OK.
+
+
+## Comptes par code secret et espace revendeur (01/12/2026, vérifié par exécution)
+
+- Création du compte abonné (une seule fois) : code compteur à 20 chiffres,
+  nom, postnom (facultatif), prénom, adresse complète (ville ou territoire,
+  commune/quartier/village facultatif, avenue, n° de parcelle, point de repère
+  facultatif), deux numéros WhatsApp distincts (deux responsables du ménage,
+  noms facultatifs), e-mail facultatif, code secret de 8 caractères mêlant
+  lettres, chiffres et un signe (haché PBKDF2, refusé s'il contient le nom).
+  Formulaire en 4 étapes courtes.
+- Connexion suivante : nom + prénom + code secret (accents et casse ignorés,
+  homonymes départagés par le code). « Rester connecté » : cookie HTTP-only de
+  30 jours et nom pré-rempli (seul le code reste à saisir) ; décoché : cookie
+  de session. Le paiement en ligne est validé par le même code secret.
+- Les alertes SMS / WhatsApp partent vers les DEUX responsables.
+- Espace revendeur `/revendeur` : inscription (identité, document de commerce
+  obligatoire — RCCM, Id. Nat., patente, autorisation — avec copie
+  photo/PDF vérifiée par signature de fichier, emplacement, zone de vente,
+  GPS et photo de l'emplacement facultatifs), statut « en attente » jusqu'à
+  l'agrément par l'administrateur ; vente d'un token signé après vérification
+  du compteur (titulaire masqué « N. ALFAJIRI »), envoi WhatsApp au foyer,
+  indicateurs du jour et historique. Pièces jointes privées, ouvertes
+  uniquement depuis `/admin`.
+- Migrations 0012 à 0014 (renommage PIN → code secret, nouveaux champs,
+  revendeur démo). Comptes démo : abonné ALFAJIRI / Ndabereye / `Vse@2026` ;
+  revendeur KAHINDO / Furaha / `Rev#2026`.
+- Tests : backend 124/124, frontend 68/68 (Vitest), `tsc --noEmit` sans
+  erreur, `pnpm build` OK ; parcours vérifié sur le serveur réel (connexion
+  par nom, tableau de bord, connexion revendeur, vérification de compteur,
+  rafraîchissement par cookie).
+
+## Conformité au cahier des charges (prompt d'ingénierie) — 01/12/2026, vérifié par exécution
+
+Écarts trouvés en relisant `Virunga_Prompt_Ingenierie.docx`, puis corrigés :
+
+- **Messages de diffusion (administrateur)** : l'administrateur saisit une information brute
+  (type, secteur, période), l'agent IA rédige l'avis (DeepSeek si clé, sinon modèle local —
+  moteur affiché), l'administrateur corrige puis publie. Un brouillon n'est jamais visible
+  des abonnés ; l'avis publié apparaît sur le tableau de bord des abonnés du secteur
+  (`energy/broadcasts.py`, migration 0015, `/api/admin/broadcasts/*`, `/api/broadcasts/`).
+- **Anti-fraude** : la réutilisation d'un token est refusée ET enregistrée (alerte
+  `TOKEN_REUTILISE`), compteur « Tentatives de fraude (30 j) » côté administrateur.
+- **Buffer hors ligne du simulateur** : mesures non transmises gardées signées (10 min max,
+  fenêtre d'horloge du serveur) puis renvoyées dans l'ordre au retour du réseau.
+- **Solde en kWh, CDF et USD** affiché ; coût du jour en FC.
+- **Documentation OpenAPI** : `/api/schema/` et `/api/docs/` (drf-spectacular). Les vues
+  APIView sans sérialiseur déclaré n'ont pas de schéma de corps détaillé (limite connue).
+- **CI de base** : `.github/workflows/ci.yml` (tests Django, migrations à jour, tsc, Vitest).
+- **Identité** : le logo « VIRUNGA ENERGIES » et le nom de marque laissaient croire à un
+  produit officiel (interdit par le cahier). Remplacés par une marque originale
+  « Virunga Smart Energy » (`client/public/img/vse-mark.svg`), mention « prototype
+  académique, sans affiliation officielle », chiffres de Virunga Energies sourcés
+  (energies.virunga.org, fin 2025).
+- **Tableau de bord** : doublons retirés (Rapports, Programme sur l'accueil, Notifications
+  dans Alertes, budget, état du compteur), graphiques à palette sobre validée
+  (contraste + daltonisme), alertes en clair (plus de codes techniques).
+
+Écart connu non traité : le cahier impose TanStack Query ; le fournisseur est installé mais
+les écrans utilisent des hooks maison (`useDjangoDashboard`…). Docker existe ; PostgreSQL
+reste optionnel via `DATABASE_URL`.
+
+Tests : backend 129/129, frontend 69/69, `tsc --noEmit` sans erreur, build OK.
+
+
+## Préparation à la mise en production — 01/12/2026 (vérifié par exécution)
+
+- Mentions « prototype / académique » retirées de l'interface, des reçus PDF et des messages.
+- Réglages de production : refus de démarrer sans `DJANGO_SECRET_KEY` (≥ 32 caractères),
+  hôtes explicites, HTTPS (`DJANGO_HTTPS=true` : cookies `Secure`, HSTS, redirection),
+  anti-clickjacking, PostgreSQL avec connexions persistantes, Redis pour le temps réel et le
+  cache (plusieurs processus), journalisation, fuseau `Africa/Lubumbashi` (Goma).
+  `manage.py check --deploy` : aucun problème de sécurité.
+- Paiements : PawaPay bascule bac à sable / production par `PAWAPAY_ENV` (hôtes documentés
+  `api.sandbox.pawapay.io` / `api.pawapay.io`), jeton `PAWAPAY_API_TOKEN` ; plus d'adresse
+  e-mail inventée pour Flutterwave (e-mail du profil exigé).
+- Base de données (migration 0016) : index sur les requêtes fréquentes (compteur de
+  l'abonné, statut, recharges, alertes ouvertes), contrainte d'unicité « une référence de
+  paiement ne crédite qu'une fois », contrainte « recharge > 0 ».
+- Exploitation : `/api/health/` (application + base), Dockerfile multi-étapes non-root avec
+  healthcheck, `docker-compose.yml` (application, PostgreSQL 16, Redis 7, balayage des
+  alertes toutes les 5 min).
+- Tests : backend 130/130, frontend 69/69, `tsc` OK, build OK. L'image Docker n'a pas été
+  construite sur ce poste (Docker absent) : à valider sur le serveur cible.
+
+
+## Notifications réelles (e-mail, SMS, WhatsApp, revendeurs) — 02/12/2026, vérifié par tests
+
+API officielles uniquement : SMTP (Gmail ou relais pro), Twilio Messages API, Meta WhatsApp
+Cloud API (repli Twilio WhatsApp). Corrections pour la production :
+- Graph API v21.0 (retirée le 21/01/2027) → v26.0 par défaut, réglable.
+- Variables de modèle WhatsApp sans retour à la ligne (sinon refus Meta 131009/132018).
+- Twilio WhatsApp : modèles approuvés (ContentSid + ContentVariables) ; SMS par service de messagerie.
+- Nouvelles tentatives (3 essais) sur erreur réseau / 408 / 429 / 5xx ; erreur définitive rapportée.
+- Journal `NotificationLog` (migration 0017) : identifiant du message chez le prestataire,
+  erreur, nombre d'essais ; page administrateur « Journal des envois ».
+- Les préférences de l'abonné (alertes e-mail / WhatsApp désactivées) étaient ignorées : respectées
+  pour les alertes ; le token acheté part toujours.
+- Revendeur prévenu (e-mail, SMS, WhatsApp) : dossier reçu, agrément, suspension, refus.
+- `manage.py send_test_notification` pour valider les vraies clés.
+Non vérifié faute de clés : un envoi réel de bout en bout (à faire avec la commande ci-dessus).
+Tests : backend 136/136, frontend 69/69, build OK.
+
+
+## Accusés de livraison WhatsApp / SMS — 03/12/2026, vérifié par tests
+
+- Webhooks des prestataires (`energy/delivery_webhooks.py`, migration 0018) :
+  Meta `/api/webhooks/whatsapp/` (vérification GET par `WHATSAPP_VERIFY_TOKEN`, POST signé
+  `X-Hub-Signature-256` avec `WHATSAPP_APP_SECRET`, refusé sans secret) et Twilio
+  `/api/webhooks/twilio/status/` (signé `X-Twilio-Signature` ; `StatusCallback` ajouté aux
+  envois quand `TWILIO_STATUS_CALLBACK_URL` est défini).
+- Le statut (`sent / delivered / read / failed / undelivered`) et l'erreur du prestataire sont
+  rattachés à `NotificationLog` par l'identifiant du message ; un accusé plus ancien n'écrase
+  jamais un état plus avancé. Affichés dans le « Journal des envois » de l'administrateur.
+- Variables documentées dans `backend/.env.example` et le README.
+Non vérifié faute de clés et de domaine public : réception d'un vrai accusé Meta / Twilio.
+Tests : backend 139/139, frontend 69/69, `tsc --noEmit` sans erreur, migrations à jour.
+
+
+## Connectivité : store & forward — 03/12/2026, vérifié par tests et par exécution
+
+Problèmes trouvés dans la version précédente :
+- La mémoire tampon du compteur était en RAM seulement : un redémarrage ou une coupure de
+  courant pendant une coupure réseau perdait toutes les mesures non transmises.
+- Elle était limitée à 10 min (fenêtre d'horloge du serveur) : au-delà, les mesures étaient
+  abandonnées, et le serveur rejetait (400) toute mesure de plus de 10 min.
+- Renvoi une mesure à la fois, nouvel essai toutes les 5 s sans backoff.
+- Solde local, relais et crédits intégrés non conservés au redémarrage du compteur.
+
+Corrections :
+- Serveur : `POST /api/iot/telemetry/batch` (lot signé HMAC, 200 mesures max, 7 jours max,
+  résultat par mesure `stored / duplicate / rejected`, un doublon n'annule pas le lot). Le
+  direct `/api/iot/telemetry` garde sa fenêtre de 10 min. Horodatage d'origine conservé
+  (`applied_at` = heure du compteur, `synced_at` = réception) ; un vieux relevé ne remplace
+  jamais l'état courant (seule la mesure la plus récente met à jour solde, relais, alertes).
+- Compteur (`energy/device_storage.py`, utilisé par `simulate_meter`) : écriture en mémoire
+  non volatile avant envoi, pointeur de lecture, ligne tronquée par une coupure de courant
+  écartée au démarrage, capacité bornée (24 h à 5 s), état local persistant (EEPROM),
+  renvoi par lots dans l'ordre, backoff exponentiel plafonné à 5 min avec gigue, rien
+  effacé sur erreur réseau / 5xx / 401 / 404. Option `--outage-start/--outage-duration`.
+- Tests : backend 156/156 (+17 : lot, horodatage décalé, idempotence, isolement des
+  mesures invalides, état courant protégé, persistance, troncature, capacité, backoff,
+  coupure d'une heure de bout en bout sans perte).
+- Exécution réelle : coupure simulée, simulateur arrêté pendant la coupure puis relancé →
+  10 mesures retrouvées en flash, solde local rechargé, lot `stored=11`, heures de mesure
+  d'origine conservées en base.
+Limite : aucun firmware ESP32 réel dans le dépôt ; la même logique (LittleFS/EEPROM,
+lots, backoff) est à porter dans le firmware.
+
+
+## Audit du frontend (professionnel, responsive, données réelles) — 03/12/2026
+
+Méthode : Chrome headless piloté par le protocole DevTools, sur données réelles (serveur +
+simulateur), 6 écrans × 4 tailles (iPhone 390 px, Android 360 px, tablette 820 px,
+ordinateur 1440 px) : débordement horizontal, boutons sans action React, cibles tactiles,
+champs sans libellé, erreurs console ; plus un analyseur TypeScript des textes hors `t()`.
+
+Corrigé :
+- Graphique 24 h faux : le backend ne renvoyait que les heures mesurées (échelle de temps
+  trompeuse) et attribuait l'énergie d'un trou à l'heure suivante (pic artificiel).
+  `hourly_series` rend désormais toutes les heures, `no_data` sans relevé, `estimated`
+  (index estimé : énergie mesurée répartie) entre deux relevés ; courbe interrompue sur
+  les trous, bande « Estimé », axe Y lisible (plus six graduations « 0 »), colonne
+  « qualité » dans l'export CSV ; une heure estimée n'est jamais présentée comme le pic.
+- `index.html` : script d'analytics sans configuration (erreur sur chaque page), zoom
+  bloqué (`maximum-scale=1`, accessibilité), restes du modèle ; ajout description, icône,
+  `theme-color`, `viewport-fit=cover` (encoche iPhone).
+- Requête 401 à chaque visite : la reconnexion automatique n'est tentée que si une session
+  a été ouverte sur ce navigateur (indice local sans secret), abonné et revendeur.
+- Cibles tactiles < 32 px sur téléphone/tablette (puces du carrousel, fermeture des
+  boîtes de dialogue, « Marquer lue », « Voir tout », liens) portées à 36–40 px.
+- Champs sans libellé : question à l'agent IA, plafond de budget.
+- Formulaire de coordonnées sans validation : contrôle e-mail / téléphone avant envoi,
+  erreurs sous les champs (`aria-invalid`, `aria-describedby`).
+- Erreurs : couleur d'erreur distincte et `role="alert"` (connexion admin, émission de
+  token, assistant, budget, coordonnées, journal des envois).
+- Tableau de bord : « Réessayer » sur l'écran d'erreur, indicateur de chargement, bandeau
+  « connexion au serveur interrompue » quand des données déjà affichées deviennent
+  périmées, heure de dernière mise à jour (au lieu de « toutes les 5 secondes », inexact).
+- Traductions : ~80 textes affichés en dur passés dans `t()` avec anglais et swahili
+  (carrousel, niveau de crédit, appareils, programmes, administration…) ; dates et heures
+  au format de la langue choisie (`intlLocale()`).
+
+Vérifié conforme : aucun bouton sans action, aucun débordement horizontal, aucune donnée
+inventée en production (le jeu de démonstration n'existe qu'en développement).
+Tests : backend 157/157, frontend 69/69, `tsc` sans erreur, build OK.
+Limite : la page administrateur connectée n'a été vérifiée que par les tests et la
+lecture du code (création d'un compte administrateur temporaire refusée).

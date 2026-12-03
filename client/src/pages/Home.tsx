@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { alertTitle } from "@/lib/alertLabels";
 import {
   Dialog,
   DialogContent,
@@ -10,31 +11,32 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Progress } from "@/components/ui/progress";
 import {
   acknowledgeAlert,
-  applyManualToken,
   askDjangoAssistant,
   clearSubscriberSession,
   downloadReceiptPdf,
   getBudget,
-  getPawaPayStatus,
   getProfile,
-  initiatePayment,
   loginSubscriber,
   logoutSubscriber,
+  hasSessionHint,
   refreshSubscriberSession,
+  registerSubscriber,
   requestRelayCommand,
   sendTestNotification,
   updateBudget,
   updateProfile,
+  useDjangoConsumption,
   useDjangoDashboard,
+  useDjangoDevices,
   useLocalNews,
   type ChannelState,
   type DjangoSnapshot,
   type NotificationChannel,
+  type SubscriberLogin,
+  type SubscriberRegistration,
 } from "@/lib/djangoEnergy";
-import { isValidMeterCode, normalizeMeterCode } from "@/lib/meterValidation";
 import {
   Activity,
   AlertTriangle,
@@ -43,61 +45,70 @@ import {
   BarChart3,
   BellRing,
   Bolt,
+  Bot,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  CircleCheck,
   CircleDollarSign,
   CircleGauge,
   Clock3,
   Code2,
   Cpu,
   Database,
-  FileText,
+  Download,
   Gauge as GaugeIcon,
   History,
   Info,
   LayoutDashboard,
   Leaf,
-  LockKeyhole,
+  Loader2,
   LogOut,
   Mail,
+  Megaphone,
   Menu,
   MessageCircle,
+  Moon,
   Paintbrush,
   Power,
-  RefreshCw,
   Search,
+  Send,
   Server,
-  Settings,
   ShieldCheck,
   Signal,
-  Timer,
+  Smartphone,
+  Sun,
   TrendingUp,
   Wifi,
-  Wallet,
   X,
   Zap,
-  Bot,
-  CreditCard,
-  Download,
-  Loader2,
-  Send,
-  Smartphone,
-  Moon,
-  Sun,
 } from "lucide-react";
+import { t, intlLocale } from "@/i18n";
+import { isValidEmail, isValidWhatsappNumber } from "@/lib/meterValidation";
+import { useLocale } from "@/i18n/I18nContext";
+import { LanguageSwitch } from "@/components/vse/LanguageSwitch";
 import { Streamdown } from "streamdown";
+import { AppHeader } from "@/components/vse/AppHeader";
+import { AppShellNav } from "@/components/vse/AppSidebar";
+import { DevicesPanel } from "@/components/vse/DevicesPanel";
+import { EmptyState } from "@/components/vse/EmptyState";
+import { EnergyPlanPanel } from "@/components/vse/EnergyPlanPanel";
+import { RechargePanel } from "@/components/vse/RechargePanel";
+import { SubscriberAuthDialog } from "@/components/vse/SubscriberAuthDialog";
+import { PeriodTabs, type PeriodKey } from "@/components/vse/PeriodTabs";
+import { KpiCard, SectionCard } from "@/components/vse/SectionCard";
+import { StatusBadge } from "@/components/vse/StatusBadge";
+import { Brand, ThemeToggle, useTheme } from "@/components/vse/Brand";
+import { NAV_BY_ID, PANEL_TO_NAV, type NavId } from "@/components/vse/nav";
 const assets = {
-  logo: "/img/logo.png",
+  logo: "/img/vse-mark.svg",
   territory: "/img/hydro-matebe-aerien.jpg",
-  conservation: "/manus-storage/virunga-conservation-gorilla-monkey.svg",
+  conservation: "/media/virunga-conservation-gorilla-monkey.svg",
   smartMeter: "/img/techniciens-poteau.jpg",
   solution: "/img/centralien-pylone.jpg",
   technicians: "/img/electrification-rurale.jpg",
 };
 const format = (value: number, digits = 2) =>
-  new Intl.NumberFormat("fr-FR", { maximumFractionDigits: digits }).format(
+  new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: digits }).format(
     value
   );
 type Subscriber = {
@@ -106,58 +117,6 @@ type Subscriber = {
   meterCode: string;
   accessToken?: string;
 };
-function useTheme() {
-  const [theme, setTheme] = useState<"light" | "dark">(() => {
-    if (typeof window === "undefined") return "light";
-    return (
-      (localStorage.getItem("virunga-theme") as "light" | "dark") || "light"
-    );
-  });
-  useEffect(() => {
-    document.documentElement.classList.toggle("dark", theme === "dark");
-    localStorage.setItem("virunga-theme", theme);
-  }, [theme]);
-  const toggle = () => setTheme(prev => (prev === "dark" ? "light" : "dark"));
-  return { theme, toggle };
-}
-function ThemeToggle() {
-  const { theme, toggle } = useTheme();
-  return (
-    <button
-      aria-label="Basculer le thème"
-      title={theme === "dark" ? "Mode clair" : "Mode sombre"}
-      onClick={toggle}
-      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 hover:bg-slate-50"
-    >
-      {theme === "dark" ? (
-        <Sun className="h-4 w-4" />
-      ) : (
-        <Moon className="h-4 w-4" />
-      )}
-    </button>
-  );
-}
-function Brand({ dark = false }: { dark?: boolean }) {
-  return (
-    <div className="flex min-w-0 items-center gap-3">
-      <img
-        src={assets.logo}
-        alt="Virunga Energies"
-        className="h-10 w-10 shrink-0 rounded-full object-contain"
-      />
-      <div className="min-w-0">
-        <p
-          className={`truncate text-sm font-black tracking-[.16em] ${dark ? "text-zinc-100" : "text-zinc-950"}`}
-        >
-          VIRUNGA ENERGIES
-        </p>
-        <p className="text-[10px] tracking-[.14em] text-zinc-500">
-          NORD-KIVU · ÉNERGIE UTILE
-        </p>
-      </div>
-    </div>
-  );
-}
 function PublicView({ login }: { login: () => void }) {
   const [index, setIndex] = useState(0);
   const [menu, setMenu] = useState(false);
@@ -282,52 +241,46 @@ function PublicView({ login }: { login: () => void }) {
   ];
   return (
     <div className="min-h-screen overflow-x-clip bg-background text-foreground">
-      <header className="sticky top-0 z-50 border-b border-zinc-200 bg-background/95 backdrop-blur">
+      <header className="sticky top-0 z-50 border-b border-border bg-background/95 backdrop-blur">
         <div className="mx-auto flex h-20 max-w-7xl items-center justify-between gap-3 px-4 sm:px-5 lg:px-8">
           <Brand />
-          <nav className="hidden gap-8 text-sm font-semibold text-zinc-600 md:flex">
-            <a href="#accueil">Accueil</a>
-            <a href="#impact">Impact Social</a>
-            <a href="#actualites">Actualités</a>
+          <nav className="hidden gap-8 text-sm font-semibold text-muted-foreground md:flex">
+            <a href="#accueil" className="inline-flex min-h-6 items-center">{t("Accueil")}</a>
+            <a href="#impact" className="inline-flex min-h-6 items-center">{t("Impact Social")}</a>
+            <a href="#actualites" className="inline-flex min-h-6 items-center">{t("Actualités")}</a>
+            <a href="/revendeur" className="inline-flex min-h-6 items-center text-brand-blue-ink">{t("Espace revendeur")}</a>
           </nav>
+          <LanguageSwitch />
           <ThemeToggle />
           <Button
             onClick={login}
-            className="hidden shrink-0 rounded-md bg-emerald-800 px-5 hover:bg-emerald-950 md:inline-flex"
-          >
-            Espace Abonné <ArrowRight className="ml-2 h-4 w-4" />
+            className="hidden shrink-0 rounded-md bg-brand-blue px-5 hover:bg-brand-blue md:inline-flex"
+          >{t("Espace Abonné")}<ArrowRight className="ml-2 h-4 w-4" />
           </Button>
           <Button
             size="icon"
             variant="ghost"
             className="shrink-0 md:hidden"
-            aria-label="Ouvrir le menu"
+            aria-label={t("Ouvrir le menu")}
             onClick={() => setMenu(!menu)}
           >
             {menu ? <X /> : <Menu />}
           </Button>
         </div>
         {menu && (
-          <div className="border-t border-zinc-200 bg-white px-5 py-5 md:hidden">
+          <div className="border-t border-border bg-card px-5 py-5 md:hidden">
             <div className="flex flex-col gap-4 text-sm font-semibold">
-              <a onClick={() => setMenu(false)} href="#accueil">
-                Accueil
-              </a>
-              <a onClick={() => setMenu(false)} href="#impact">
-                Impact Social
-              </a>
-              <a onClick={() => setMenu(false)} href="#actualites">
-                Actualités
-              </a>
+              <a onClick={() => setMenu(false)} href="#accueil" className="inline-flex min-h-6 items-center">{t("Accueil")}</a>
+              <a onClick={() => setMenu(false)} href="#impact" className="inline-flex min-h-6 items-center">{t("Impact Social")}</a>
+              <a onClick={() => setMenu(false)} href="#actualites" className="inline-flex min-h-6 items-center">{t("Actualités")}</a>
+              <a href="/revendeur" className="inline-flex min-h-6 items-center text-brand-blue-ink">{t("Espace revendeur")}</a>
               <Button
                 onClick={() => {
                   setMenu(false);
                   login();
                 }}
-                className="bg-emerald-800"
-              >
-                Espace Abonné
-              </Button>
+                className="bg-brand-blue"
+              >{t("Espace Abonné")}</Button>
             </div>
           </div>
         )}
@@ -335,53 +288,50 @@ function PublicView({ login }: { login: () => void }) {
       <main id="accueil">
         <section className="mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:px-5 lg:grid-cols-[.9fr_1.1fr] lg:px-8 lg:py-20">
           <div className="flex flex-col justify-center">
-            <p className="text-xs font-bold uppercase tracking-[.18em] text-emerald-800">
-              ● Énergie locale, impact durable
-            </p>
-            <h1 className="mt-6 max-w-xl text-5xl font-black leading-[.96] tracking-[-.055em] sm:text-6xl lg:text-7xl">
-              L’énergie qui éclaire le quotidien.
-            </h1>
-            <p className="mt-7 max-w-xl text-base leading-7 text-zinc-600">
-              Virunga Energies accompagne les communautés de Goma, Rutshuru et
-              Matebe avec une énergie fiable, des compteurs intelligents et une
-              vision territoriale durable.
+            <p className="text-xs font-bold uppercase tracking-[.18em] text-foreground">{t("● Énergie locale, impact durable")}</p>
+            <h1 className="mt-6 max-w-xl text-5xl font-black leading-[.96] tracking-[-.055em] sm:text-6xl lg:text-7xl">{t("L’énergie qui éclaire le quotidien.")}</h1>
+            <p className="mt-7 max-w-xl text-base leading-7 text-muted-foreground">
+              {t("Virunga Smart Energy gère votre compteur prépayé intelligent : consommation en direct, recharge par mobile money, carte ou chez un revendeur agréé, alertes et conseils pour Goma et Rutshuru.")}
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Button
                 onClick={login}
-                className="rounded-md bg-emerald-800 px-6 hover:bg-emerald-950"
-              >
-                Accéder à mon compteur
-              </Button>
+                className="rounded-md bg-brand-blue px-6 hover:bg-brand-blue"
+              >{t("Accéder à mon compteur")}</Button>
               <Button
                 variant="outline"
-                className="rounded-md border-zinc-300 bg-transparent px-6"
+                className="rounded-md border-slate-300 bg-transparent px-6"
                 onClick={() =>
                   document
                     .getElementById("impact")
                     ?.scrollIntoView({ behavior: "smooth" })
                 }
-              >
-                Découvrir notre impact
-              </Button>
+              >{t("Découvrir le contexte")}</Button>
             </div>
-            <div className="mt-10 grid grid-cols-3 gap-3 border-t border-zinc-200 pt-6">
-              <div>
-                <b className="text-xl">24/7</b>
-                <p className="mt-1 text-xs text-zinc-500">Suivi compteur</p>
+            {/* Repères réels de l'acteur qui inspire le projet — chiffres sourcés, aucun inventé. */}
+            <div className="mt-10 border-t border-border pt-6">
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <b className="text-xl tabular-nums">42 400</b>
+                  <p className="mt-1 text-xs text-muted-foreground">{t("foyers raccordés")}</p>
+                </div>
+                <div>
+                  <b className="text-xl tabular-nums">4</b>
+                  <p className="mt-1 text-xs text-muted-foreground">{t("centrales hydroélectriques")}</p>
+                </div>
+                <div>
+                  <b className="text-xl tabular-nums">13,1 MW</b>
+                  <p className="mt-1 text-xs text-muted-foreground">{t("à Matebe (Rutshuru)")}</p>
+                </div>
               </div>
-              <div>
-                <b className="text-xl">HTTPS</b>
-                <p className="mt-1 text-xs text-zinc-500">Flux signé</p>
-              </div>
-              <div>
-                <b className="text-xl">Local</b>
-                <p className="mt-1 text-xs text-zinc-500">Nord-Kivu</p>
-              </div>
+              <p className="mt-3 text-[11px] text-muted-foreground">
+                {t("Chiffres de Virunga Energies, fin 2025 — source :")}{" "}
+                <a href="https://energies.virunga.org" target="_blank" rel="noreferrer" className="inline-block py-2 underline underline-offset-2 lg:py-0">energies.virunga.org</a>
+              </p>
             </div>
           </div>
           <div
-            className="relative min-h-[360px] overflow-hidden rounded-2xl bg-zinc-900 shadow-2xl sm:min-h-[470px]"
+            className="relative min-h-[360px] overflow-hidden rounded-xl bg-slate-900 shadow-2xl sm:min-h-[470px]"
             aria-roledescription="carrousel"
             onMouseEnter={() => setPaused(true)}
             onMouseLeave={() => setPaused(false)}
@@ -400,33 +350,38 @@ function PublicView({ login }: { login: () => void }) {
               key={`tag-${index}`}
               className="carousel-caption absolute left-5 top-5 border border-white/30 bg-black/20 px-3 py-1 text-[10px] font-bold tracking-[.14em] text-white backdrop-blur sm:left-6 sm:top-6"
             >
-              {current[1]}
+              {t(current[1])}
             </span>
             <div
               key={`caption-${index}`}
               className="carousel-caption absolute bottom-0 p-6 pb-12 text-white sm:p-8 sm:pb-12"
             >
               <h2 className="max-w-lg text-2xl font-black tracking-[-.03em] sm:text-3xl">
-                {current[2]}
+                {t(current[2])}
               </h2>
               <p className="mt-3 max-w-lg text-sm leading-6 text-white/75">
-                {current[3]}
+                {t(current[3])}
               </p>
             </div>
             <div className="absolute bottom-5 left-6 flex items-center gap-2 sm:left-8">
               {slides.map((slide, position) => (
                 <button
                   key={slide[0]}
-                  aria-label={`Afficher le visuel ${position + 1}`}
+                  type="button"
+                  aria-label={`${t("Afficher le visuel")} ${position + 1}`}
                   aria-current={position === index}
                   onClick={() => setIndex(position)}
-                  className={`h-1.5 rounded-full transition-all duration-500 ${position === index ? "w-8 bg-white" : "w-3 bg-white/40 hover:bg-white/70"}`}
-                />
+                  className="-mx-3 -my-4 px-3 py-4"
+                >
+                  <span
+                    className={`block h-1.5 rounded-full transition-all duration-500 ${position === index ? "w-8 bg-white" : "w-3 bg-white/40 hover:bg-white/70"}`}
+                  />
+                </button>
               ))}
             </div>
             <div className="absolute right-4 top-1/2 flex -translate-y-1/2 flex-col gap-2 sm:right-5">
               <Button
-                aria-label="Précédent"
+                aria-label={t("Précédent")}
                 size="icon"
                 variant="outline"
                 className="border-white/30 bg-black/20 text-white"
@@ -446,43 +401,28 @@ function PublicView({ login }: { login: () => void }) {
             </div>
           </div>
         </section>
-        <section id="impact" className="border-y border-zinc-200 bg-white">
+        <section id="impact" className="border-y border-border bg-card">
           <div className="mx-auto max-w-7xl px-4 py-16 sm:px-5 lg:px-8 lg:py-20">
-            <p className="text-xs font-bold uppercase tracking-[.18em] text-emerald-800">
-              Impact Social
-            </p>
+            <p className="text-xs font-bold uppercase tracking-[.18em] text-foreground">{t("Impact Social")}</p>
             <div className="mt-4 flex flex-col justify-between gap-5 md:flex-row">
-              <h2 className="max-w-xl text-4xl font-black tracking-[-.04em]">
-                Une énergie conçue avec le territoire.
-              </h2>
-              <p className="max-w-md text-sm leading-6 text-zinc-600">
-                Qualité de service, proximité terrain, conservation et outils
-                numériques simples à utiliser.
-              </p>
+              <h2 className="max-w-xl text-4xl font-black tracking-[-.04em]">{t("Une énergie conçue avec le territoire.")}</h2>
+              <p className="max-w-md text-sm leading-6 text-muted-foreground">{t("Qualité de service, proximité terrain, conservation et outils numériques simples à utiliser.")}</p>
             </div>
-            <div className="mt-12 grid gap-px overflow-hidden rounded-xl border border-zinc-200 bg-zinc-200 md:grid-cols-3">
-              <article className="bg-white p-7">
-                <Zap className="h-5 w-5 text-emerald-800" />
-                <h3 className="mt-7 text-xl font-bold">Énergie durable</h3>
-                <p className="mt-3 text-sm leading-6 text-zinc-600">
-                  Des infrastructures et un suivi qui rendent l’accès à
-                  l’énergie plus lisible.
-                </p>
+            <div className="mt-12 grid gap-px overflow-hidden rounded-xl border border-border bg-slate-200 md:grid-cols-3">
+              <article className="bg-card p-7">
+                <Zap className="h-5 w-5 text-brand-blue-ink" />
+                <h3 className="mt-7 text-xl font-bold">{t("Énergie durable")}</h3>
+                <p className="mt-3 text-sm leading-6 text-muted-foreground">{t("Des infrastructures et un suivi qui rendent l’accès à l’énergie plus lisible.")}</p>
               </article>
-              <article className="bg-white p-7">
-                <Leaf className="h-5 w-5 text-lime-700" />
-                <h3 className="mt-7 text-xl font-bold">Conservation active</h3>
-                <p className="mt-3 text-sm leading-6 text-zinc-600">
-                  Une vision qui reconnaît les paysages et le vivant du Virunga.
-                </p>
+              <article className="bg-card p-7">
+                <Leaf className="h-5 w-5 text-brand-blue-ink" />
+                <h3 className="mt-7 text-xl font-bold">{t("Conservation active")}</h3>
+                <p className="mt-3 text-sm leading-6 text-muted-foreground">{t("Une vision qui reconnaît les paysages et le vivant du Virunga.")}</p>
               </article>
-              <article className="bg-white p-7">
-                <Cpu className="h-5 w-5 text-sky-700" />
-                <h3 className="mt-7 text-xl font-bold">Comptage intelligent</h3>
-                <p className="mt-3 text-sm leading-6 text-zinc-600">
-                  Crédit, consommation et état du compteur dans un espace
-                  sécurisé.
-                </p>
+              <article className="bg-card p-7">
+                <Cpu className="h-5 w-5 text-slate-700" />
+                <h3 className="mt-7 text-xl font-bold">{t("Comptage intelligent")}</h3>
+                <p className="mt-3 text-sm leading-6 text-muted-foreground">{t("Crédit, consommation et état du compteur dans un espace sécurisé.")}</p>
               </article>
             </div>
           </div>
@@ -491,19 +431,15 @@ function PublicView({ login }: { login: () => void }) {
           id="engagements"
           className="mx-auto max-w-7xl px-4 py-16 sm:px-5 lg:px-8 lg:py-20"
         >
-          <p className="text-xs font-bold uppercase tracking-[.18em] text-emerald-800">
-            En images
-          </p>
-          <h2 className="mt-4 text-4xl font-black tracking-[-.04em]">
-            Le Virunga de l'énergie, comme si vous y étiez.
-          </h2>
+          <p className="text-xs font-bold uppercase tracking-[.18em] text-foreground">{t("En images")}</p>
+          <h2 className="mt-4 text-4xl font-black tracking-[-.04em]">{t("Le Virunga de l'énergie, comme si vous y étiez.")}</h2>
           <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {promos.map(([image, badge, title, text]) => (
               <article
                 key={image}
-                className="group flex min-h-full flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white"
+                className="group flex min-h-full flex-col overflow-hidden rounded-xl border border-border bg-card"
               >
-                <div className="h-52 overflow-hidden bg-zinc-100">
+                <div className="h-52 overflow-hidden bg-muted">
                   <img
                     src={image}
                     alt={title}
@@ -511,11 +447,11 @@ function PublicView({ login }: { login: () => void }) {
                   />
                 </div>
                 <div className="flex flex-1 flex-col p-6">
-                  <p className="text-[10px] font-bold uppercase tracking-[.14em] text-emerald-800">
+                  <p className="text-[10px] font-bold uppercase tracking-[.14em] text-foreground">
                     {badge}
                   </p>
                   <h3 className="mt-3 text-xl font-bold">{title}</h3>
-                  <p className="mt-3 flex-1 text-sm leading-6 text-zinc-600">
+                  <p className="mt-3 flex-1 text-sm leading-6 text-muted-foreground">
                     {text}
                   </p>
                 </div>
@@ -527,27 +463,17 @@ function PublicView({ login }: { login: () => void }) {
           id="actualites"
           className="mx-auto max-w-7xl px-4 py-16 sm:px-5 lg:px-8 lg:py-20"
         >
-          <p className="text-xs font-bold uppercase tracking-[.18em] text-emerald-800">
-            Actualités
-          </p>
-          <h2 className="mt-4 text-4xl font-black tracking-[-.04em]">
-            Sur le terrain, au plus près des usages.
-          </h2>
+          <p className="text-xs font-bold uppercase tracking-[.18em] text-foreground">{t("Actualités")}</p>
+          <h2 className="mt-4 text-4xl font-black tracking-[-.04em]">{t("Sur le terrain, au plus près des usages.")}</h2>
           {newsLoading && (
-            <div className="mt-10 border border-zinc-200 bg-white p-6 text-sm text-zinc-500">
-              Chargement des actualités publiées…
-            </div>
+            <div className="mt-10 border border-border bg-card p-6 text-sm text-muted-foreground">{t("Chargement des actualités publiées…")}</div>
           )}
           {newsError && (
-            <div className="mt-10 border border-amber-200 bg-amber-50 p-6 text-sm text-amber-900">
-              Les actualités sont momentanément indisponibles.
-            </div>
+            <div className="mt-10 border border-amber-500/40 bg-card p-6 text-sm text-foreground">{t("Les actualités sont momentanément indisponibles.")}</div>
           )}
           {!newsLoading && !newsError && news.length === 0 && (
-            <div className="mt-10 border border-zinc-200 bg-white p-6 text-sm leading-6 text-zinc-600">
-              Aucune actualité locale n’est publiée pour le moment. Les
-              informations de projet, extension du réseau et maintenance
-              apparaîtront ici dès leur publication par l’équipe habilitée.
+            <div className="mt-10 border border-border bg-card p-6 text-sm leading-6 text-muted-foreground">
+              {t("Aucune actualité locale n’est publiée pour le moment. Les informations de projet, extension du réseau et maintenance apparaîtront ici dès leur publication par l’équipe habilitée.")}
             </div>
           )}
           {news.length > 0 && (
@@ -555,9 +481,9 @@ function PublicView({ login }: { login: () => void }) {
               {news.map(article => (
                 <article
                   key={article.id}
-                  className="flex min-h-full flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white"
+                  className="flex min-h-full flex-col overflow-hidden rounded-xl border border-border bg-card"
                 >
-                  <div className="h-48 bg-zinc-100">
+                  <div className="h-48 bg-muted">
                     {article.image_url ? (
                       <img
                         src={article.image_url}
@@ -565,32 +491,30 @@ function PublicView({ login }: { login: () => void }) {
                         className="h-full w-full object-cover"
                       />
                     ) : (
-                      <div className="flex h-full items-center justify-center bg-gradient-to-br from-emerald-900 to-zinc-900 p-6 text-center text-xs font-bold tracking-[.14em] text-lime-200">
-                        VIRUNGA ENERGIES
+                      <div className="flex h-full items-center justify-center bg-gradient-to-br from-brand-blue-ink/25 to-slate-900 p-6 text-center text-xs font-bold tracking-[.14em] text-white">
+                        VIRUNGA SMART ENERGY
                         <br />
                         {article.territory}
                       </div>
                     )}
                   </div>
                   <div className="flex flex-1 flex-col p-6">
-                    <div className="flex flex-wrap gap-2 text-[10px] font-bold tracking-[.14em] text-emerald-800">
+                    <div className="flex flex-wrap gap-2 text-[10px] font-bold tracking-[.14em] text-foreground">
                       <span>{article.category}</span>
-                      <span className="text-zinc-400">/</span>
+                      <span className="text-muted-foreground">/</span>
                       <span>{article.territory}</span>
                     </div>
                     <h3 className="mt-3 text-xl font-bold">{article.title}</h3>
-                    <p className="mt-3 flex-1 text-sm leading-6 text-zinc-600">
+                    <p className="mt-3 flex-1 text-sm leading-6 text-muted-foreground">
                       {article.summary}
                     </p>
                     {article.source_url && (
                       <a
-                        className="mt-5 text-sm font-semibold text-emerald-800 underline underline-offset-4"
+                        className="mt-5 text-sm font-semibold text-foreground underline underline-offset-4"
                         href={article.source_url}
                         target="_blank"
                         rel="noreferrer"
-                      >
-                        Lire la source
-                      </a>
+                      >{t("Lire la source")}</a>
                     )}
                   </div>
                 </article>
@@ -599,223 +523,51 @@ function PublicView({ login }: { login: () => void }) {
           )}
         </section>
       </main>
-      <footer className="bg-zinc-950 px-4 py-10 text-zinc-400 sm:px-5">
+      <footer className="bg-slate-950 px-4 py-10 text-slate-400 sm:px-5">
         <div className="mx-auto flex max-w-7xl flex-col justify-between gap-5 md:flex-row lg:px-3">
           <Brand dark />
-          <p className="max-w-sm text-xs leading-5">
-            Les visuels locaux sont des illustrations éditoriales et ne
-            constituent pas des preuves photographiques documentaires.
-          </p>
+          <div className="max-w-md space-y-2 text-xs leading-5">
+            <p>{t("Les visuels locaux sont des illustrations éditoriales et ne constituent pas des preuves photographiques documentaires.")}</p>
+          </div>
         </div>
       </footer>
     </div>
   );
 }
 
-function Login({
-  open,
-  setOpen,
-  submit,
-}: {
-  open: boolean;
-  setOpen: (value: boolean) => void;
-  submit: (value: Subscriber) => Promise<void>;
-}) {
-  const [firstName, setFirstName] = useState("");
-  const [lastName, setLastName] = useState("");
-  const [meterCode, setMeterCode] = useState("");
-  const [attempted, setAttempted] = useState(false);
-  const [serverError, setServerError] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const valid =
-    firstName.trim().length > 1 &&
-    lastName.trim().length > 1 &&
-    isValidMeterCode(meterCode);
-  const send = async () => {
-    setAttempted(true);
-    setServerError("");
-    if (!valid) return;
-    setSubmitting(true);
-    try {
-      await submit({
-        firstName: firstName.trim(),
-        lastName: lastName.trim(),
-        meterCode,
-      });
-      setOpen(false);
-    } catch (error) {
-      setServerError(
-        error instanceof Error ? error.message : "Connexion impossible."
-      );
-    } finally {
-      setSubmitting(false);
-    }
-  };
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="max-h-[92vh] w-[calc(100%-2rem)] gap-0 overflow-y-auto rounded-2xl border-zinc-200 p-0 shadow-2xl sm:max-w-[400px]">
-        <div className="bg-gradient-to-br from-zinc-950 to-emerald-950 px-5 py-4">
-          <Brand dark />
-        </div>
-        <div className="p-5">
-          <DialogHeader className="gap-1 text-left">
-            <DialogTitle className="text-xl font-black">
-              Espace Abonné
-            </DialogTitle>
-            <DialogDescription className="text-xs leading-5">
-              Votre identité et le code à 20 chiffres de votre compteur.
-            </DialogDescription>
-          </DialogHeader>
-          <div
-            className="mt-4 space-y-3"
-            onKeyDown={event => {
-              if (event.key === "Enter") void send();
-            }}
-          >
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <Label htmlFor="nom">Nom</Label>
-                <Input
-                  id="nom"
-                  className="mt-1.5 h-10"
-                  value={lastName}
-                  onChange={event => setLastName(event.target.value)}
-                  placeholder="Ex. Kambale"
-                />
-                {attempted && lastName.trim().length < 2 && (
-                  <p className="mt-1 text-xs text-red-600">
-                    Le nom est requis.
-                  </p>
-                )}
-              </div>
-              <div>
-                <Label htmlFor="prenom">Prénom</Label>
-                <Input
-                  id="prenom"
-                  className="mt-1.5 h-10"
-                  value={firstName}
-                  onChange={event => setFirstName(event.target.value)}
-                  placeholder="Ex. Amani"
-                />
-                {attempted && firstName.trim().length < 2 && (
-                  <p className="mt-1 text-xs text-red-600">
-                    Le prénom est requis.
-                  </p>
-                )}
-              </div>
-            </div>
-            <div>
-              <Label htmlFor="compteur">Code du compteur</Label>
-              <Input
-                id="compteur"
-                className={`mt-1.5 h-10 font-mono tracking-[.08em] ${attempted && !isValidMeterCode(meterCode) ? "border-red-500" : ""}`}
-                inputMode="numeric"
-                maxLength={20}
-                value={meterCode}
-                onChange={event =>
-                  setMeterCode(normalizeMeterCode(event.target.value))
-                }
-                placeholder="20 chiffres"
-              />
-              <div className="mt-2 flex justify-between text-xs">
-                <span
-                  className={
-                    isValidMeterCode(meterCode)
-                      ? "text-emerald-700"
-                      : "text-zinc-500"
-                  }
-                >
-                  {meterCode.length}/20 chiffres
-                </span>
-                {attempted && !isValidMeterCode(meterCode) && (
-                  <span className="text-red-600">Code invalide.</span>
-                )}
-              </div>
-            </div>
-            {serverError && (
-              <p
-                role="alert"
-                className="rounded-md border border-red-200 bg-red-50 p-3 text-xs leading-5 text-red-700"
-              >
-                {serverError}
-              </p>
-            )}
-          </div>
-          <DialogFooter className="mt-5">
-            <Button
-              disabled={submitting}
-              onClick={send}
-              className="h-11 w-full bg-emerald-800 hover:bg-emerald-950"
-            >
-              <LockKeyhole className="mr-2 h-4 w-4" />
-              {submitting
-                ? "Vérification sécurisée…"
-                : "Accéder à mon espace sécurisé"}
-            </Button>
-          </DialogFooter>
-          <p className="mt-3 text-center text-[11px] text-zinc-500">
-            <ShieldCheck className="mr-1 inline h-3.5 w-3.5" /> L’identité est
-            validée côté serveur avant l’accès au dashboard.
-          </p>
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function Metric({
-  label,
-  value,
-  unit,
-  icon: Icon,
-  tone,
-}: {
-  label: string;
-  value: string;
-  unit: string;
-  icon: typeof Activity;
-  tone: string;
-}) {
-  return (
-    <div className="border border-zinc-800 bg-zinc-900 p-5">
-      <div className="flex justify-between">
-        <p className="text-[10px] font-bold uppercase tracking-[.17em] text-zinc-500">
-          {label}
-        </p>
-        <Icon className={`h-4 w-4 ${tone}`} />
-      </div>
-      <p className="mt-8 font-mono text-3xl font-semibold text-zinc-100">
-        {value}
-        <span className="ml-1 text-sm text-zinc-500">{unit}</span>
-      </p>
-      <div className="mt-5 h-px bg-zinc-800" />
-      <p className="mt-3 text-xs text-zinc-500">Télémétrie active</p>
-    </div>
-  );
-}
-const DONUT_COLORS = [
-  "#a3e635",
-  "#34d399",
-  "#38bdf8",
-  "#fbbf24",
-  "#a78bfa",
-  "#fb7185",
-  "#fb923c",
+// Tranches de la journée = série ordonnée : un seul bleu, du plus foncé (nuit)
+// au plus clair (soirée). Couleurs définies en clair et en sombre dans index.css.
+const SEQ_COLORS = [
+  "var(--viz-seq-1)",
+  "var(--viz-seq-2)",
+  "var(--viz-seq-3)",
+  "var(--viz-seq-4)",
 ];
+type DonutSegment = { label: string; value: number; color: string };
 function Donut({
   segments,
-  size = 168,
-  thickness = 24,
-  centerLabel,
+  size = 176,
+  thickness = 26,
+  unit = "kWh",
+  ariaLabel,
+  active,
+  onActive,
 }: {
-  segments: { label: string; value: number; color: string }[];
+  segments: DonutSegment[];
   size?: number;
   thickness?: number;
-  centerLabel?: string;
+  unit?: string;
+  ariaLabel: string;
+  active: number | null;
+  onActive: (index: number | null) => void;
 }) {
   const total = segments.reduce((sum, segment) => sum + segment.value, 0);
   const radius = (size - thickness) / 2;
   const circumference = 2 * Math.PI * radius;
+  const visible = segments.filter(segment => segment.value > 0).length;
+  // Écart de 2 px entre deux parts (surface visible), sauf part unique.
+  const gap = visible > 1 ? 2 : 0;
+  const current = active !== null ? segments[active] : null;
   let accumulated = 0;
   return (
     <svg
@@ -823,20 +575,29 @@ function Donut({
       height={size}
       viewBox={`0 0 ${size} ${size}`}
       role="img"
-      aria-label="Répartition de la consommation"
+      aria-label={`${ariaLabel} : ${segments
+        .map(s => `${s.label} ${format(s.value)} ${unit}`)
+        .join(", ")}`}
+      className="shrink-0 overflow-visible"
+      onMouseLeave={() => onActive(null)}
     >
       <circle
         cx={size / 2}
         cy={size / 2}
         r={radius}
         fill="none"
-        stroke="#e2e8f0"
+        className="stroke-muted"
         strokeWidth={thickness}
       />
       {total > 0 &&
-        segments.map(segment => {
+        segments.map((segment, index) => {
           const fraction = segment.value / total;
-          const element = (
+          const length = Math.max(0, fraction * circumference - gap);
+          const offset = accumulated * circumference;
+          accumulated += fraction;
+          if (segment.value <= 0) return null;
+          const dimmed = active !== null && active !== index;
+          return (
             <circle
               key={segment.label}
               cx={size / 2}
@@ -844,142 +605,196 @@ function Donut({
               r={radius}
               fill="none"
               stroke={segment.color}
-              strokeWidth={thickness}
-              strokeDasharray={`${fraction * circumference} ${circumference}`}
-              strokeDashoffset={-accumulated * circumference}
+              strokeWidth={active === index ? thickness + 6 : thickness}
+              strokeDasharray={`${length} ${circumference}`}
+              strokeDashoffset={-offset}
               transform={`rotate(-90 ${size / 2} ${size / 2})`}
-            />
+              style={{
+                opacity: dimmed ? 0.35 : 1,
+                transition: "opacity .15s, stroke-width .15s",
+                cursor: "pointer",
+              }}
+              onMouseEnter={() => onActive(index)}
+              onClick={() => onActive(active === index ? null : index)}
+            >
+              <title>{`${segment.label} : ${format(segment.value)} ${unit} (${Math.round(fraction * 100)} %)`}</title>
+            </circle>
           );
-          accumulated += fraction;
-          return element;
         })}
-      {centerLabel && (
-        <text
-          x="50%"
-          y="50%"
-          dominantBaseline="central"
-          textAnchor="middle"
-          className="fill-slate-800 font-mono text-base"
-        >
-          {centerLabel}
-        </text>
-      )}
+      <text
+        x="50%"
+        y="46%"
+        dominantBaseline="central"
+        textAnchor="middle"
+        className="fill-foreground text-[17px] font-semibold tabular-nums"
+      >
+        {format(current ? current.value : total)} {unit}
+      </text>
+      <text
+        x="50%"
+        y="60%"
+        dominantBaseline="central"
+        textAnchor="middle"
+        className="fill-muted-foreground text-[11px]"
+      >
+        {current
+          ? `${current.label} · ${total > 0 ? Math.round((current.value / total) * 100) : 0} %`
+          : t("Total")}
+      </text>
     </svg>
   );
 }
 function DonutLegend({
   segments,
   total,
+  unit = "kWh",
+  active,
+  onActive,
 }: {
-  segments: { label: string; value: number; color: string }[];
+  segments: DonutSegment[];
   total: number;
+  unit?: string;
+  active: number | null;
+  onActive: (index: number | null) => void;
 }) {
   return (
-    <div className="w-full max-w-[240px] space-y-2.5">
-      {segments.map(segment => {
+    <ul className="w-full max-w-sm space-y-1">
+      {segments.map((segment, index) => {
         const percent =
           total > 0 ? Math.round((segment.value / total) * 100) : 0;
         return (
-          <div
-            key={segment.label}
-            className="flex items-center justify-between gap-3 font-mono text-xs"
-          >
-            <span className="flex items-center gap-2 text-slate-700">
-              <span
-                className="h-2.5 w-2.5 rounded-full"
-                style={{ background: segment.color }}
-              />
-              {segment.label}
-            </span>
-            <span className="shrink-0 text-slate-600">
-              {format(segment.value)} kWh{" "}
-              <span className="text-slate-400">· {percent}%</span>
-            </span>
-          </div>
+          <li key={segment.label}>
+            <button
+              type="button"
+              aria-pressed={active === index}
+              onClick={() => onActive(active === index ? null : index)}
+              onMouseEnter={() => onActive(index)}
+              onMouseLeave={() => onActive(null)}
+              onFocus={() => onActive(index)}
+              onBlur={() => onActive(null)}
+              className={`w-full rounded-lg px-2 py-1.5 text-left text-xs transition-colors ${active === index ? "bg-muted" : "hover:bg-muted/60"}`}
+            >
+              <span className="flex items-center justify-between gap-3">
+                <span className="flex min-w-0 items-center gap-2 font-medium text-foreground">
+                  <span
+                    aria-hidden
+                    className="h-2.5 w-2.5 shrink-0 rounded-sm"
+                    style={{ background: segment.color }}
+                  />
+                  {segment.label}
+                </span>
+                <span className="shrink-0 tabular-nums text-muted-foreground">
+                  {format(segment.value)} {unit}
+                  <span className="ml-1.5 inline-block w-9 text-right font-semibold text-foreground">
+                    {percent} %
+                  </span>
+                </span>
+              </span>
+              <span className="mt-1 block h-1 overflow-hidden rounded-full bg-muted">
+                <span
+                  className="block h-full rounded-full"
+                  style={{ width: `${percent}%`, background: segment.color }}
+                />
+              </span>
+            </button>
+          </li>
         );
       })}
+    </ul>
+  );
+}
+function DonutCard({
+  eyebrow,
+  title,
+  segments,
+  unit,
+  demo,
+  empty,
+  footnote,
+}: {
+  eyebrow: string;
+  title: string;
+  segments: DonutSegment[];
+  unit?: string;
+  demo: boolean;
+  empty: string;
+  footnote?: string;
+}) {
+  const [active, setActive] = useState<number | null>(null);
+  const total = segments.reduce((sum, entry) => sum + entry.value, 0);
+  return (
+    <div className="vse-card rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-[10px] font-semibold uppercase tracking-[.16em] text-muted-foreground">
+            {eyebrow}
+          </p>
+          <h2 className="mt-1 text-lg font-semibold">{title}</h2>
+        </div>
+        {demo && (
+          <StatusBadge tone="warning" className="shrink-0">{t("Données démo")}</StatusBadge>
+        )}
+      </div>
+      {total > 0 ? (
+        <div className="mt-5 flex flex-col items-center gap-5 2xl:flex-row 2xl:justify-around">
+          <Donut
+            segments={segments}
+            unit={unit}
+            ariaLabel={title}
+            active={active}
+            onActive={setActive}
+          />
+          <DonutLegend
+            segments={segments}
+            total={total}
+            unit={unit}
+            active={active}
+            onActive={setActive}
+          />
+        </div>
+      ) : (
+        <p className="mt-8 text-sm leading-6 text-muted-foreground">{empty}</p>
+      )}
+      {footnote && total > 0 && (
+        <p className="mt-4 text-[11px] leading-4 text-muted-foreground">{footnote}</p>
+      )}
     </div>
   );
 }
-function ConsumptionBreakdown({
-  data,
-}: {
-  data: {
-    mode?: string;
-    consumption_daily?: { label: string; kwh: number }[] | null;
-    consumption_weekly?: { label: string; date?: string; kwh: number }[] | null;
-  };
-}) {
-  const toSegments = (entries: { label: string; kwh: number }[]) =>
-    (entries ?? []).map((entry, index) => ({
-      label: entry.label,
-      value: Number(entry.kwh) || 0,
-      color: DONUT_COLORS[index % DONUT_COLORS.length],
-    }));
-  const daily = toSegments(data.consumption_daily ?? []);
-  const weekly = toSegments(data.consumption_weekly ?? []);
-  const dailyTotal = daily.reduce((sum, entry) => sum + entry.value, 0);
-  const weeklyTotal = weekly.reduce((sum, entry) => sum + entry.value, 0);
+function ConsumptionBreakdown({ data }: { data: DjangoSnapshot }) {
+  const daily = (data.consumption_daily ?? []).map((entry, index) => ({
+    label: entry.label,
+    value: Number(entry.kwh) || 0,
+    color: SEQ_COLORS[Math.min(index, SEQ_COLORS.length - 1)],
+  }));
+  // Origine des recharges : kWh crédités par paiement en ligne ou par un revendeur.
+  const bySource = (source: string) =>
+    (data.recharges ?? [])
+      .filter(r => r.source === source)
+      .reduce((sum, r) => sum + (Number(r.energy_kwh) || 0), 0);
+  const origins = [
+    { label: t("Paiement en ligne"), value: bySource("APP_PAIEMENT"), color: "var(--viz-1)" },
+    { label: t("Revendeur agréé"), value: bySource("SAISIE_MANUELLE"), color: "var(--viz-2)" },
+  ];
   const demo = data.mode === "DEMO";
   return (
-    <section className="mt-4 grid gap-4 lg:grid-cols-2">
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <p className="text-[10px] font-bold uppercase tracking-[.18em] text-slate-400">
-              Répartition / 24 h
-            </p>
-            <h2 className="mt-2 text-xl font-semibold">
-              Consommation journalière
-            </h2>
-          </div>
-          {demo && (
-            <span className="shrink-0 border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] font-bold tracking-[.14em] text-amber-700">
-              DONNÉES DEMO
-            </span>
-          )}
-        </div>
-        {dailyTotal > 0 ? (
-          <div className="mt-8 flex flex-col items-center gap-8 sm:flex-row sm:justify-around">
-            <Donut segments={daily} centerLabel={`${format(dailyTotal)} kWh`} />
-            <DonutLegend segments={daily} total={dailyTotal} />
-          </div>
-        ) : (
-          <p className="mt-10 text-sm leading-6 text-slate-500">
-            En attente de données de consommation sur 24 h…
-          </p>
-        )}
-      </div>
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <p className="text-[10px] font-bold uppercase tracking-[.18em] text-slate-400">
-              Répartition / 7 jours
-            </p>
-            <h2 className="mt-2 text-xl font-semibold">
-              Consommation hebdomadaire
-            </h2>
-          </div>
-          {demo && (
-            <span className="shrink-0 border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] font-bold tracking-[.14em] text-amber-700">
-              DONNÉES DEMO
-            </span>
-          )}
-        </div>
-        {weeklyTotal > 0 ? (
-          <div className="mt-8 flex flex-col items-center gap-8 sm:flex-row sm:justify-around">
-            <Donut
-              segments={weekly}
-              centerLabel={`${format(weeklyTotal)} kWh`}
-            />
-            <DonutLegend segments={weekly} total={weeklyTotal} />
-          </div>
-        ) : (
-          <p className="mt-10 text-sm leading-6 text-slate-500">
-            En attente de données de consommation sur 7 jours…
-          </p>
-        )}
-      </div>
+    <section className="grid gap-4 lg:grid-cols-2">
+      <DonutCard
+        eyebrow={t("Répartition / 24 h")}
+        title={t("Consommation journalière")}
+        segments={daily}
+        demo={demo}
+        empty={t("En attente de données de consommation sur 24 h…")}
+        footnote={t("Nuit 0 h–6 h · Matin 6 h–12 h · Après-midi 12 h–18 h · Soirée 18 h–24 h. Survolez une part pour le détail.")}
+      />
+      <DonutCard
+        eyebrow={t("10 dernières recharges")}
+        title={t("Origine de vos recharges")}
+        segments={origins}
+        demo={demo}
+        empty={t("Aucune recharge enregistrée pour l'instant.")}
+        footnote={t("kWh crédités au compteur, selon le canal d'achat.")}
+      />
     </section>
   );
 }
@@ -988,6 +803,10 @@ type ConsumptionPoint = {
   kwh: number;
   recharge?: string;
   date?: string;
+  /** Heure sans aucun relevé (avant le premier ou après le dernier) : pas de courbe. */
+  no_data?: boolean;
+  /** Relevés manquants : énergie mesurée entre deux relevés, répartie sur la période. */
+  estimated?: boolean;
 };
 function niceCeil(value: number): number {
   if (value <= 0) return 1;
@@ -1092,36 +911,51 @@ function ChartTooltip({
   );
 }
 function LiveChart({ series }: { series: ConsumptionPoint[] }) {
+  // Le graphique est monté deux fois dans la page : les identifiants SVG
+  // doivent être uniques, sinon les deux courbes partagent le même dégradé.
+  const uid = useId().replace(/:/g, "");
   const [hover, setHover] = useState<number | null>(null);
   const w = 720,
     h = 250,
     padL = 42,
     padR = 16,
-    padT = 16,
+    padT = 28,
     padB = 30;
   const iw = w - padL - padR,
     ih = h - padT - padB;
-  if (series.length === 0)
+  if (series.length === 0 || series.every(point => point.no_data))
     return (
-      <p className="flex h-[200px] items-center justify-center rounded-xl bg-slate-50 text-xs text-slate-500">
-        Aucune télémétrie reçue sur les dernières 24 h.
-      </p>
+      <p className="flex h-[200px] items-center justify-center rounded-xl bg-muted text-xs text-muted-foreground">{t("Aucune télémétrie reçue sur les dernières 24 h.")}</p>
     );
   const values = series.map(point => point.kwh);
-  const max = niceCeil(Math.max(...values, 0.001));
+  // Échelle « ronde » ; sans consommation, 0 à 1 kWh (et non six graduations « 0 »).
+  const max = niceCeil(Math.max(...values, 0));
   const n = Math.max(series.length, 2);
   const x = (index: number) => padL + (index / (n - 1)) * iw;
   const y = (value: number) => padT + ih - (value / max) * ih;
-  const line = smoothPath(
-    series.map((point, index) => [x(index), y(point.kwh)])
-  );
   const baseline = (padT + ih).toFixed(1);
-  const area = `${line} L ${x(series.length - 1).toFixed(1)} ${baseline} L ${padL} ${baseline} Z`;
-  const gridLines = [0, 0.25, 0.5, 0.75, 1].map(fraction => ({
+  // La courbe s'interrompt sur les heures sans relevé : un trou n'est pas un zéro.
+  const runs: number[][] = [];
+  series.forEach((point, index) => {
+    if (point.no_data) return;
+    const run = runs[runs.length - 1];
+    if (run && run[run.length - 1] === index - 1) run.push(index);
+    else runs.push([index]);
+  });
+  const paths = runs.map(run => {
+    const line = smoothPath(run.map(index => [x(index), y(series[index].kwh)]));
+    const area = `${line} L ${x(run[run.length - 1]).toFixed(1)} ${baseline} L ${x(run[0]).toFixed(1)} ${baseline} Z`;
+    return { line, area, single: run.length === 1 ? run[0] : null };
+  });
+  // Décimales des graduations selon le pas (0,2 → 1 décimale ; 0,002 → 3).
+  const step = max / 5;
+  const tickDecimals = step >= 1 ? 0 : Math.min(3, Math.ceil(-Math.log10(step)));
+  const gridLines = [0, 0.2, 0.4, 0.6, 0.8, 1].map(fraction => ({
     py: y(max * fraction),
-    label: format(max * fraction, 1),
+    label: format(max * fraction, tickDecimals),
   }));
   const xStep = Math.max(1, Math.ceil(series.length / 7));
+  const slotWidth = iw / (n - 1);
   const locate = (clientX: number, target: SVGSVGElement) => {
     const rect = target.getBoundingClientRect();
     if (!rect.width) return;
@@ -1135,7 +969,7 @@ function LiveChart({ series }: { series: ConsumptionPoint[] }) {
       viewBox={`0 0 ${w} ${h}`}
       className="w-full touch-pan-y"
       role="img"
-      aria-label="Consommation en temps réel"
+      aria-label={t("Consommation en temps réel")}
       onMouseMove={event => locate(event.clientX, event.currentTarget)}
       onMouseLeave={() => setHover(null)}
       onTouchStart={event =>
@@ -1146,23 +980,16 @@ function LiveChart({ series }: { series: ConsumptionPoint[] }) {
       }
     >
       <defs>
-        <linearGradient id="liveFill" x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0%" stopColor="#10b981" stopOpacity="0.38" />
-          <stop offset="60%" stopColor="#14b8a6" stopOpacity="0.1" />
-          <stop offset="100%" stopColor="#14b8a6" stopOpacity="0" />
+        <linearGradient id={`liveFill-${uid}`} x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0%" stopColor="var(--brand-blue-ink)" stopOpacity="0.38" />
+          <stop offset="60%" stopColor="var(--brand-blue-ink)" stopOpacity="0.1" />
+          <stop offset="100%" stopColor="var(--brand-blue-ink)" stopOpacity="0" />
         </linearGradient>
-        <linearGradient id="liveStroke" x1="0" x2="1" y1="0" y2="0">
-          <stop offset="0%" stopColor="#0ea5e9" />
-          <stop offset="55%" stopColor="#10b981" />
-          <stop offset="100%" stopColor="#84cc16" />
+        <linearGradient id={`liveStroke-${uid}`} x1="0" x2="1" y1="0" y2="0">
+          <stop offset="0%" stopColor="var(--brand-blue-ink)" />
+          <stop offset="55%" stopColor="var(--brand-blue-ink)" />
+          <stop offset="100%" stopColor="var(--brand-blue-ink)" />
         </linearGradient>
-        <filter id="liveGlow" x="-10%" y="-40%" width="120%" height="180%">
-          <feGaussianBlur stdDeviation="4" result="blur" />
-          <feMerge>
-            <feMergeNode in="blur" />
-            <feMergeNode in="SourceGraphic" />
-          </feMerge>
-        </filter>
       </defs>
       {gridLines.map(({ py, label }) => (
         <g key={`${label}-${py}`}>
@@ -1171,7 +998,7 @@ function LiveChart({ series }: { series: ConsumptionPoint[] }) {
             x2={w - padR}
             y1={py}
             y2={py}
-            stroke="#e2e8f0"
+            className="stroke-border"
             strokeWidth="1"
             strokeDasharray="3 5"
           />
@@ -1179,12 +1006,15 @@ function LiveChart({ series }: { series: ConsumptionPoint[] }) {
             x={padL - 6}
             y={py + 3}
             textAnchor="end"
-            className="fill-slate-400 text-[10px] font-mono"
+            className="fill-muted-foreground text-[10px] tabular-nums"
           >
             {label}
           </text>
         </g>
       ))}
+      <text x={padL - 6} y={padT - 14} textAnchor="end" className="fill-muted-foreground text-[10px]">
+        kWh
+      </text>
       {series.map(
         (point, index) =>
           index % xStep === 0 && (
@@ -1193,24 +1023,45 @@ function LiveChart({ series }: { series: ConsumptionPoint[] }) {
               x={x(index)}
               y={padT + ih + 16}
               textAnchor="middle"
-              className="fill-slate-400 text-[10px] font-mono"
+              className="fill-muted-foreground text-[10px] tabular-nums"
             >
               {point.label}
             </text>
           )
       )}
-      <path d={area} fill="url(#liveFill)" />
-      <path
-        d={line}
-        pathLength="1"
-        className="chart-draw"
-        fill="none"
-        stroke="url(#liveStroke)"
-        strokeWidth="2.6"
-        strokeLinejoin="round"
-        strokeLinecap="round"
-        filter="url(#liveGlow)"
-      />
+      {/* Heures estimées (relevés manquants, énergie répartie) : bande discrète. */}
+      {series.map(
+        (point, index) =>
+          point.estimated && (
+            <rect
+              key={`estimated-${index}`}
+              x={Math.max(padL, x(index) - slotWidth / 2)}
+              y={padT}
+              width={slotWidth}
+              height={ih}
+              fill="var(--muted-foreground)"
+              opacity="0.08"
+            />
+          )
+      )}
+      {paths.map((path, index) => (
+        <g key={`run-${index}`}>
+          <path d={path.area} fill={`url(#liveFill-${uid})`} />
+          <path
+            d={path.line}
+            pathLength="1"
+            className="chart-draw"
+            fill="none"
+            stroke={`url(#liveStroke-${uid})`}
+            strokeWidth="2"
+            strokeLinejoin="round"
+            strokeLinecap="round"
+          />
+          {path.single !== null && (
+            <circle cx={x(path.single)} cy={y(series[path.single].kwh)} r="3" fill="var(--brand-blue-ink)" />
+          )}
+        </g>
+      ))}
       {series.map(
         (point, index) =>
           point.recharge && (
@@ -1219,16 +1070,16 @@ function LiveChart({ series }: { series: ConsumptionPoint[] }) {
                 cx={x(index)}
                 cy={y(point.kwh)}
                 r="8"
-                fill="#f59e0b"
+                fill="var(--viz-2)"
                 opacity="0.22"
               />
               <circle
                 cx={x(index)}
                 cy={y(point.kwh)}
-                r="4"
-                fill="#f59e0b"
-                stroke="#ffffff"
-                strokeWidth="1.5"
+                r="4.5"
+                fill="var(--viz-2)"
+                stroke="var(--card)"
+                strokeWidth="2"
               />
             </g>
           )
@@ -1240,7 +1091,7 @@ function LiveChart({ series }: { series: ConsumptionPoint[] }) {
             x2={x(hover)}
             y1={padT}
             y2={padT + ih}
-            stroke="#10b981"
+            stroke="var(--brand-blue-ink)"
             strokeWidth="1"
             strokeDasharray="4 4"
             opacity="0.7"
@@ -1249,19 +1100,25 @@ function LiveChart({ series }: { series: ConsumptionPoint[] }) {
             cx={x(hover)}
             cy={y(active.kwh)}
             r="5"
-            fill="#ffffff"
-            stroke="#10b981"
-            strokeWidth="2.5"
+            fill="var(--card)"
+            stroke="var(--brand-blue-ink)"
+            strokeWidth="2"
           />
           <ChartTooltip
             x={x(hover)}
             y={y(active.kwh)}
             title={
               active.recharge
-                ? `${active.label} · recharge ${active.recharge === "SAISIE_MANUELLE" ? "revendeur" : "en ligne"}`
+                ? `${active.label} · ${t("recharge")} ${active.recharge === "SAISIE_MANUELLE" ? t("revendeur") : t("en ligne")}`
                 : active.label
             }
-            value={`${format(active.kwh, 3)} kWh`}
+            value={
+              active.no_data
+                ? t("Aucune mesure")
+                : active.estimated
+                  ? `${format(active.kwh, 3)} kWh · ${t("estimé")}`
+                  : `${format(active.kwh, 3)} kWh`
+            }
             bounds={[padL, w - padR]}
           />
         </>
@@ -1269,46 +1126,47 @@ function LiveChart({ series }: { series: ConsumptionPoint[] }) {
     </svg>
   );
 }
+// Barre arrondie seulement côté valeur (4 px), posée à plat sur l'axe.
+function barPath(x: number, y: number, width: number, height: number) {
+  const r = Math.min(4, width / 2, height);
+  return `M${x},${y + height}V${y + r}Q${x},${y} ${x + r},${y}H${x + width - r}Q${x + width},${y} ${x + width},${y + r}V${y + height}Z`;
+}
 function WeeklyBars({ series }: { series: ConsumptionPoint[] }) {
   const [hover, setHover] = useState<number | null>(null);
   const w = 460,
-    h = 190,
-    padL = 10,
+    h = 200,
+    padL = 34,
     padR = 8,
-    padT = 22,
+    padT = 24,
     padB = 26;
   const iw = w - padL - padR,
     ih = h - padT - padB;
   if (series.length === 0)
     return (
-      <p className="flex h-[150px] items-center justify-center rounded-xl bg-slate-50 text-xs text-slate-500">
-        Aucun relevé sur les 7 derniers jours.
-      </p>
+      <p className="flex h-[150px] items-center justify-center rounded-xl bg-muted text-xs text-muted-foreground">{t("Aucun relevé sur les 7 derniers jours.")}</p>
     );
-  const max = niceCeil(Math.max(...series.map(point => point.kwh), 0.001));
-  const slot = iw / Math.max(series.length, 1);
-  const barWidth = Math.max(14, slot - 14);
+  const values = series.map(point => Number(point.kwh) || 0);
+  const max = niceCeil(Math.max(...values, 0.001));
+  const average = values.reduce((sum, v) => sum + v, 0) / values.length;
+  const slot = iw / series.length;
+  // 2 px minimum de surface entre deux barres voisines.
+  const barWidth = Math.max(3, Math.min(34, slot * 0.62, slot - 2));
+  // Étiquettes de l'axe : au plus ~8 pour éviter les chevauchements.
+  const labelEvery = Math.max(1, Math.ceil(series.length / 8));
+  const yOf = (v: number) => padT + ih - (v / max) * ih;
   const active = hover !== null ? series[hover] : null;
   return (
     <svg
       viewBox={`0 0 ${w} ${h}`}
-      className="w-full"
+      className="mx-auto max-h-[300px] w-full"
       role="img"
-      aria-label="Historique des 7 derniers jours"
+      aria-label={`${t("Consommation par jour")} : ${series
+        .map(p => `${p.label} ${format(p.kwh, 2)} kWh`)
+        .join(", ")}`}
       onMouseLeave={() => setHover(null)}
     >
-      <defs>
-        <linearGradient id="weekBar" x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0%" stopColor="#34d399" />
-          <stop offset="100%" stopColor="#0d9488" />
-        </linearGradient>
-        <linearGradient id="weekBarToday" x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0%" stopColor="#a3e635" />
-          <stop offset="100%" stopColor="#10b981" />
-        </linearGradient>
-      </defs>
-      {[0.25, 0.5, 0.75, 1].map(fraction => {
-        const py = padT + ih - fraction * ih;
+      {[0, 0.5, 1].map(fraction => {
+        const py = yOf(max * fraction);
         return (
           <g key={fraction}>
             <line
@@ -1316,24 +1174,29 @@ function WeeklyBars({ series }: { series: ConsumptionPoint[] }) {
               x2={w - padR}
               y1={py}
               y2={py}
-              stroke="#e2e8f0"
+              className="stroke-border"
               strokeWidth="1"
-              strokeDasharray="3 5"
+              strokeDasharray={fraction === 0 ? undefined : "3 5"}
             />
             <text
-              x={padL + 2}
-              y={py - 3}
-              className="fill-slate-400 text-[9px] font-mono"
+              x={padL - 6}
+              y={py}
+              dominantBaseline="central"
+              textAnchor="end"
+              className="fill-muted-foreground text-[9px] tabular-nums"
             >
-              {format(max * fraction, 1)}
+              {format(max * fraction, max < 2 ? 1 : 0)}
             </text>
           </g>
         );
       })}
+      <text x={padL - 6} y={padT - 12} textAnchor="end" className="fill-muted-foreground text-[9px]">
+        kWh
+      </text>
       {series.map((point, index) => {
+        const value = values[index];
         const cx = padL + index * slot + slot / 2;
-        const barH = Math.max((point.kwh / max) * ih, 2);
-        const py = padT + ih - barH;
+        const barH = (value / max) * ih;
         const today = index === series.length - 1;
         const dimmed = hover !== null && hover !== index;
         return (
@@ -1342,42 +1205,58 @@ function WeeklyBars({ series }: { series: ConsumptionPoint[] }) {
             onMouseEnter={() => setHover(index)}
             onTouchStart={() => setHover(index)}
           >
-            <rect
-              x={cx - slot / 2}
-              y={padT}
-              width={slot}
-              height={ih}
-              fill="transparent"
-            />
-            <rect
-              className="chart-bar"
-              style={{ animationDelay: `${index * 60}ms` }}
-              x={cx - barWidth / 2}
-              y={py}
-              width={barWidth}
-              height={barH}
-              rx="6"
-              fill={today ? "url(#weekBarToday)" : "url(#weekBar)"}
-              opacity={dimmed ? 0.45 : 1}
-            />
-            <text
-              x={cx}
-              y={padT + ih + 16}
-              textAnchor="middle"
-              className={`text-[9px] font-mono ${today ? "fill-emerald-600 font-bold" : "fill-slate-400"}`}
-            >
-              {point.label.slice(0, 3)}
-            </text>
+            {/* Zone de survol plus large que la barre */}
+            <rect x={cx - slot / 2} y={padT} width={slot} height={ih} fill="transparent" />
+            {barH > 0.5 && (
+              <path
+                className="chart-bar"
+                style={{ animationDelay: `${index * 40}ms`, transition: "opacity .15s" }}
+                d={barPath(cx - barWidth / 2, padT + ih - barH, barWidth, barH)}
+                fill="var(--viz-1)"
+                opacity={dimmed ? 0.3 : today ? 1 : 0.55}
+              />
+            )}
+            {(index % labelEvery === 0 || today) && (
+              <text
+                x={cx}
+                y={padT + ih + 16}
+                textAnchor="middle"
+                className={`tabular-nums text-[9px] ${today ? "fill-foreground font-bold" : "fill-muted-foreground"}`}
+              >
+                {/^[A-Za-zÀ-ÿ]/.test(point.label) ? point.label.slice(0, 3) : point.label.slice(0, 5)}
+              </text>
+            )}
           </g>
         );
       })}
+      {average > 0 && (
+        <g pointerEvents="none">
+          <line
+            x1={padL}
+            x2={w - padR}
+            y1={yOf(average)}
+            y2={yOf(average)}
+            stroke="var(--viz-2)"
+            strokeWidth="1.5"
+            strokeDasharray="5 4"
+          />
+          <text
+            x={w - padR}
+            y={yOf(average) - 4}
+            textAnchor="end"
+            className="fill-foreground text-[9px] font-semibold"
+          >
+            {t("moyenne")} {format(average, 2)} kWh
+          </text>
+        </g>
+      )}
       {active && hover !== null && (
         <ChartTooltip
           x={padL + hover * slot + slot / 2}
-          y={padT + ih - Math.max((active.kwh / max) * ih, 2)}
+          y={yOf(values[hover])}
           title={
             active.date
-              ? `${active.label} ${new Date(`${active.date}T12:00:00`).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" })}`
+              ? `${active.label} ${new Date(`${active.date}T12:00:00`).toLocaleDateString(intlLocale(), { day: "2-digit", month: "2-digit" })}`
               : active.label
           }
           value={`${format(active.kwh, 2)} kWh`}
@@ -1403,55 +1282,37 @@ function Gauge({
   const clamp = Math.min(1, Math.max(0.02, ratio));
   const length = Math.PI * r;
   const path = `M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}`;
-  // La couleur suit le niveau : rouge quand le crédit s'épuise, vert quand il est confortable.
-  const [from, to] =
-    ratio <= 0.15
-      ? ["#ef4444", "#f97316"]
-      : ratio <= 0.4
-        ? ["#f59e0b", "#facc15"]
-        : ["#10b981", "#a3e635"];
+  // Couleur d'état : bleu institutionnel, ocre sous 15 %, rouge brique sous 5 %.
+  const stroke =
+    ratio <= 0.05 ? "#b4473a" : ratio <= 0.15 ? "var(--viz-2)" : "var(--viz-1)";
   return (
     <svg
       viewBox={`0 0 ${size} ${size * 0.7}`}
       className="mx-auto w-[190px]"
       role="img"
-      aria-label="Prévision et solde"
+      aria-label={t("Prévision et solde")}
     >
-      <defs>
-        <linearGradient id="gaugeStroke" x1="0" x2="1" y1="0" y2="0">
-          <stop offset="0%" stopColor={from} />
-          <stop offset="100%" stopColor={to} />
-        </linearGradient>
-        <filter id="gaugeGlow" x="-20%" y="-20%" width="140%" height="160%">
-          <feGaussianBlur stdDeviation="3.5" result="blur" />
-          <feMerge>
-            <feMergeNode in="blur" />
-            <feMergeNode in="SourceGraphic" />
-          </feMerge>
-        </filter>
-      </defs>
       <path
         d={path}
         fill="none"
-        stroke="#e2e8f0"
-        strokeWidth="14"
+        className="stroke-muted"
+        strokeWidth="12"
         strokeLinecap="round"
       />
       <path
         d={path}
         fill="none"
-        stroke="url(#gaugeStroke)"
-        strokeWidth="14"
+        stroke={stroke}
+        strokeWidth="12"
         strokeLinecap="round"
         strokeDasharray={`${clamp * length} ${length}`}
-        filter="url(#gaugeGlow)"
         style={{ transition: "stroke-dasharray 800ms ease" }}
       />
       <text
         x={cx}
         y={cy - 6}
         textAnchor="middle"
-        className="fill-slate-800 text-2xl font-bold font-mono"
+        className="fill-foreground text-2xl font-semibold tabular-nums"
       >
         {center}
       </text>
@@ -1459,7 +1320,7 @@ function Gauge({
         x={cx}
         y={cy + 18}
         textAnchor="middle"
-        className="fill-slate-500 text-[11px]"
+        className="fill-muted-foreground text-[11px]"
       >
         {sub}
       </text>
@@ -1467,43 +1328,49 @@ function Gauge({
   );
 }
 // Niveau du crédit prépayé par rapport au dernier plein, avec les seuils d'alerte dégressifs.
-function CreditLevel({ credit }: { credit: DjangoSnapshot["credit"] }) {
+function CreditLevel({
+  credit,
+  balance,
+}: {
+  credit: DjangoSnapshot["credit"];
+  balance?: DjangoSnapshot["balance"];
+}) {
   if (!credit || credit.percent === null) return null;
   const percent = Math.max(0, Math.min(100, credit.percent));
   const critical = percent <= 5;
   const warning = !critical && percent <= 15;
-  const tone = critical
-    ? "border-red-200 bg-red-50 text-red-700"
-    : warning
-      ? "border-amber-200 bg-amber-50 text-amber-700"
-      : "border-emerald-200 bg-emerald-50 text-emerald-700";
-  const bar = critical
-    ? "from-red-500 to-orange-400"
-    : warning
-      ? "from-amber-500 to-yellow-400"
-      : "from-emerald-500 to-lime-400";
+  // Couleur d'état portée par la barre et la pastille ; le texte reste neutre.
+  const color = critical ? "#b4473a" : warning ? "var(--viz-2)" : "var(--viz-1)";
+  const stateLabel = critical ? t("Critique") : warning ? t("Faible") : t("Normal");
   return (
     <div
-      className={`rounded-xl border p-3 ${tone}`}
+      className="rounded-xl border border-border bg-muted/40 p-3 text-foreground"
       role="status"
-      aria-label="Niveau de crédit"
+      aria-label={t("Niveau de crédit")}
     >
       <div className="flex items-center justify-between gap-2">
         <p className="flex items-center gap-2 text-xs font-semibold">
-          <span className="relative flex h-2.5 w-2.5">
-            {(critical || warning) && (
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-current opacity-60" />
-            )}
-            <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-current" />
-          </span>
-          Niveau de crédit
+          <span className="h-2 w-2 rounded-full" style={{ background: color }} />
+          {t("Niveau de crédit")}
+          <span className="font-normal text-muted-foreground">· {stateLabel}</span>
         </p>
-        <p className="font-mono text-lg font-bold">{format(percent, 1)} %</p>
+        <p className="text-lg font-semibold tabular-nums">{format(percent, 1)} %</p>
       </div>
-      <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-white/70">
+      {balance && (
+        <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <span className="text-lg font-semibold tabular-nums">
+            {format(balance.kwh, 2)}
+          </span>
+          <span className="text-xs font-semibold text-muted-foreground">kWh</span>
+          <span className="text-[11px] tabular-nums text-muted-foreground">
+            ≈ {format(balance.cdf, 0)} FC · {format(balance.usd, 2)} US$
+          </span>
+        </div>
+      )}
+      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-border">
         <div
-          className={`h-full rounded-full bg-gradient-to-r transition-all duration-700 ${bar}`}
-          style={{ width: `${Math.max(percent, 1.5)}%` }}
+          className="h-full rounded-full transition-all duration-700"
+          style={{ width: `${Math.max(percent, 1.5)}%`, background: color }}
         />
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -1512,17 +1379,17 @@ function CreditLevel({ credit }: { credit: DjangoSnapshot["credit"] }) {
           return (
             <span
               key={threshold}
-              className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-bold ${reached ? "border-current bg-current/10" : "border-slate-200 bg-white/60 text-slate-400"}`}
+              className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium tabular-nums ${reached ? "border-foreground/30 text-foreground" : "border-border text-muted-foreground"}`}
             >
-              {threshold} %{reached ? " ✓" : ""}
+              {threshold} %
             </span>
           );
         })}
       </div>
       <p className="mt-2 text-[11px] leading-4 opacity-90">
         {credit.threshold !== null
-          ? `Seuil ${credit.threshold} % franchi : alerte émise. Dernier plein : ${format(credit.reference_kwh, 2)} kWh.`
-          : `Alertes prévues à ${credit.thresholds.join(", ")} % du dernier plein (${format(credit.reference_kwh, 2)} kWh).`}
+          ? t("Seuil {threshold} % franchi : alerte émise. Dernier plein : {kwh} kWh.", { threshold: credit.threshold, kwh: format(credit.reference_kwh, 2) })
+          : t("Alertes prévues à {list} % du dernier plein ({kwh} kWh).", { list: credit.thresholds.join(", "), kwh: format(credit.reference_kwh, 2) })}
       </p>
     </div>
   );
@@ -1533,21 +1400,21 @@ const CHANNEL_LABELS: Record<NotificationChannel, string> = {
   whatsapp: "WhatsApp",
 };
 const CHANNEL_STATE: Record<ChannelState, { text: string; tone: string }> = {
-  ready: { text: "Prêt", tone: "bg-emerald-100 text-emerald-700" },
+  ready: { text: "Prêt", tone: "bg-brand-blue-ink/10 text-foreground" },
   no_contact: {
     text: "Coordonnée manquante",
-    tone: "bg-amber-100 text-amber-700",
+    tone: "bg-muted text-muted-foreground",
   },
   not_configured: {
     text: "Non configuré côté serveur",
-    tone: "bg-slate-100 text-slate-500",
+    tone: "bg-muted text-muted-foreground",
   },
 };
 function describeDelivery(result: string): string {
-  if (result === "sent") return "envoyé";
-  if (result === "no_contact") return "coordonnée manquante";
-  if (result === "not_configured") return "non configuré côté serveur";
-  return result.replace(/^error: /, "échec — ");
+  if (result === "sent") return t("envoyé");
+  if (result === "no_contact") return t("coordonnée manquante");
+  if (result === "not_configured") return t("non configuré côté serveur");
+  return result.replace(/^error: /, `${t("échec")} — `);
 }
 // Coordonnées de l'abonné et canaux par lesquels partent les alertes de crédit.
 function NotificationsPanel({
@@ -1585,8 +1452,16 @@ function NotificationsPanel({
       active = false;
     };
   }, [token]);
+  const emailError = email.trim() && !isValidEmail(email) ? t("Adresse e-mail invalide (ex. nom@exemple.com).") : "";
+  const phoneError = phone.trim() && !isValidWhatsappNumber(phone) ? t("Numéro invalide : 0993 456 789 ou +243 993 456 789.") : "";
+  const [touched, setTouched] = useState(false);
   const save = async () => {
     if (!token) return;
+    setTouched(true);
+    if (emailError || phoneError) {
+      setMessage({ kind: "error", text: t("Corrigez les champs signalés avant d'enregistrer.") });
+      return;
+    }
     setBusy("save");
     setMessage(null);
     try {
@@ -1595,13 +1470,13 @@ function NotificationsPanel({
         phone: phone.trim(),
       });
       setStates(profile.channels);
-      setMessage({ kind: "ok", text: "Coordonnées enregistrées." });
+      setMessage({ kind: "ok", text: t("Coordonnées enregistrées.") });
       onDone?.();
     } catch (cause) {
       setMessage({
         kind: "error",
         text:
-          cause instanceof Error ? cause.message : "Enregistrement impossible.",
+          cause instanceof Error ? cause.message : t("Enregistrement impossible."),
       });
     } finally {
       setBusy(null);
@@ -1624,7 +1499,7 @@ function NotificationsPanel({
     } catch (cause) {
       setMessage({
         kind: "error",
-        text: cause instanceof Error ? cause.message : "Essai impossible.",
+        text: cause instanceof Error ? cause.message : t("Essai impossible."),
       });
     } finally {
       setBusy(null);
@@ -1632,14 +1507,10 @@ function NotificationsPanel({
   };
   const icons = { email: Mail, sms: Smartphone, whatsapp: MessageCircle };
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+    <div className="vse-card rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5">
       <h2 className="flex items-center gap-2 text-lg font-semibold">
-        <BellRing className="h-5 w-5 text-emerald-600" /> Alertes de crédit
-      </h2>
-      <p className="mt-1 text-xs text-slate-500">
-        Vous êtes prévenu quand votre crédit descend à 15 %, puis à 10 %, 5 %, 3
-        % et 1 % du dernier plein.
-      </p>
+        <BellRing className="h-5 w-5 text-brand-blue-ink" />{t("Alertes de crédit")}</h2>
+      <p className="mt-1 text-xs text-muted-foreground">{t("Vous êtes prévenu quand votre crédit descend à 15 %, puis à 10 %, 5 %, 3 % et 1 % du dernier plein.")}</p>
       <div className="mt-3 grid gap-2 sm:grid-cols-3">
         {(Object.keys(CHANNEL_LABELS) as NotificationChannel[]).map(channel => {
           const Icon = icons[channel];
@@ -1647,16 +1518,16 @@ function NotificationsPanel({
           return (
             <div
               key={channel}
-              className="rounded-xl border border-slate-100 p-3"
+              className="rounded-xl border border-border p-3"
             >
-              <p className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-                <Icon className="h-3.5 w-3.5 text-emerald-600" />
+              <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                <Icon className="h-3.5 w-3.5 text-brand-blue-ink" />
                 {CHANNEL_LABELS[channel]}
               </p>
               <span
                 className={`mt-2 inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${state.tone}`}
               >
-                {state.text}
+                {t(state.text)}
               </span>
             </div>
           );
@@ -1665,29 +1536,41 @@ function NotificationsPanel({
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         <div>
           <Label htmlFor="contact-email" className="text-xs">
-            Adresse e-mail
+            {t("Adresse e-mail")}
           </Label>
           <Input
             id="contact-email"
             type="email"
             value={email}
             onChange={event => setEmail(event.target.value)}
+            onBlur={() => setTouched(true)}
             placeholder="vous@gmail.com"
+            autoComplete="email"
+            aria-invalid={touched && Boolean(emailError)}
+            aria-describedby={touched && emailError ? "contact-email-error" : undefined}
             className="mt-1 h-10"
           />
+          {touched && emailError && (
+            <p id="contact-email-error" className="mt-1 text-[11px] text-destructive">{emailError}</p>
+          )}
         </div>
         <div>
-          <Label htmlFor="contact-phone" className="text-xs">
-            Téléphone (SMS et WhatsApp)
-          </Label>
+          <Label htmlFor="contact-phone" className="text-xs">{t("Téléphone (SMS et WhatsApp)")}</Label>
           <Input
             id="contact-phone"
             inputMode="tel"
             value={phone}
             onChange={event => setPhone(event.target.value)}
+            onBlur={() => setTouched(true)}
             placeholder="0993 456 789"
+            autoComplete="tel"
+            aria-invalid={touched && Boolean(phoneError)}
+            aria-describedby={touched && phoneError ? "contact-phone-error" : undefined}
             className="mt-1 h-10"
           />
+          {touched && phoneError && (
+            <p id="contact-phone-error" className="mt-1 text-[11px] text-destructive">{phoneError}</p>
+          )}
         </div>
       </div>
       <div className="mt-3 flex flex-wrap gap-2">
@@ -1695,23 +1578,24 @@ function NotificationsPanel({
           type="button"
           disabled={!token || busy !== null}
           onClick={save}
-          className="h-10 bg-emerald-600 hover:bg-emerald-700"
+          className="h-10 bg-brand-blue hover:brightness-95"
         >
-          {busy === "save" ? "Enregistrement…" : "Enregistrer"}
+          {busy === "save" ? t("Enregistrement…") : t("Enregistrer")}
         </Button>
         <Button
           type="button"
           variant="outline"
           disabled={!token || busy !== null}
           onClick={test}
-          className="h-10 border-slate-200"
+          className="h-10 border-border"
         >
-          {busy === "test" ? "Envoi…" : "Envoyer un message d'essai"}
+          {busy === "test" ? t("Envoi…") : t("Envoyer un message d'essai")}
         </Button>
       </div>
       {message && (
         <p
-          className={`mt-3 rounded-lg border p-2 text-xs leading-5 ${message.kind === "ok" ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-red-200 bg-red-50 text-red-700"}`}
+          role={message.kind === "error" ? "alert" : "status"}
+          className={`mt-3 rounded-lg border p-2 text-xs leading-5 ${message.kind === "ok" ? "border-brand-blue-ink/40 bg-card text-foreground" : "border-destructive/40 bg-destructive/5 text-destructive"}`}
         >
           {message.text}
         </p>
@@ -1719,184 +1603,14 @@ function NotificationsPanel({
     </div>
   );
 }
-const DASHBOARD_NAV = [
-  { label: "Tableau de bord", icon: LayoutDashboard, active: true },
-  { label: "Temps réel", icon: Activity, live: true },
-  { label: "Consommation", icon: GaugeIcon },
-  { label: "Historique", icon: History },
-  { label: "Recharges", icon: RefreshCw },
-  { label: "Factures", icon: FileText },
-  { label: "Alertes", icon: BellRing },
-  { label: "Appareils", icon: Cpu },
-  { label: "Rapports", icon: BarChart3 },
-  { label: "Paramètres", icon: Settings },
-];
-const NAV_TARGET: Record<string, string> = {
-  "Tableau de bord": "dashboard-main",
-  "Temps réel": "panel-live",
-  Consommation: "panel-consommation",
-  Historique: "panel-transactions",
-  Recharges: "panel-recharges",
-  Factures: "panel-transactions",
-  Alertes: "panel-alertes",
-  Appareils: "panel-compteur",
-  Rapports: "panel-rapport",
-  Paramètres: "panel-notifications",
-};
+
 const ALERT_STYLE: Record<string, string> = {
-  CRITICAL: "border-red-200 bg-red-50 text-red-700",
-  CRITIQUE: "border-red-200 bg-red-50 text-red-700",
-  WARNING: "border-amber-200 bg-amber-50 text-amber-700",
-  INFO: "border-sky-200 bg-sky-50 text-sky-700",
-  SUCCESS: "border-emerald-200 bg-emerald-50 text-emerald-700",
+  CRITICAL: "border-border border-l-4 border-l-red-500 bg-card",
+  CRITIQUE: "border-border border-l-4 border-l-red-500 bg-card",
+  WARNING: "border-border border-l-4 border-l-amber-500 bg-card",
+  INFO: "border-border border-l-4 border-l-slate-500 bg-card",
+  SUCCESS: "border-border border-l-4 border-l-brand-blue-ink bg-card",
 };
-function RealTimeChart({
-  series,
-  rate = 0,
-}: {
-  series: ConsumptionPoint[];
-  rate?: number;
-}) {
-  const w = 720,
-    h = 250,
-    padL = 46,
-    padR = 48,
-    padT = 16,
-    padB = 30;
-  const iw = w - padL - padR,
-    ih = h - padT - padB;
-  const values = series.map(point => Number(point.kwh) || 0);
-  const maxKwh = niceCeil(Math.max(...values, 0.001));
-  const costs = rate > 0 ? values.map(v => v * rate) : [];
-  const maxCost = niceCeil(Math.max(...costs, 0.001));
-  const n = Math.max(series.length, 2);
-  const x = (index: number) => padL + (index / (n - 1)) * iw;
-  const yKwh = (value: number) => padT + ih - (value / maxKwh) * ih;
-  const yCost = (value: number) => padT + ih - (value / maxCost) * ih;
-  const energyLine = series
-    .map(
-      (point, index) =>
-        `${index === 0 ? "M" : "L"} ${x(index).toFixed(1)} ${yKwh(Number(point.kwh) || 0).toFixed(1)}`
-    )
-    .join(" ");
-  const baseline = (padT + ih).toFixed(1);
-  const area = `${energyLine} L ${x(series.length - 1).toFixed(1)} ${baseline} L ${padL} ${baseline} Z`;
-  const costLine =
-    rate > 0
-      ? costs
-          .map(
-            (value, index) =>
-              `${index === 0 ? "M" : "L"} ${x(index).toFixed(1)} ${yCost(value).toFixed(1)}`
-          )
-          .join(" ")
-      : "";
-  const kwhTicks = [0.25, 0.5, 0.75, 1].map(fraction => ({
-    py: yKwh(maxKwh * fraction),
-    label: format(maxKwh * fraction, 1),
-  }));
-  const costTicks =
-    rate > 0
-      ? [0.25, 0.5, 0.75, 1].map(fraction => ({
-          py: yCost(maxCost * fraction),
-          label: format(maxCost * fraction, 2),
-        }))
-      : [];
-  const xStep = Math.max(1, Math.ceil(series.length / 7));
-  return (
-    <svg
-      viewBox={`0 0 ${w} ${h}`}
-      className="w-full"
-      role="img"
-      aria-label="Consommation en temps réel"
-    >
-      <defs>
-        <linearGradient id="liveFill" x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0%" stopColor="#10b981" stopOpacity="0.28" />
-          <stop offset="100%" stopColor="#10b981" stopOpacity="0.02" />
-        </linearGradient>
-      </defs>
-      {kwhTicks.map(({ py, label }) => (
-        <g key={`k${label}-${py}`}>
-          <line
-            x1={padL}
-            x2={w - padR}
-            y1={py}
-            y2={py}
-            stroke="#e2e8f0"
-            strokeWidth="1"
-          />
-          <text
-            x={padL - 6}
-            y={py + 3}
-            textAnchor="end"
-            className="fill-emerald-600 text-[10px] font-mono"
-          >
-            {label}
-          </text>
-        </g>
-      ))}
-      {costTicks.map(({ py, label }) => (
-        <text
-          key={`c${label}-${py}`}
-          x={w - padR + 6}
-          y={py + 3}
-          textAnchor="start"
-          className="fill-amber-600 text-[10px] font-mono"
-        >
-          $ {label}
-        </text>
-      ))}
-      {series.map(
-        (point, index) =>
-          index % xStep === 0 && (
-            <text
-              key={`${point.label}-${index}`}
-              x={x(index)}
-              y={padT + ih + 16}
-              textAnchor="middle"
-              className="fill-slate-400 text-[10px] font-mono"
-            >
-              {point.label}
-            </text>
-          )
-      )}
-      <path d={area} fill="url(#liveFill)" />
-      <path
-        d={energyLine}
-        fill="none"
-        stroke="#10b981"
-        strokeWidth="2.2"
-        strokeLinejoin="round"
-        strokeLinecap="round"
-      />
-      {costLine && (
-        <path
-          d={costLine}
-          fill="none"
-          stroke="#f59e0b"
-          strokeWidth="2"
-          strokeDasharray="4 3"
-          strokeLinejoin="round"
-          strokeLinecap="round"
-        />
-      )}
-      {series.map(
-        (point, index) =>
-          point.recharge && (
-            <circle
-              key={`recharge-${index}`}
-              cx={x(index)}
-              cy={yKwh(Number(point.kwh) || 0)}
-              r="4"
-              fill="#f59e0b"
-              stroke="#ffffff"
-              strokeWidth="1.5"
-            />
-          )
-      )}
-    </svg>
-  );
-}
 function AssistantPanel({ token }: { token?: string | null }) {
   const [messages, setMessages] = useState<
     { role: "user" | "assistant"; text: string }[]
@@ -1927,7 +1641,7 @@ function AssistantPanel({ token }: { token?: string | null }) {
       setError(
         cause instanceof Error
           ? cause.message
-          : "L'assistant est momentanément indisponible."
+          : t("L'assistant est momentanément indisponible.")
       );
       setMessages(prev => [
         ...prev,
@@ -1943,25 +1657,24 @@ function AssistantPanel({ token }: { token?: string | null }) {
   const suggestions = [
     "Quel est mon solde restant ?",
     "Combien de temps avant l'épuisement du crédit ?",
+    "Comment économiser mon énergie ?",
+    "Quel appareil consomme le plus ?",
+    "Je veux utiliser 10 kWh aujourd'hui",
+    "Comment gérer ma consommation ?",
     "Voir mes anomalies",
     "Comment recharger mon compteur ?",
   ];
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+    <div className="vse-card rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5">
       <div className="flex items-center justify-between">
         <h2 className="flex items-center gap-2 text-lg font-semibold">
-          <Bot className="h-5 w-5 text-emerald-600" /> Agent IA
-        </h2>
-        <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-[10px] font-bold text-emerald-700">
-          CONTEXTUEL
-        </span>
+          <Bot className="h-5 w-5 text-brand-blue-ink" />{t("Agent IA")}</h2>
+        <StatusBadge tone="info">Contextuel</StatusBadge>
       </div>
-      <p className="mt-1 text-xs text-slate-500">
-        Posez une question sur votre compteur, solde, consommation ou anomalies.
-      </p>
+      <p className="mt-1 text-xs text-muted-foreground">{t("Posez une question sur votre compteur, solde, consommation ou anomalies.")}</p>
       <div
         ref={messagesRef}
-        className="mt-3 flex h-56 flex-col gap-2 overflow-y-auto rounded-xl border border-slate-100 bg-slate-50 p-3"
+        className={`mt-3 flex-col gap-2 overflow-y-auto rounded-xl border border-border bg-muted p-3 ${messages.length ? "flex max-h-56" : "hidden"}`}
       >
         {messages.length === 0 && (
           <div className="flex flex-1 flex-wrap items-center justify-center gap-2">
@@ -1970,7 +1683,7 @@ function AssistantPanel({ token }: { token?: string | null }) {
                 key={s}
                 disabled={loading}
                 onClick={() => send(s)}
-                className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-100"
+                className="rounded-full border border-border bg-card px-3 py-1.5 text-xs text-muted-foreground hover:bg-muted"
               >
                 {s}
               </button>
@@ -1983,10 +1696,10 @@ function AssistantPanel({ token }: { token?: string | null }) {
             className={`flex shrink-0 ${m.role === "user" ? "justify-end" : "justify-start"}`}
           >
             <div
-              className={`max-w-[85%] rounded-lg px-3 py-2 ${m.role === "user" ? "bg-emerald-600 text-white" : "bg-white border border-slate-200 text-slate-700"}`}
+              className={`max-w-[85%] rounded-lg px-3 py-2 ${m.role === "user" ? "bg-brand-blue text-white" : "bg-card border border-border text-foreground"}`}
             >
               {m.role === "assistant" ? (
-                <div className="prose prose-sm max-w-none">
+                <div className="prose pred-sm max-w-none">
                   <Streamdown>{m.text}</Streamdown>
                 </div>
               ) : (
@@ -1997,14 +1710,12 @@ function AssistantPanel({ token }: { token?: string | null }) {
         ))}
         {loading && (
           <div className="flex justify-start">
-            <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-400">
-              <Loader2 className="mr-1 inline h-3.5 w-3.5 animate-spin" />
-              Réflexion…
-            </div>
+            <div className="rounded-lg border border-border bg-card px-3 py-2 text-sm text-muted-foreground">
+              <Loader2 className="mr-1 inline h-3.5 w-3.5 animate-spin" />{t("Réflexion…")}</div>
           </div>
         )}
       </div>
-      {error && <p className="mt-2 text-xs text-red-600">{error}</p>}
+      {error && <p role="alert" className="mt-2 text-xs text-destructive">{error}</p>}
       <form
         className="mt-3 flex gap-2"
         onSubmit={e => {
@@ -2015,347 +1726,19 @@ function AssistantPanel({ token }: { token?: string | null }) {
         <Input
           value={question}
           onChange={e => setQuestion(e.target.value)}
-          placeholder="Écrivez votre question…"
-          className="h-10"
+          placeholder={t("Écrivez votre question…")}
+          aria-label={t("Votre question à l'agent IA")}
+          className="h-11 sm:h-10"
         />
         <Button
           type="submit"
           disabled={!question.trim() || loading}
-          className="h-10 bg-emerald-600 hover:bg-emerald-700"
+          className="h-10 bg-brand-blue hover:brightness-95"
         >
           <Send className="h-4 w-4" />
-          <span className="sr-only">Envoyer la question</span>
+          <span className="sr-only">{t("Envoyer la question")}</span>
         </Button>
       </form>
-    </div>
-  );
-}
-const PAY_NETWORKS = [
-  { code: "AIRTEL_COD", label: "Airtel" },
-  { code: "ORANGE_COD", label: "Orange" },
-  { code: "VODACOM_MPESA_COD", label: "Vodacom" },
-] as const;
-
-function PaymentPanel({
-  token,
-  onDone,
-  cdfPerUsd,
-}: {
-  token?: string | null;
-  onDone: () => void;
-  cdfPerUsd?: number;
-}) {
-  const rate = cdfPerUsd && cdfPerUsd > 0 ? cdfPerUsd : 2500;
-  const [amount, setAmount] = useState(10000);
-  const [mode, setMode] = useState<"pawapay" | "flutterwave" | null>(null);
-  const [phone, setPhone] = useState("");
-  const [network, setNetwork] = useState<string>("AIRTEL_COD");
-  const [depositId, setDepositId] = useState<string | null>(null);
-  const [phase, setPhase] = useState<
-    "idle" | "pending" | "complete" | "failed"
-  >("idle");
-  const [statusMessage, setStatusMessage] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{
-    kind: "info" | "ok" | "error";
-    text: string;
-  } | null>(null);
-  const [tokenValue, setTokenValue] = useState("");
-  const [tokenBusy, setTokenBusy] = useState(false);
-
-  const startPawaPay = async () => {
-    if (!token || !amount) return;
-    const cleanPhone = phone.replace(/\D/g, "");
-    if (!cleanPhone) {
-      setMessage({
-        kind: "error",
-        text: "Entrez votre numéro de téléphone mobile money (ex. 0993 456 789).",
-      });
-      return;
-    }
-    setBusy(true);
-    setPhase("idle");
-    setStatusMessage("");
-    setMessage(null);
-    setDepositId(null);
-    const label = PAY_NETWORKS.find(n => n.code === network)?.label ?? network;
-    try {
-      const result = await initiatePayment(token, "pawapay", amount, {
-        phoneNumber: cleanPhone,
-        network,
-      });
-      if (result.accepted && result.deposit_id) {
-        setDepositId(result.deposit_id);
-        setPhase("pending");
-        setMessage({
-          kind: "info",
-          text: `${label} : demande de dépôt envoyée. Autorisez le paiement sur VOTRE téléphone (prompt ${label}).`,
-        });
-      } else {
-        setPhase("failed");
-        setStatusMessage(
-          result.detail || "Le dépôt n'a pas été accepté par PawaPay."
-        );
-      }
-    } catch (cause) {
-      setPhase("idle");
-      setMessage({
-        kind: "error",
-        text: cause instanceof Error ? cause.message : "Paiement impossible.",
-      });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  // Polling du statut tant que le dépôt mobile money est en attente (réelle vérification côté PawaPay).
-  useEffect(() => {
-    if (phase !== "pending" || !depositId || !token) return;
-    let stopped = false;
-    const tick = async () => {
-      try {
-        const r = await getPawaPayStatus(token, depositId);
-        if (stopped) return;
-        if (r.applied) {
-          setStatusMessage(
-            r.customer_message || "Paiement confirmé par le réseau."
-          );
-          setPhase("complete");
-          onDone();
-        } else if (r.failed) {
-          setStatusMessage(r.detail || "Paiement refusé par le réseau.");
-          setPhase("failed");
-        } else if (r.detail) {
-          setMessage({ kind: "info", text: r.detail });
-        }
-      } catch (cause) {
-        if (!stopped)
-          setMessage({
-            kind: "error",
-            text:
-              cause instanceof Error
-                ? cause.message
-                : "Vérification du statut impossible.",
-          });
-      }
-    };
-    tick();
-    const timer = setInterval(tick, 2500);
-    return () => {
-      stopped = true;
-      clearInterval(timer);
-    };
-  }, [phase, depositId, token]);
-
-  const payCard = async () => {
-    if (!token || !amount) return;
-    setBusy(true);
-    setPhase("idle");
-    setStatusMessage("");
-    setMessage(null);
-    try {
-      const result = await initiatePayment(token, "flutterwave", amount, {
-        phoneNumber: phone.replace(/\D/g, "") || undefined,
-      });
-      if (result.link) window.open(result.link, "_blank", "noopener");
-      setMessage({
-        kind: "info",
-        text:
-          result.detail ||
-          "Redirection vers Flutterwave… complétez le paiement sur la page sécurisée.",
-      });
-      onDone();
-    } catch (cause) {
-      setMessage({
-        kind: "error",
-        text: cause instanceof Error ? cause.message : "Paiement impossible.",
-      });
-    } finally {
-      setBusy(false);
-    }
-  };
-  const applyToken = async () => {
-    if (!token || !tokenValue.trim()) return;
-    setTokenBusy(true);
-    setMessage(null);
-    try {
-      const result = await applyManualToken(token, tokenValue.trim());
-      setMessage({
-        kind: "ok",
-        text: `Token appliqué : +${format(result.energy_kwh)} kWh (source ${result.source.replace(/_/g, " ")}). Nouveau solde ${format(result.balance_kwh)} kWh.`,
-      });
-      setTokenValue("");
-      onDone();
-    } catch (cause) {
-      setMessage({
-        kind: "error",
-        text: cause instanceof Error ? cause.message : "Token invalide.",
-      });
-    } finally {
-      setTokenBusy(false);
-    }
-  };
-  const networkLabel =
-    PAY_NETWORKS.find(n => n.code === network)?.label ?? network;
-  return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-      <h2 className="flex items-center gap-2 text-lg font-semibold">
-        <Wallet className="h-5 w-5 text-emerald-600" /> Recharger mon crédit
-      </h2>
-      <p className="mt-1 text-xs text-slate-500">
-        Payez en ligne (mobile money local ou carte Visa) ou saisissez un token
-        de revendeur. Taux affiché : 1 US$ = {format(rate, 0)} FC.
-      </p>
-      <div className="mt-3 flex items-center gap-2">
-        {[5000, 10000, 20000, 50000].map(v => (
-          <button
-            key={v}
-            onClick={() => setAmount(v)}
-            className={`rounded-lg border px-3 py-1.5 text-xs font-medium ${amount === v ? "border-emerald-600 bg-emerald-50 text-emerald-700" : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
-          >
-            {format(v, 0)} FC{" "}
-            <span className="block text-[10px] font-normal opacity-70">
-              = {format(v / rate, 2)} US$
-            </span>
-          </button>
-        ))}
-      </div>
-      <div className="mt-3 grid grid-cols-2 gap-2">
-        <button
-          onClick={() => setMode(mode === "pawapay" ? null : "pawapay")}
-          className={`flex items-center justify-center gap-2 rounded-xl px-3 py-3 text-sm font-semibold transition ${mode === "pawapay" ? "bg-gradient-to-br from-emerald-600 to-teal-600 text-white" : "border border-slate-200 text-slate-600 hover:bg-slate-50"}`}
-        >
-          <Smartphone className="h-4 w-4" /> Mobile Money (FC)
-        </button>
-        <button
-          onClick={() => setMode(mode === "flutterwave" ? null : "flutterwave")}
-          className={`flex items-center justify-center gap-2 rounded-xl px-3 py-3 text-sm font-semibold transition ${mode === "flutterwave" ? "bg-gradient-to-br from-violet-600 to-purple-600 text-white" : "border border-slate-200 text-slate-600 hover:bg-slate-50"}`}
-        >
-          <CreditCard className="h-4 w-4" /> Carte Visa (US$)
-        </button>
-      </div>
-
-      {mode === "pawapay" && phase !== "pending" && phase !== "complete" && (
-        <div className="mt-3 rounded-xl border border-slate-100 p-3">
-          <Label className="text-xs">
-            Numéro mobile money (Airtel / Orange / Vodacom)
-          </Label>
-          <Input
-            value={phone}
-            onChange={e => setPhone(e.target.value)}
-            placeholder="Ex. 0993 456 789"
-            className="mt-1 h-10"
-            inputMode="tel"
-          />
-          <Label className="mt-3 text-xs">Réseau</Label>
-          <select
-            value={network}
-            onChange={e => setNetwork(e.target.value)}
-            className="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
-          >
-            {PAY_NETWORKS.map(n => (
-              <option key={n.code} value={n.code}>
-                {n.label}
-              </option>
-            ))}
-          </select>
-          <p className="mt-2 text-[11px] leading-4 text-slate-400">
-            Après validation, l'opérateur vous enverra un prompt USSD sur votre
-            téléphone : vous y saisirez votre PIN mobile money. Le paiement sera
-            confirmé par le réseau.
-          </p>
-          <Button
-            type="button"
-            onClick={startPawaPay}
-            disabled={busy}
-            className="mt-3 w-full bg-emerald-600 hover:bg-emerald-700"
-          >
-            {busy
-              ? "Envoi…"
-              : `Payer ${format(amount, 0)} FC via ${networkLabel}`}
-          </Button>
-        </div>
-      )}
-
-      {mode === "flutterwave" && (
-        <div className="mt-3 rounded-xl border border-slate-100 p-3">
-          <p className="text-xs text-slate-500">
-            Vous serez redirigé vers la page de paiement sécurisée Flutterwave
-            pour saisir votre carte Visa et valider le paiement.
-          </p>
-          <Button
-            type="button"
-            onClick={payCard}
-            disabled={busy}
-            className="mt-2 w-full bg-violet-600 hover:bg-violet-700"
-          >
-            {busy
-              ? "Redirection…"
-              : `Payer ${format(amount / rate, 2)} US$ en carte`}
-          </Button>
-        </div>
-      )}
-
-      {mode === "pawapay" && phase === "pending" && (
-        <div className="mt-3 flex items-start gap-2 rounded-xl border border-sky-100 bg-sky-50 p-3 text-xs">
-          <Loader2 className="h-4 w-4 animate-spin text-sky-600" />
-          <div>
-            <p className="font-semibold text-slate-700">
-              En attente de votre autorisation…
-            </p>
-            <p className="mt-1 text-slate-500">
-              Nous vérifions le statut du dépôt. Validez le paiement sur votre
-              téléphone (PIN mobile money).
-              {depositId ? ` Réf. ${depositId.slice(-8)}` : ""}
-            </p>
-          </div>
-        </div>
-      )}
-
-      {phase === "complete" && (
-        <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-700">
-          <p className="font-semibold">Paiement effectué avec succès ✅</p>
-          {statusMessage && <p className="mt-1">{statusMessage}</p>}
-          <p className="mt-1 text-emerald-600">
-            Le crédit a été ajouté à votre compteur.
-          </p>
-        </div>
-      )}
-      {phase === "failed" && (
-        <div className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700">
-          <p className="font-semibold">Paiement refusé</p>
-          {statusMessage && <p className="mt-1">{statusMessage}</p>}
-        </div>
-      )}
-
-      {message && (
-        <p
-          className={`mt-3 rounded-lg border p-2 text-xs leading-5 ${message.kind === "ok" ? "border-emerald-200 bg-emerald-50 text-emerald-700" : message.kind === "error" ? "border-red-200 bg-red-50 text-red-700" : "border-sky-200 bg-sky-50 text-sky-700"}`}
-        >
-          {message.text}
-        </p>
-      )}
-      <div className="mt-4 border-t border-slate-100 pt-4">
-        <p className="text-xs font-semibold text-slate-600">
-          Acheter un token chez un revendeur
-        </p>
-        <div className="mt-2 flex gap-2">
-          <Input
-            value={tokenValue}
-            onChange={e => setTokenValue(e.target.value)}
-            placeholder="Coller le token du revendeur (VSE.…)"
-            className="h-10 font-mono"
-          />
-          <Button
-            type="button"
-            disabled={tokenBusy || !tokenValue.trim()}
-            onClick={applyToken}
-            className="h-10 bg-slate-900 hover:bg-slate-800"
-          >
-            Appliquer
-          </Button>
-        </div>
-      </div>
     </div>
   );
 }
@@ -2390,43 +1773,40 @@ function TransactionsPanel({
   };
   const recharges = data.recharges ?? [];
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+    <div className="vse-card rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5">
       <div className="flex items-center justify-between">
         <h2 className="flex items-center gap-2 text-lg font-semibold">
-          <History className="h-5 w-5 text-emerald-600" /> Transactions /
-          Recharges
+          <History className="h-5 w-5 text-brand-blue-ink" /> {t("Transactions / Recharges")}
         </h2>
-        <span className="text-xs text-slate-400">
-          {recharges.length} opérations
+        <span className="text-xs text-muted-foreground">
+          {t("{n} opérations", { n: recharges.length })}
         </span>
       </div>
       <div className="mt-3 space-y-2">
         {recharges.length === 0 && (
-          <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-500">
-            Aucune recharge enregistrée.
-          </p>
+          <p className="rounded-lg bg-muted p-3 text-xs text-muted-foreground">{t("Aucune recharge enregistrée.")}</p>
         )}
         {recharges.map(recharge => (
           <div
             key={recharge.id}
-            className="flex items-center justify-between gap-3 rounded-xl border border-slate-100 p-3"
+            className="flex items-center justify-between gap-3 rounded-xl border border-border p-3"
           >
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <span
-                  className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${recharge.source === "SAISIE_MANUELLE" ? "bg-amber-100 text-amber-700" : "bg-emerald-100 text-emerald-700"}`}
+                  className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${recharge.source === "SAISIE_MANUELLE" ? "bg-amber-500/10 text-foreground" : "bg-brand-blue-ink/10 text-foreground"}`}
                 >
                   {recharge.source === "SAISIE_MANUELLE"
                     ? "REVENDEUR"
                     : "PAIEMENT EN LIGNE"}
                 </span>
-                <span className="text-xs text-slate-500">
+                <span className="text-xs text-muted-foreground">
                   {recharge.applied_at
-                    ? new Date(recharge.applied_at).toLocaleDateString("fr-FR")
+                    ? new Date(recharge.applied_at).toLocaleDateString(intlLocale())
                     : ""}
                 </span>
               </div>
-              <p className="mt-1 font-mono text-sm font-semibold text-slate-800">
+              <p className="mt-1 font-mono text-sm font-semibold text-foreground">
                 +{format(recharge.energy_kwh)} kWh{" "}
                 {recharge.status ? `· ${recharge.status}` : ""}
               </p>
@@ -2434,10 +1814,10 @@ function TransactionsPanel({
             <button
               onClick={() => download(recharge.id)}
               disabled={downloading === recharge.id}
-              className="flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+              className="flex shrink-0 items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted"
             >
               <Download className="h-3.5 w-3.5" />{" "}
-              {downloading === recharge.id ? "…" : "Reçu PDF"}
+              {downloading === recharge.id ? "…" : t("Reçu PDF")}
             </button>
           </div>
         ))}
@@ -2468,7 +1848,7 @@ function BudgetPanel({
     if (!token) return;
     const parsed = Number(value);
     if (!Number.isFinite(parsed) || parsed <= 0) {
-      setMsg({ kind: "error", text: "Plafond invalide." });
+      setMsg({ kind: "error", text: t("Indiquez un plafond supérieur à 0 kWh.") });
       return;
     }
     setBusy(true);
@@ -2477,54 +1857,47 @@ function BudgetPanel({
       const result = await updateBudget(token, parsed);
       setMsg({
         kind: "ok",
-        text: `Plafond défini à ${format(result.limit_kwh)} kWh.`,
+        text: t("Plafond défini à {kwh} kWh.", { kwh: format(result.limit_kwh) }),
       });
       onDone();
     } catch (cause) {
       setMsg({
         kind: "error",
         text:
-          cause instanceof Error ? cause.message : "Mise à jour impossible.",
+          cause instanceof Error ? cause.message : t("Mise à jour impossible."),
       });
     } finally {
       setBusy(false);
     }
   };
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+    <div className="vse-card rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5">
       <div className="flex items-center justify-between">
         <h2 className="flex items-center gap-2 text-lg font-semibold">
-          <ShieldCheck className="h-5 w-5 text-emerald-600" /> Mode budget
-        </h2>
+          <ShieldCheck className="h-5 w-5 text-brand-blue-ink" />{t("Mode budget")}</h2>
         {over && (
-          <span className="rounded-full bg-red-100 px-2.5 py-1 text-[10px] font-bold text-red-700">
-            DÉPASSÉ
+          <span className="rounded-full border border-amber-500/40 bg-card px-2.5 py-1 text-[10px] font-bold text-foreground">
+            {t("DÉPASSÉ")}
           </span>
         )}
       </div>
       <div className="mt-3">
-        <div className="flex justify-between text-xs text-slate-500">
-          <span>{format(used)} kWh utilisés</span>
-          <span>{limit > 0 ? `${percent}% du plafond` : "aucun plafond"}</span>
+        <div className="flex justify-between text-xs text-muted-foreground">
+          <span>{t("{kwh} kWh utilisés", { kwh: format(used) })}</span>
+          <span>{limit > 0 ? t("{percent} % du plafond", { percent }) : t("aucun plafond")}</span>
         </div>
-        <div className="mt-1 h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
+        <div className="mt-1 h-2.5 w-full overflow-hidden rounded-full bg-muted">
           <div
-            className={`h-full rounded-full transition-all ${over ? "bg-red-500" : percent >= 80 ? "bg-amber-500" : "bg-emerald-500"}`}
+            className={`h-full rounded-full transition-all ${over ? "bg-amber-500" : percent >= 80 ? "bg-amber-500" : "bg-brand-blue"}`}
             style={{ width: `${percent}%` }}
           />
         </div>
         {over ? (
-          <p className="mt-2 text-xs text-red-600">
-            Vous avez dépassé votre plafond de consommation.
-          </p>
+          <p className="mt-2 text-xs text-foreground">{t("Vous avez dépassé votre plafond de consommation.")}</p>
         ) : percent >= 80 ? (
-          <p className="mt-2 text-xs text-amber-600">
-            Attention, vous approchez de votre plafond.
-          </p>
+          <p className="mt-2 text-xs text-foreground">{t("Attention, vous approchez de votre plafond.")}</p>
         ) : (
-          <p className="mt-2 text-xs text-slate-500">
-            Vous serez alerté en cas de dépassement.
-          </p>
+          <p className="mt-2 text-xs text-muted-foreground">{t("Vous serez alerté en cas de dépassement.")}</p>
         )}
       </div>
       <div className="mt-3 flex gap-2">
@@ -2533,21 +1906,23 @@ function BudgetPanel({
           onChange={e => setValue(e.target.value)}
           type="number"
           min="1"
-          placeholder="Plafond (kWh)"
+          placeholder={t("Plafond (kWh)")}
+          aria-label={t("Plafond (kWh)")}
+          inputMode="decimal"
+          aria-invalid={msg?.kind === "error"}
           className="h-10"
         />
         <Button
           type="button"
           disabled={busy}
           onClick={save}
-          className="h-10 bg-emerald-600 hover:bg-emerald-700"
-        >
-          Définir
-        </Button>
+          className="h-10 bg-brand-blue hover:brightness-95"
+        >{t("Définir")}</Button>
       </div>
       {msg && (
         <p
-          className={`mt-2 text-xs ${msg.kind === "ok" ? "text-emerald-600" : "text-red-600"}`}
+          role={msg.kind === "error" ? "alert" : "status"}
+          className={`mt-2 text-xs ${msg.kind === "error" ? "text-destructive" : "text-foreground"}`}
         >
           {msg.text}
         </p>
@@ -2564,7 +1939,7 @@ function Dashboard({
   exit: () => void;
   preview?: boolean;
 }) {
-  const { data, isLoading, error, refresh } = useDjangoDashboard(
+  const { data, isLoading, error, refresh, updatedAt } = useDjangoDashboard(
     subscriber.accessToken,
     preview
   );
@@ -2575,27 +1950,61 @@ function Dashboard({
     "ON" | "OFF" | null
   >(null);
   const [search, setSearch] = useState("");
-  const [showAlerts, setShowAlerts] = useState(false);
-  const [activeNav, setActiveNav] = useState("Tableau de bord");
+  const [activeView, setActiveView] = useState<NavId>("dashboard");
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [period, setPeriod] = useState<PeriodKey>("24h");
+  const [customFrom, setCustomFrom] = useState("");
+  const [customTo, setCustomTo] = useState("");
   const [showAllAlerts, setShowAllAlerts] = useState(false);
   const [ackBusy, setAckBusy] = useState<number | null>(null);
   const [alertError, setAlertError] = useState("");
   useEffect(() => {
     if (!data?.relay_command) setOptimisticCommand(null);
   }, [data?.relay_command]);
+  // Appareils connectés et série de consommation de la période choisie.
+  // Déclarés avant le retour anticipé : l'ordre des hooks reste stable.
+  const devicesQuery = useDjangoDevices(subscriber.accessToken, preview);
+  const consumptionQuery = useDjangoConsumption(
+    subscriber.accessToken,
+    period,
+    customFrom,
+    customTo,
+    preview
+  );
+  const { theme, toggle: toggleTheme } = useTheme();
+  // Ancre demandée depuis une sous-rubrique de la barre latérale : on fait
+  // défiler la page jusqu'à la section visée, après le rendu.
+  const [anchorRequest, setAnchorRequest] = useState<{
+    id: string;
+    nonce: number;
+  } | null>(null);
+  useEffect(() => {
+    if (!anchorRequest) return;
+    const handle = window.requestAnimationFrame(() => {
+      document
+        .getElementById(anchorRequest.id)
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    return () => window.cancelAnimationFrame(handle);
+  }, [anchorRequest]);
   if (isLoading || !data) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background p-6 text-center font-mono text-sm text-slate-500">
+      <div className="flex min-h-screen items-center justify-center bg-background p-6 text-center text-sm text-muted-foreground">
         {error ? (
-          <div>
+          <div role="alert" className="max-w-sm">
             <AlertTriangle className="mx-auto mb-3 text-amber-500" />
-            <p>{error.message}</p>
-            <Button className="mt-5" variant="outline" onClick={exit}>
-              Retour à l’accueil
-            </Button>
+            <p className="font-semibold text-foreground">{t("Tableau de bord indisponible")}</p>
+            <p className="mt-1">{error.message}</p>
+            <div className="mt-5 flex flex-wrap justify-center gap-2">
+              <Button onClick={refresh}>{t("Réessayer")}</Button>
+              <Button variant="outline" onClick={exit}>{t("Retour à l’accueil")}</Button>
+            </div>
           </div>
         ) : (
-          "INITIALISATION DU POSTE DE CONTRÔLE…"
+          <div role="status" className="flex flex-col items-center gap-3">
+            <Loader2 className="h-6 w-6 animate-spin text-brand-blue-ink" />
+            {t("Chargement de votre tableau de bord…")}
+          </div>
         )}
       </div>
     );
@@ -2604,7 +2013,7 @@ function Dashboard({
   const pending =
     Boolean(optimisticCommand) || data.relay_command?.status === "PENDING";
   const demoTag = data.mode === "DEMO";
-  const t = data.telemetry;
+  const telemetry = data.telemetry;
   const spark = (arr: { kwh: number }[] | null | undefined) =>
     (arr ?? []).map(item => Number(item.kwh || 0));
   const daily = (data.consumption_daily ?? []).reduce(
@@ -2627,11 +2036,11 @@ function Dashboard({
         );
   const online = data.meter.device_status === "ONLINE";
   const signal = data.meter.signal_strength ?? 0;
-  const powerKw = Number(t.power) / 1000;
-  // Tarif réel renvoyé par l'API ; à défaut, déduit du solde (même taux kWh → US$).
-  const usdPerKwh =
-    data.tariff?.usd_per_kwh ??
-    (data.balance.kwh > 0 ? data.balance.usd / data.balance.kwh : 0);
+  const powerKw = Number(telemetry.power) / 1000;
+  // Tarif réel renvoyé par l'API ; à défaut, déduit du solde (même taux kWh → FC).
+  const cdfPerKwh =
+    data.tariff?.cdf_per_kwh ??
+    (data.balance.kwh > 0 ? data.balance.cdf / data.balance.kwh : 0);
   const lastSeen = (() => {
     if (!data.last_telemetry_at) return "inconnue";
     const seconds = Math.max(
@@ -2643,7 +2052,7 @@ function Dashboard({
     if (seconds < 60) return `il y a ${seconds} s`;
     if (seconds < 3600) return `il y a ${Math.round(seconds / 60)} min`;
     if (seconds < 86400) return `il y a ${Math.round(seconds / 3600)} h`;
-    return `le ${new Date(data.last_telemetry_at).toLocaleDateString("fr-FR")}`;
+    return `le ${new Date(data.last_telemetry_at).toLocaleDateString(intlLocale())}`;
   })();
   const submitRelay = async () => {
     setCommandError("");
@@ -2676,7 +2085,6 @@ function Dashboard({
       unit: "kWh",
       sub: "Aujourd'hui",
       icon: Bolt,
-      gradient: "from-emerald-600 to-teal-500",
       spark: spark(data.consumption_daily),
     },
     {
@@ -2685,39 +2093,35 @@ function Dashboard({
       unit: "kW",
       sub: "En temps réel",
       icon: Activity,
-      gradient: "from-sky-600 to-blue-500",
       spark: spark(data.consumption),
     },
     {
       label: "Tension",
-      value: format(t.voltage),
+      value: format(telemetry.voltage),
       unit: "V",
       sub:
-        t.voltage > 253
+        telemetry.voltage > 253
           ? "Surtension"
-          : t.voltage > 0 && t.voltage < 207
+          : telemetry.voltage > 0 && telemetry.voltage < 207
             ? "Sous-tension"
             : "Dans la plage normale",
       icon: GaugeIcon,
-      gradient: "from-orange-500 to-amber-400",
-      spark: spark(data.consumption),
+      spark: null,
     },
     {
       label: "Courant",
-      value: format(t.current),
+      value: format(telemetry.current),
       unit: "A",
-      sub: "En temps réel",
+      sub: "Mesure instantanée",
       icon: Zap,
-      gradient: "from-violet-600 to-purple-500",
-      spark: spark(data.consumption),
+      spark: null,
     },
     {
       label: "Coût estimé aujourd'hui",
-      value: format(daily * usdPerKwh),
-      unit: "$",
+      value: Math.round(daily * cdfPerKwh).toLocaleString(intlLocale()),
+      unit: "FC",
       sub: "Basé sur votre tarif",
       icon: CircleDollarSign,
-      gradient: "from-emerald-500 to-lime-500",
       spark: spark(data.consumption_weekly),
     },
   ];
@@ -2725,12 +2129,28 @@ function Dashboard({
   const peakHour = (data.consumption ?? []).reduce<{
     label: string;
     kwh: number;
-  } | null>((max, c) => (Number(c.kwh) > (max?.kwh ?? 0) ? c : max), null);
+  } | null>(
+    // Une heure estimée (énergie répartie sur un trou) n'est pas un pic mesuré.
+    (max, c) => (!c.estimated && Number(c.kwh) > (max?.kwh ?? 0) ? c : max),
+    null
+  );
   const balanceIsLow = (data.balance.kwh ?? 0) < 5;
-  const scrollToPanel = (id: string) =>
-    document
-      .getElementById(id)
-      ?.scrollIntoView({ behavior: "smooth", block: "center" });
+  // Navigation : chaque entrée affiche sa page dans le contenu principal.
+  const goTop = () => window.scrollTo({ top: 0, behavior: "smooth" });
+  // `target` : section précise visée depuis une sous-rubrique de la sidebar.
+  const setView = (id: NavId, target?: string) => {
+    setActiveView(id);
+    if (target) setAnchorRequest({ id: target, nonce: Date.now() });
+    else goTop();
+  };
+  const openPanel = (id: string) => {
+    const target = PANEL_TO_NAV[id];
+    if (target) setActiveView(target);
+    window.requestAnimationFrame(goTop);
+  };
+  // Un bloc n'est rendu que sur la page qui le déclare ; les autres sont masqués.
+  const viewCls = (block: string) =>
+    NAV_BY_ID[activeView].blocks.includes(block) ? "" : "hidden";
   const acknowledge = async (alertId: number) => {
     if (!subscriber.accessToken) return;
     setAckBusy(alertId);
@@ -2756,11 +2176,13 @@ function Dashboard({
         String(day.kwh),
       ]),
       [],
-      ["heure", "consommation_kwh", "recharge"],
+      ["date", "heure", "consommation_kwh", "recharge", "qualite"],
       ...(data.consumption ?? []).map(point => [
+        point.date ?? "",
         point.label,
-        String(point.kwh),
+        point.no_data ? "" : String(point.kwh),
         point.recharge ?? "",
+        point.no_data ? "aucune mesure" : point.estimated ? "estimee" : "mesuree",
       ]),
     ];
     const csv = rows
@@ -2790,9 +2212,9 @@ function Dashboard({
       [];
     for (const r of data.recharges ?? []) {
       const srcLabel =
-        r.source === "SAISIE_MANUELLE" ? "Revendeur" : "Paiement en ligne";
+        r.source === "SAISIE_MANUELLE" ? t("Revendeur") : t("Paiement en ligne");
       const date = r.applied_at
-        ? new Date(r.applied_at).toLocaleDateString("fr-FR")
+        ? new Date(r.applied_at).toLocaleDateString(intlLocale())
         : "";
       const hay =
         `${srcLabel} ${r.status ?? ""} ${r.energy_kwh} ${date} recharge facture token`.toLowerCase();
@@ -2805,7 +2227,7 @@ function Dashboard({
         });
     }
     for (const a of data.alerts ?? []) {
-      const kind = (a.kind ?? "").replace(/_/g, " ");
+      const kind = alertTitle(a.kind);
       const hay = `${kind} ${a.message ?? ""}`.toLowerCase();
       if (hay.includes(q))
         out.push({
@@ -2819,304 +2241,162 @@ function Dashboard({
   })();
   return (
     <div className="min-h-screen bg-background text-foreground">
-      {/* Sidebar */}
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col bg-slate-900 lg:flex">
-        <div className="flex items-center gap-3 px-5 py-5">
-          <img
-            src={assets.logo}
-            alt="Virunga Energies"
-            className="h-10 w-10 shrink-0 rounded-full object-contain"
-          />
+      {/* Navigation : barre laterale (bureau) et tiroir (mobile / tablette) */}
+      <AppShellNav
+        active={activeView}
+        onSelect={setView}
+        drawerOpen={drawerOpen}
+        onCloseDrawer={() => setDrawerOpen(false)}
+        footer={
           <div className="min-w-0">
-            <p className="truncate text-sm font-black tracking-[.16em] text-white">
-              VIRUNGA
+            <p className="truncate font-mono text-[11px] font-semibold text-slate-200">
+              {data.meter.id}
             </p>
-            <p className="text-[10px] tracking-[.14em] text-slate-400">
-              COMPTEUR INTELLIGENT
-            </p>
+            <p className="mt-1 text-[11px] leading-4 text-muted-foreground">{t("Compteur prépayé intelligent · Nord-Kivu.")}</p>
           </div>
-        </div>
-        <nav className="mt-2 flex-1 space-y-1 px-3">
-          {DASHBOARD_NAV.map(item => {
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.label}
-                aria-current={activeNav === item.label ? "page" : undefined}
-                onClick={() => {
-                  setActiveNav(item.label);
-                  scrollToPanel(NAV_TARGET[item.label] ?? "dashboard-main");
-                }}
-                className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${activeNav === item.label ? "bg-emerald-600 text-white" : "text-slate-300 hover:bg-slate-800 hover:text-white"}`}
-              >
-                <Icon className="h-4 w-4" />
-                <span className="flex-1 text-left">{item.label}</span>
-                {item.live && (
-                  <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-bold tracking-wide text-emerald-300">
-                    LIVE
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
-        <div className="mx-3 mb-5 rounded-xl bg-slate-800/70 p-4 text-center">
-          <p className="text-xs font-semibold text-white">Besoin d'aide ?</p>
-          <p className="mt-1 text-[11px] leading-4 text-slate-400">
-            Notre équipe support est disponible 24h/24 et 7j/7 en cas de besoin.
-          </p>
-        </div>
-      </aside>
+        }
+      />
       {/* Main */}
       <div className="lg:pl-64">
-        {/* Top bar */}
-        <header className="sticky top-0 z-30 border-b border-slate-200 bg-background/95 backdrop-blur">
-          <div className="mx-auto flex max-w-[1500px] items-center justify-between gap-4 px-4 py-3.5 sm:px-5 lg:px-8">
-            <div className="min-w-0">
-              <p className="truncate text-base font-bold">
-                Bonjour, {subscriber.firstName} {subscriber.lastName}{" "}
-                <span>👋</span>
-              </p>
-              <p className="truncate text-xs text-slate-500">
-                Voici un aperçu, en temps réel, de votre consommation.
-              </p>
-            </div>
-            <div className="relative hidden flex-1 max-w-md md:block">
-              <div className="flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-4 py-2 text-sm text-slate-400 focus-within:border-emerald-400 focus-within:bg-white">
-                <Search className="h-4 w-4 shrink-0" />
-                <input
-                  value={search}
-                  onChange={e => setSearch(e.target.value)}
-                  placeholder="Rechercher une recharge, une alerte…"
-                  className="w-full bg-transparent text-slate-700 outline-none placeholder:text-slate-400"
-                />
-                {search && (
-                  <button
-                    aria-label="Effacer la recherche"
-                    onClick={() => setSearch("")}
-                    className="shrink-0 text-slate-400 hover:text-slate-600"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                )}
-              </div>
-              {search.trim() && (
-                <div className="absolute left-0 right-0 top-full z-50 mt-2 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg">
-                  {searchResults.length === 0 ? (
-                    <p className="px-4 py-3 text-xs text-slate-400">
-                      Aucun résultat pour « {search.trim()} ».
-                    </p>
-                  ) : (
-                    searchResults.map((r, i) => (
-                      <button
-                        key={`${r.type}-${i}`}
-                        onClick={() => {
-                          scrollToPanel(r.target);
-                          setSearch("");
-                        }}
-                        className="flex w-full items-center justify-between gap-2 border-b border-slate-100 px-4 py-2.5 text-left hover:bg-slate-50"
-                      >
-                        <span className="min-w-0">
-                          <span className="block truncate text-sm font-medium text-slate-800">
-                            {r.title}
-                          </span>
-                          <span className="block truncate text-[11px] text-slate-500">
-                            {r.sub}
-                          </span>
-                        </span>
-                        <span className="shrink-0 rounded bg-emerald-100 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700">
-                          {r.type}
-                        </span>
-                      </button>
-                    ))
-                  )}
-                </div>
-              )}
-            </div>
-            <div className="flex items-center gap-3">
-              <span
-                className={`hidden items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold sm:flex ${online ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-red-200 bg-red-50 text-red-700"}`}
-              >
-                <span
-                  className={`h-2 w-2 rounded-full ${online ? "bg-emerald-500" : "bg-red-500"}`}
-                />
-                {online ? "En ligne" : "Déconnecté"}
-              </span>
-              <div className="relative">
-                <button
-                  aria-label="Notifications"
-                  onClick={() => setShowAlerts(v => !v)}
-                  className="relative rounded-full border border-slate-200 p-2 text-slate-500 hover:bg-slate-50"
-                >
-                  <BellRing className="h-4 w-4" />
-                  {alerts.length > 0 && (
-                    <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-red-500 text-[9px] font-bold text-white">
-                      {alerts.length}
-                    </span>
-                  )}
-                </button>
-                {showAlerts && (
-                  <div className="absolute right-0 top-full z-50 mt-2 w-80 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg">
-                    <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2.5">
-                      <p className="text-sm font-semibold text-slate-800">
-                        Notifications
-                      </p>
-                      {alerts.length > 0 && (
-                        <button
-                          onClick={() => {
-                            scrollToPanel("panel-alertes");
-                            setShowAlerts(false);
-                          }}
-                          className="text-[11px] font-medium text-emerald-700 hover:underline"
-                        >
-                          Voir tout
-                        </button>
-                      )}
-                    </div>
-                    <div className="max-h-72 overflow-y-auto">
-                      {alerts.length === 0 && (
-                        <p className="px-4 py-6 text-center text-xs text-slate-400">
-                          Aucune notification.
-                        </p>
-                      )}
-                      {alerts.map((alert, index) => (
-                        <div
-                          key={`${alert.kind}-${index}`}
-                          className="flex items-start gap-2 border-b border-slate-100 px-4 py-3"
-                        >
-                          <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
-                          <div className="min-w-0">
-                            <p className="text-xs font-semibold text-slate-800">
-                              {alert.kind.replace(/_/g, " ")}
-                            </p>
-                            <p className="mt-0.5 text-[11px] leading-4 text-slate-500">
-                              {alert.message}
-                            </p>
-                            <p className="mt-1 text-[10px] text-slate-400">
-                              {alert.created_at
-                                ? new Date(alert.created_at).toLocaleString(
-                                    "fr-FR"
-                                  )
-                                : ""}
-                            </p>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-              <ThemeToggle />
-              <Button
-                variant="outline"
-                className="h-9 border-slate-200 bg-white text-slate-600"
-                onClick={exit}
-              >
-                <LogOut className="mr-1 h-3.5 w-3.5" /> Se déconnecter
-              </Button>
-            </div>
-          </div>
-        </header>
+        {/* En-tete : application, page courante, recherche, notifications, profil */}
+        <AppHeader
+          pageLabel={t(NAV_BY_ID[activeView].label)}
+          pageHint={t(NAV_BY_ID[activeView].hint)}
+          online={online}
+          lastSeen={lastSeen}
+          alerts={alerts}
+          search={search}
+          onSearchChange={setSearch}
+          searchResults={searchResults}
+          onSelectResult={openPanel}
+          userName={`${subscriber.firstName} ${subscriber.lastName}`.trim()}
+          meterId={data.meter.id}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          onLogout={exit}
+          onOpenMenu={() => setDrawerOpen(true)}
+          onOpenAlerts={() => setView("alertes")}
+          onOpenSettings={() => setView("parametres")}
+        />
         <main
           id="dashboard-main"
-          className="mx-auto max-w-[1500px] px-4 py-6 sm:px-5 lg:px-8"
+          className="mx-auto max-w-[1500px] space-y-4 px-4 py-6 sm:px-5 lg:px-8"
         >
-          <div className="mb-5 flex flex-col justify-between gap-2 md:flex-row md:items-end">
-            <div>
-              <h1 className="text-2xl font-bold tracking-tight">
-                État du compteur et crédit prépayé
-              </h1>
-              <p className="mt-1 text-sm text-slate-500">
-                Tableau de bord abonné · actualisation toutes les 5 secondes ·{" "}
-                {demoTag ? "données de démonstration" : "données réelles"}
-              </p>
-            </div>
-            <div className="flex items-center gap-2 text-xs text-slate-500">
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-              <span className="font-mono">Flux signé / HMAC</span>
-            </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+            <p>
+              {demoTag ? t("Données de démonstration") : t("Données réelles")}
+              {updatedAt && (
+                <>
+                  {" · "}
+                  {t("mis à jour à {time}", { time: updatedAt.toLocaleTimeString(intlLocale(), { hour: "2-digit", minute: "2-digit", second: "2-digit" }) })}
+                </>
+              )}
+            </p>
+            <p className="flex items-center gap-1.5">
+              <ShieldCheck className="h-3.5 w-3.5 text-brand-blue-ink" />
+              <span className="font-mono">{t("Flux signé / HMAC")}</span>
+            </p>
           </div>
-          {/* KPI cards */}
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
+          {/* Serveur injoignable après un premier chargement : on le dit, au lieu d'afficher
+              des chiffres figés comme s'ils étaient à jour. Nouvel essai automatique. */}
+          {error && (
+            <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/50 bg-amber-500/10 p-3 text-xs text-foreground">
+              <p className="flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+                {t("Connexion au serveur interrompue : dernières données reçues affichées. Nouvel essai automatique…")}
+              </p>
+              <Button size="sm" variant="outline" className="h-9" onClick={refresh}>{t("Réessayer")}</Button>
+            </div>
+          )}
+          {/* Avis de l'exploitant (coupure programmée, maintenance) validés par l'administrateur */}
+          {(data.broadcasts?.length ?? 0) > 0 && (
+            <div className={`space-y-2 ${viewCls("broadcasts")}`} aria-live="polite">
+              {data.broadcasts!.map(item => (
+                <div
+                  key={item.id}
+                  className="flex gap-3 rounded-xl border border-border border-l-4 bg-card p-4 shadow-sm"
+                  style={{ borderLeftColor: item.kind === "COUPURE" ? "var(--viz-2)" : "var(--viz-1)" }}
+                >
+                  <Megaphone className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold">{item.title}</p>
+                    <p className="mt-1 whitespace-pre-line text-xs leading-5 text-muted-foreground">{item.body}</p>
+                    {item.starts_at && (
+                      <p className="mt-1.5 text-[11px] font-medium text-foreground">
+                        {new Date(item.starts_at).toLocaleString(intlLocale(), { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}
+                        {item.ends_at && ` → ${new Date(item.ends_at).toLocaleString(intlLocale(), { hour: "2-digit", minute: "2-digit" })}`}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          {/* Indicateurs clés */}
+          <div
+            id="blk-kpis"
+            className={`grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 ${viewCls("kpis")}`}
+          >
             {kpis.map(kpi => {
               const Icon = kpi.icon;
               return (
-                <div
+                <KpiCard
                   key={kpi.label}
-                  className={`relative overflow-hidden rounded-2xl bg-gradient-to-br ${kpi.gradient} p-4 text-white shadow-lg shadow-slate-200`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="text-[10px] font-bold uppercase tracking-[.16em] text-white/80">
-                      {kpi.label}
-                    </p>
-                    <Icon className="h-4 w-4 text-white/90" />
-                  </div>
-                  <p className="mt-4 font-mono text-2xl font-semibold">
-                    {kpi.value}
-                    <span className="ml-1 text-sm text-white/80">
-                      {kpi.unit}
-                    </span>
-                  </p>
-                  <div className="mt-3 flex items-end justify-between gap-2">
-                    <p className="text-[11px] text-white/80">{kpi.sub}</p>
-                    <Sparkline
-                      values={kpi.spark}
-                      stroke="#ffffff"
-                      fill="rgba(255,255,255,0.25)"
-                    />
-                  </div>
-                </div>
+                  label={kpi.label}
+                  value={kpi.value}
+                  unit={kpi.unit}
+                  sub={kpi.sub}
+                  icon={<Icon className="h-3.5 w-3.5" />}
+                  sparkline={
+                    kpi.spark ? (
+                      <Sparkline
+                        values={kpi.spark}
+                        stroke="var(--brand-blue-ink)"
+                        fill="var(--brand-blue-wash)"
+                      />
+                    ) : undefined
+                  }
+                />
               );
             })}
           </div>
-          {/* Dispatch row */}
-          <div className="mt-4 grid gap-4 xl:grid-cols-3">
+          {/* Rangée principale : courbe temps réel, état du compteur, alertes */}
+          <div
+            className={`grid gap-4 ${
+              viewCls("live") === ""
+                ? "xl:grid-cols-3"
+                : viewCls("meter") === "" && viewCls("alerts") === ""
+                  ? "md:grid-cols-2"
+                  : ""
+            }`}
+          >
             {/* Live chart */}
             <div
               id="panel-live"
-              className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm xl:col-span-2"
+              className={`vse-card rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5 xl:col-span-2 ${viewCls("live")}`}
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <p className="text-[10px] font-bold uppercase tracking-[.18em] text-slate-400">
-                    Dernières 24 h · par heure
-                  </p>
+                  <p className="text-[10px] font-semibold uppercase tracking-[.16em] text-muted-foreground">{t("Dernières 24 h · par heure")}</p>
                   <h2 className="mt-1 flex items-center gap-2 text-lg font-semibold">
-                    Consommation en temps réel{" "}
-                    <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700">
-                      LIVE
-                    </span>
+                    {t("Consommation en temps réel")}{" "}
+                    <StatusBadge tone="success">{t("En direct")}</StatusBadge>
                   </h2>
                 </div>
-                <div className="flex flex-wrap justify-end gap-2 text-[11px] font-medium text-slate-500">
+                <div className="flex flex-wrap justify-end gap-2 text-[11px] font-medium text-muted-foreground">
                   <span className="flex items-center gap-1">
-                    <span className="h-2 w-2 rounded-full bg-emerald-500" />{" "}
-                    Énergie
+                    <span className="h-0.5 w-3 rounded-full bg-brand-blue-ink" />{" "}
+                    {t("Énergie (kWh / heure)")}
                   </span>
                   <span className="flex items-center gap-1">
-                    <span className="h-2 w-2 rounded-full bg-amber-500" />{" "}
-                    Recharge
+                    <span className="h-2 w-2 rounded-full" style={{ background: "var(--viz-2)" }} />{" "}
+                    {t("Recharge")}
                   </span>
-                </div>
-              </div>
-              <div className="mt-4 grid grid-cols-3 gap-3">
-                <div className="rounded-lg bg-slate-50 p-2 text-center">
-                  <p className="text-[10px] text-slate-400">Puissance</p>
-                  <p className="font-mono text-sm font-semibold text-slate-700">
-                    {format(powerKw)} kW
-                  </p>
-                </div>
-                <div className="rounded-lg bg-slate-50 p-2 text-center">
-                  <p className="text-[10px] text-slate-400">Tension</p>
-                  <p className="font-mono text-sm font-semibold text-slate-700">
-                    {format(t.voltage)} V
-                  </p>
-                </div>
-                <div className="rounded-lg bg-slate-50 p-2 text-center">
-                  <p className="text-[10px] text-slate-400">Courant</p>
-                  <p className="font-mono text-sm font-semibold text-slate-700">
-                    {format(t.current)} A
-                  </p>
+                  {data.consumption.some(point => point.estimated) && (
+                    <span className="flex items-center gap-1" title={t("Relevés manquants : énergie mesurée répartie sur la période")}>
+                      <span className="h-2.5 w-3 rounded-sm bg-muted-foreground/20" /> {t("Estimé")}
+                    </span>
+                  )}
                 </div>
               </div>
               <div className="mt-4">
@@ -3127,76 +2407,74 @@ function Dashboard({
             <div className="space-y-4">
               <div
                 id="panel-compteur"
-                className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+                className={`vse-card rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5 ${viewCls("meter")}`}
               >
-                <div className="flex items-center justify-between">
-                  <h2 className="text-lg font-semibold">État du compteur</h2>
-                  <span
-                    className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${online ? "bg-emerald-100 text-emerald-700" : "bg-red-100 text-red-700"}`}
-                  >
-                    {online ? "En ligne" : "Hors ligne"}
-                  </span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-lg font-semibold">{t("État du compteur")}</h2>
+                  <StatusBadge tone={online ? "success" : "neutral"}>
+                    {online ? t("En ligne") : t("Hors ligne")}
+                  </StatusBadge>
                 </div>
                 <div className="mt-4 flex items-center gap-4">
-                  <div className="relative flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-slate-800 to-slate-900 text-white">
+                  <div className="relative flex h-20 w-20 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-slate-800 to-slate-900 text-white">
                     <Power className="h-8 w-8" />
-                    <span className="absolute bottom-1.5 right-1.5 h-2.5 w-2.5 rounded-full bg-emerald-400" />
+                    <span className="absolute bottom-1.5 right-1.5 h-2.5 w-2.5 rounded-full bg-brand-blue" />
                   </div>
                   <div className="min-w-0">
-                    <p className="text-xs text-slate-500">ID Compteur</p>
+                    <p className="text-xs text-muted-foreground">{t("ID Compteur")}</p>
                     <p className="font-mono text-sm font-semibold">
                       {data.meter.id}
                     </p>
-                    <p className="mt-1 text-xs text-slate-500">
-                      Mode :{" "}
-                      <span className="font-medium text-slate-700">
-                        Prépayé
-                      </span>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {t("Mode :")}{" "}
+                      <span className="font-medium text-foreground">{t("Prépayé")}</span>
                     </p>
-                    <p className="mt-0.5 flex items-center gap-1 text-xs text-slate-500">
-                      <Clock3 className="h-3 w-3" /> Dernière communication{" "}
+                    <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
+                      <Clock3 className="h-3 w-3" /> {t("Dernière communication")}{" "}
                       {lastSeen}
                     </p>
                   </div>
                 </div>
-                <div className="mt-4 grid grid-cols-2 gap-2 text-xs text-slate-500">
+                <div className="mt-4 grid grid-cols-2 gap-2 text-xs text-muted-foreground">
                   <span className="flex items-center gap-1.5">
-                    <Wifi className="h-3.5 w-3.5 text-emerald-600" /> Signal{" "}
+                    <Wifi className="h-3.5 w-3.5 text-brand-blue-ink" /> Signal{" "}
                     {signal}%
                   </span>
                   <span className="flex items-center gap-1.5">
-                    <Cpu className="h-3.5 w-3.5 text-slate-400" />{" "}
+                    <Cpu className="h-3.5 w-3.5 text-muted-foreground" />{" "}
                     {data.meter.firmware_version}
                   </span>
                 </div>
                 {/* Relay control (kept for the project contract) */}
-                <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
-                  <div className="flex items-center justify-between gap-2">
+                <div className="mt-4 rounded-xl border border-border bg-muted p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
-                        Relais / Alimentation
+                      <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                        {t("Relais / Alimentation")}
                       </p>
-                      <p
-                        className={`mt-0.5 text-sm font-semibold ${relayOn ? "text-emerald-700" : "text-red-600"}`}
-                      >
+                      <p className="mt-0.5 flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                        <span
+                          aria-hidden
+                          className={`h-1.5 w-1.5 shrink-0 rounded-full ${relayOn ? "bg-brand-blue" : "bg-amber-500"}`}
+                        />
                         {pending
-                          ? "COMMANDE EN ATTENTE"
+                          ? t("COMMANDE EN ATTENTE")
                           : relayOn
-                            ? "Alimentation active"
-                            : "Alimentation coupée"}
+                            ? t("Alimentation active")
+                            : t("Alimentation coupée")}
                       </p>
                     </div>
                     <Button
                       disabled={submittingCommand || pending}
                       onClick={() => setConfirm(true)}
-                      className="h-9 bg-red-600 hover:bg-red-700"
-                      variant={relayOn ? "default" : "secondary"}
+                      className="h-9 bg-amber-500 text-brand-navy hover:brightness-90"
+                      variant="secondary"
                     >
-                      {relayOn ? "Demander l’isolement" : "Rétablir le courant"}
+                      {relayOn ? t("Demander l’isolement") : t("Rétablir le courant")}
                     </Button>
                   </div>
                   {commandError && (
-                    <p className="mt-2 rounded-md border border-red-200 bg-red-50 p-2 text-xs text-red-700">
+                    <p className="mt-2 rounded-md border border-amber-500/40 bg-card p-2 text-xs text-foreground">
                       {commandError}
                     </p>
                   )}
@@ -3204,29 +2482,29 @@ function Dashboard({
               </div>
               <div
                 id="panel-alertes"
-                className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+                className={`vse-card rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5 ${viewCls("alerts")}`}
               >
                 <div className="flex items-center justify-between">
-                  <h2 className="text-lg font-semibold">Alertes récentes</h2>
+                  <h2 className="text-lg font-semibold">{t("Alertes récentes")}</h2>
                   {alerts.length > 3 && (
                     <button
+                      type="button"
+                      aria-expanded={showAllAlerts}
                       onClick={() => setShowAllAlerts(value => !value)}
-                      className="text-xs font-medium text-emerald-700 hover:underline"
+                      className="-my-2 inline-flex min-h-10 items-center px-1 text-xs font-medium text-foreground hover:underline lg:min-h-0"
                     >
                       {showAllAlerts
-                        ? "Réduire"
-                        : `Voir tout (${alerts.length})`}
+                        ? t("Réduire")
+                        : `${t("Voir tout")} (${alerts.length})`}
                     </button>
                   )}
                 </div>
                 <div className="mt-3">
-                  <CreditLevel credit={data.credit} />
+                  <CreditLevel credit={data.credit} balance={data.balance} />
                 </div>
                 <div className="mt-3 space-y-2" aria-live="polite">
                   {alerts.length === 0 && (
-                    <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-500">
-                      Aucune alerte récente.
-                    </p>
+                    <p className="rounded-lg bg-muted p-3 text-xs text-muted-foreground">{t("Aucune alerte récente.")}</p>
                   )}
                   {(showAllAlerts ? alerts : alerts.slice(0, 3)).map(
                     (alert, index) => (
@@ -3242,7 +2520,7 @@ function Dashboard({
                           )}
                           <div>
                             <p className="text-xs font-semibold">
-                              {alert.kind.replace(/_/g, " ")}
+                              {alertTitle(alert.kind)}
                             </p>
                             <p className="mt-0.5 text-[11px] leading-4 opacity-90">
                               {alert.message}
@@ -3253,7 +2531,7 @@ function Dashboard({
                           <span className="text-[10px] opacity-70">
                             {alert.created_at
                               ? new Date(alert.created_at).toLocaleTimeString(
-                                  "fr-FR",
+                                  intlLocale(),
                                   { hour: "2-digit", minute: "2-digit" }
                                 )
                               : ""}
@@ -3262,9 +2540,10 @@ function Dashboard({
                             <button
                               disabled={ackBusy === alert.id}
                               onClick={() => acknowledge(alert.id as number)}
-                              className="rounded-md border border-current/30 px-1.5 py-0.5 text-[10px] font-semibold hover:bg-white/60"
+                              type="button"
+                              className="inline-flex min-h-10 items-center rounded-md border border-current/30 px-3 py-1 text-xs font-semibold hover:bg-card/60 disabled:opacity-60 lg:min-h-7 lg:px-2 lg:text-[10px]"
                             >
-                              {ackBusy === alert.id ? "…" : "Marquer lue"}
+                              {ackBusy === alert.id ? t("Enregistrement…") : t("Marquer lue")}
                             </button>
                           )}
                         </div>
@@ -3272,44 +2551,44 @@ function Dashboard({
                     )
                   )}
                   {alertError && (
-                    <p className="text-xs text-red-600">{alertError}</p>
+                    <p className="text-xs text-foreground">{alertError}</p>
                   )}
                 </div>
               </div>
             </div>
           </div>
-          {/* Donuts + Historique + Prévision */}
-          <div className="mt-4 grid gap-4 xl:grid-cols-3">
-            <div id="panel-consommation" className="xl:col-span-2">
+          {/* Répartition, historique et prévision */}
+          <div
+            className={`grid gap-4 ${viewCls("consommation") === "" ? "xl:grid-cols-3" : ""}`}
+          >
+            <div
+              id="panel-consommation"
+              className={`xl:col-span-2 ${viewCls("consommation")}`}
+            >
               <ConsumptionBreakdown data={data} />
             </div>
             <div className="space-y-4">
               <div
                 id="panel-rapport"
-                className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+                className={`vse-card rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5 ${viewCls("historique")}`}
               >
-                <p className="text-[10px] font-bold uppercase tracking-[.18em] text-slate-400">
-                  Historique
-                </p>
-                <h2 className="mt-1 text-lg font-semibold">7 derniers jours</h2>
+                <p className="text-[10px] font-semibold uppercase tracking-[.16em] text-muted-foreground">{t("Historique")}</p>
+                <h2 className="mt-1 text-lg font-semibold">{t("Relevés jour par jour")}</h2>
                 <div className="mt-4">
                   <WeeklyBars series={data.consumption_weekly ?? []} />
                 </div>
                 <button
                   onClick={downloadReport}
-                  className="mt-2 flex items-center gap-1 text-xs font-semibold text-emerald-700 underline underline-offset-4"
+                  className="mt-2 flex min-h-6 items-center gap-1 text-xs font-semibold text-foreground underline underline-offset-4"
                 >
-                  <Download className="h-3.5 w-3.5" /> Télécharger le rapport
-                  (CSV)
-                </button>
+                  <Download className="h-3.5 w-3.5" />{t("Télécharger le rapport (CSV)")}</button>
               </div>
-              <div className="rounded-2xl border border-slate-200 bg-white p-5 text-center shadow-sm">
-                <p className="text-[10px] font-bold uppercase tracking-[.18em] text-slate-400">
-                  Prévision
-                </p>
-                <h2 className="mt-1 text-lg font-semibold">
-                  Prévision & Solde
-                </h2>
+              <div
+                id="blk-prevision"
+                className={`vse-card rounded-xl border border-border bg-card p-5 text-center shadow-sm ${viewCls("prevision")}`}
+              >
+                <p className="text-[10px] font-semibold uppercase tracking-[.16em] text-muted-foreground">{t("Prévision")}</p>
+                <h2 className="mt-1 text-lg font-semibold">{t("Prévision & Solde")}</h2>
                 <div className="mt-3">
                   <Gauge
                     ratio={balanceRatio}
@@ -3317,102 +2596,44 @@ function Dashboard({
                     sub="avant l'épuisement du solde"
                   />
                 </div>
-                <p className="mt-2 text-xs text-slate-500">
-                  Consommation moyenne{" "}
-                  <span className="font-mono font-semibold text-slate-700">
-                    {format(avgDaily, 1)} kWh/jour
+                <p className="mt-2 text-xs text-muted-foreground">
+                  {t("Consommation moyenne")}{" "}
+                  <span className="font-semibold tabular-nums text-foreground">
+                    {format(avgDaily, 1)} {t("kWh/jour")}
                   </span>
                 </p>
               </div>
             </div>
           </div>
-          {/* Actions rapides */}
-          <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <h2 className="text-lg font-semibold">Actions rapides</h2>
-            <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
-              {[
-                {
-                  label: "Recharger",
-                  sub: "Ajouter des kWh",
-                  icon: RefreshCw,
-                  tone: "bg-emerald-100 text-emerald-700",
-                },
-                {
-                  label: "Historique",
-                  sub: "Voir les données",
-                  icon: History,
-                  tone: "bg-sky-100 text-sky-700",
-                },
-                {
-                  label: "Factures",
-                  sub: "Télécharger PDF",
-                  icon: FileText,
-                  tone: "bg-violet-100 text-violet-700",
-                },
-                {
-                  label: "Paramètres",
-                  sub: "Gérer le compte",
-                  icon: Settings,
-                  tone: "bg-amber-100 text-amber-700",
-                },
-              ].map(action => {
-                const Icon = action.icon;
-                return (
-                  <button
-                    key={action.label}
-                    onClick={() =>
-                      scrollToPanel(
-                        action.label === "Recharger"
-                          ? "panel-recharges"
-                          : action.label === "Historique" ||
-                              action.label === "Factures"
-                            ? "panel-transactions"
-                            : "panel-notifications"
-                      )
-                    }
-                    className="flex items-center gap-3 rounded-xl border border-slate-200 p-3 text-left hover:bg-slate-50"
-                  >
-                    <span
-                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${action.tone}`}
-                    >
-                      <Icon className="h-5 w-5" />
-                    </span>
-                    <span className="min-w-0">
-                      <p className="truncate text-sm font-semibold">
-                        {action.label}
-                      </p>
-                      <p className="truncate text-xs text-slate-500">
-                        {action.sub}
-                      </p>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-          {/* Rechargement, transactions, budget & agent IA */}
-          <div className="mt-4 grid gap-4 xl:grid-cols-2">
-            <div id="panel-recharges">
-              <PaymentPanel
+          {/* Rechargement, transactions, budget et agent IA */}
+          <div
+            className={`grid gap-4 ${viewCls("recharges") === "" ? "xl:grid-cols-2" : ""}`}
+          >
+            <div id="panel-recharges" className={viewCls("recharges")}>
+              <RechargePanel
                 token={subscriber.accessToken}
                 onDone={refresh}
                 cdfPerUsd={data.cdf_per_usd}
+                cdfPerKwh={data.tariff?.cdf_per_kwh}
               />
             </div>
-            <div id="panel-transactions">
+            <div id="panel-transactions" className={viewCls("transactions")}>
               <TransactionsPanel data={data} token={subscriber.accessToken} />
             </div>
-            <div id="panel-budget">
+            <div id="panel-budget" className={viewCls("budget")}>
               <BudgetPanel
                 data={data}
                 token={subscriber.accessToken}
                 onDone={refresh}
               />
             </div>
-            <div id="panel-assistant">
+            <div id="panel-assistant" className={viewCls("assistant")}>
               <AssistantPanel token={subscriber.accessToken} />
             </div>
-            <div id="panel-notifications" className="xl:col-span-2">
+            <div
+              id="panel-notifications"
+              className={`xl:col-span-2 ${viewCls("notifications")}`}
+            >
               <NotificationsPanel
                 token={subscriber.accessToken}
                 channels={data.notifications}
@@ -3420,96 +2641,141 @@ function Dashboard({
               />
             </div>
           </div>
-          {/* Footer : technologies + statut */}
-          <div className="mt-4 grid gap-4 md:grid-cols-2">
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-              <h3 className="text-sm font-semibold text-slate-500">
-                Conseils pour économiser
-              </h3>
-              <div className="mt-3 space-y-2 text-xs leading-5 text-slate-600">
+          {/* Programme d'énergie : l'abonné fixe lui-même le kWh qu'il veut utiliser */}
+          <div className={`mt-4 ${viewCls("programme")}`}>
+            <EnergyPlanPanel
+              token={subscriber.accessToken}
+              onDone={refresh}
+            />
+          </div>
+          {/* Courbe de la période choisie */}
+          <div className={`mt-4 ${viewCls("charts")}`}>
+            <SectionCard
+              id="panel-charts"
+              eyebrow="Analyse par période"
+              icon={<BarChart3 className="h-4 w-4" />}
+              title={t("Courbe de consommation")}
+              hint="Choisissez une période : la courbe et le total sont recalculés à partir des relevés du compteur."
+              actions={
+                <span className="text-xs text-muted-foreground">
+                  Total{" "}
+                  <span className="font-semibold tabular-nums text-foreground">
+                    {format(consumptionQuery.data?.total_kwh ?? 0)} kWh
+                  </span>
+                </span>
+              }
+              bodyClassName="space-y-4"
+            >
+              <PeriodTabs
+                value={period}
+                onChange={setPeriod}
+                from={customFrom}
+                to={customTo}
+                onRangeChange={(nextFrom: string, nextTo: string) => {
+                  setCustomFrom(nextFrom);
+                  setCustomTo(nextTo);
+                }}
+              />
+              {period === "custom" && (!customFrom || !customTo) && (
+                <p className="text-xs text-muted-foreground">{t("Renseignez les deux dates pour afficher la période personnalisée.")}</p>
+              )}
+              {consumptionQuery.isLoading && (
+                <div className="flex items-center justify-center gap-2 py-10 text-xs text-muted-foreground">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />{t("Chargement de la période…")}</div>
+              )}
+              {!consumptionQuery.isLoading &&
+                consumptionQuery.error &&
+                (consumptionQuery.data?.points?.length ?? 0) === 0 && (
+                  <EmptyState
+                    title={t("Période indisponible")}
+                    description={consumptionQuery.error.message}
+                    compact
+                  />
+                )}
+              {!consumptionQuery.isLoading &&
+                (consumptionQuery.data?.points?.length ?? 0) > 0 &&
+                (consumptionQuery.data?.total_kwh ?? 0) === 0 && (
+                  <EmptyState
+                    title={t("Aucune consommation enregistrée sur cette période")}
+                    description={t("Le compteur n'a transmis aucun relevé exploitable pour ces dates. La courbe s'affichera dès la première télémétrie.")}
+                    compact
+                  />
+                )}
+              {!consumptionQuery.isLoading &&
+                (consumptionQuery.data?.total_kwh ?? 0) > 0 &&
+                (consumptionQuery.data?.granularity === "hour" ? (
+                  <LiveChart series={consumptionQuery.data?.points ?? []} />
+                ) : (
+                  <WeeklyBars series={consumptionQuery.data?.points ?? []} />
+                ))}
+            </SectionCard>
+          </div>
+          {/* Appareils connectés */}
+          <div id="blk-devices" className={`mt-4 ${viewCls("devices")}`}>
+            <DevicesPanel
+              snapshot={devicesQuery.data}
+              isLoading={devicesQuery.isLoading}
+              error={devicesQuery.error}
+            />
+          </div>
+          {/* Pied de page : conseils et statut du système */}
+          <div
+            id="blk-footer"
+            className={viewCls("footer")}
+          >
+            <div className="vse-card rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5">
+              <h3 className="text-sm font-semibold text-muted-foreground">{t("Conseils pour économiser")}</h3>
+              <div className="mt-3 space-y-2 text-xs leading-5 text-muted-foreground">
                 <p className="flex items-start gap-2">
-                  <Leaf className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                  Votre pic de consommation quotidien apparaît vers{" "}
+                  <Leaf className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand-blue-ink" />
+                  {t("Votre pic de consommation quotidien apparaît vers")}{" "}
                   <b>{peakHour?.label ?? "—"}</b> (
-                  {peakHour ? `${format(peakHour.kwh, 2)} kWh` : "n/a"}).
+                  {peakHour ? `${format(peakHour.kwh, 2)} kWh` : t("pas encore de données")}).
                 </p>
                 <p className="flex items-start gap-2">
-                  <TrendingUp className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                  Consommation moyenne : <b>{format(avgDaily, 1)} kWh/jour</b>.
+                  <TrendingUp className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand-blue-ink" />
+                  {t("Consommation moyenne :")} <b>{format(avgDaily, 1)} {t("kWh/jour")}</b>.
                 </p>
                 {balanceIsLow && (
                   <p className="flex items-start gap-2">
                     <Bolt className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" />
-                    Solde faible ({format(data.balance.kwh, 1)} kWh) : pensez à
-                    recharger.
+                    {t("Solde faible ({kwh} kWh) : pensez à recharger.", { kwh: format(data.balance.kwh, 1) })}
                   </p>
                 )}
                 <p className="flex items-start gap-2">
-                  <Bolt className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                  Le relais{" "}
+                  <Bolt className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand-blue-ink" />
                   {relayOn
-                    ? "est actif : votre compteur fonctionne normalement."
-                    : "est coupé : rétablissez le solde pour reprendre la fourniture."}
+                    ? t("Le relais est actif : votre compteur fonctionne normalement.")
+                    : t("Le relais est coupé : rétablissez le solde pour reprendre la fourniture.")}
                 </p>
               </div>
             </div>
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-              <h3 className="text-sm font-semibold text-slate-500">
-                Statut du système
-              </h3>
-              <div className="mt-3 grid grid-cols-2 gap-3 text-xs">
-                <span className="flex items-center gap-1.5 text-slate-600">
-                  <CircleCheck
-                    className={`h-3.5 w-3.5 ${online ? "text-emerald-600" : "text-red-500"}`}
-                  />{" "}
-                  Compteur {online ? "en ligne" : "hors ligne"}
-                </span>
-                <span className="flex items-center gap-1.5 text-slate-600">
-                  <RefreshCw className="h-3.5 w-3.5 text-emerald-600" /> Mise à
-                  jour : 5 s
-                </span>
-                <span className="flex items-center gap-1.5 text-slate-600">
-                  <Timer className="h-3.5 w-3.5 text-emerald-600" /> Signal GSM{" "}
-                  {signal}%
-                </span>
-                <span className="flex items-center gap-1.5 text-slate-600">
-                  <LockKeyhole className="h-3.5 w-3.5 text-emerald-600" />{" "}
-                  Sécurité chiffrée
-                </span>
-              </div>
-            </div>
           </div>
-          <p className="mt-6 pb-4 text-center text-xs text-slate-400">
-            © 2026 Virunga Energies · Compteur intelligent v1.0.0 · Sécurisé
-            avec SSL
-          </p>
+          <p className="mt-6 pb-4 text-center text-xs text-muted-foreground">{t("© 2026 Virunga Smart Energy · Compteur intelligent v1.0.0")}</p>
         </main>
       </div>
       {/* Confirmation dialog for the relay command */}
       <Dialog open={confirm} onOpenChange={setConfirm}>
-        <DialogContent className="rounded-xl border-slate-200 p-0 sm:max-w-md">
+        <DialogContent className="rounded-xl border-border p-0 sm:max-w-md">
           <div className="p-6">
             <DialogHeader>
-              <DialogTitle className="text-xl font-bold">
-                Confirmer la demande relais
-              </DialogTitle>
-              <DialogDescription>
-                Cette action enverra une commande au compteur intelligent.
-              </DialogDescription>
+              <DialogTitle className="text-xl font-bold">{t("Confirmer la demande relais")}</DialogTitle>
+              <DialogDescription>{t("Cette action enverra une commande au compteur intelligent.")}</DialogDescription>
             </DialogHeader>
             <DialogFooter className="mt-6">
               <Button
                 disabled={submittingCommand}
                 onClick={submitRelay}
+                variant="secondary"
                 className={
                   relayOn
-                    ? "bg-red-600 hover:bg-red-700"
-                    : "bg-emerald-600 hover:bg-emerald-700"
+                    ? "bg-amber-500 text-brand-navy hover:brightness-90"
+                    : "bg-brand-blue text-white hover:brightness-95"
                 }
               >
                 {relayOn
-                  ? "Confirmer l’isolement"
-                  : "Confirmer le rétablissement"}
+                  ? t("Confirmer l’isolement")
+                  : t("Confirmer le rétablissement")}
               </Button>
             </DialogFooter>
           </div>
@@ -3519,6 +2785,8 @@ function Dashboard({
   );
 }
 export default function Home() {
+  // Consomme la langue active : changer de langue rafraîchit tout l'écran.
+  useLocale();
   const previewMode = import.meta.env.DEV
     ? new URLSearchParams(window.location.search).get("ui")
     : null;
@@ -3533,10 +2801,20 @@ export default function Home() {
         }
       : null
   );
-  const authenticate = async (input: Subscriber) => {
+  const authenticate = async (input: SubscriberLogin) => {
     const session = await loginSubscriber(input);
     setSubscriber({
-      ...input,
+      firstName: session.subscriber.firstName,
+      lastName: session.subscriber.lastName,
+      meterCode: session.subscriber.meterCode,
+      accessToken: session.accessToken,
+    });
+  };
+  // Inscription : le serveur renvoie immédiatement la session, donc l'abonné entre
+  // dans son tableau de bord sans repasser par la connexion.
+  const registerAccount = async (input: SubscriberRegistration) => {
+    const session = await registerSubscriber(input);
+    setSubscriber({
       firstName: session.subscriber.firstName,
       lastName: session.subscriber.lastName,
       meterCode: input.meterCode,
@@ -3546,7 +2824,7 @@ export default function Home() {
   // Reconnexion automatique : le cookie HTTP-only vse_refresh rouvre la session après
   // un rechargement de page, sans ressaisir le code compteur.
   useEffect(() => {
-    if (previewMode) return;
+    if (previewMode || !hasSessionHint("subscriber")) return;
     let active = true;
     refreshSubscriberSession()
       .then(session => {
@@ -3556,7 +2834,7 @@ export default function Home() {
             current ?? {
               firstName: session.subscriber.firstName,
               lastName: session.subscriber.lastName,
-              meterCode: "",
+              meterCode: session.subscriber.meterCode,
               accessToken: session.accessToken,
             }
         );
@@ -3586,7 +2864,13 @@ export default function Home() {
       ) : (
         <PublicView login={() => setOpen(true)} />
       )}
-      <Login open={open} setOpen={setOpen} submit={authenticate} />
+      <SubscriberAuthDialog
+        open={open}
+        setOpen={setOpen}
+        submit={authenticate}
+        register={registerAccount}
+        brand={<Brand dark />}
+      />
     </>
   );
 }
