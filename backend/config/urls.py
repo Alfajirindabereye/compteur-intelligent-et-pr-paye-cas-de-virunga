@@ -82,8 +82,6 @@ urlpatterns = [
     path("api/admin/notifications/", AdminNotificationLogView.as_view(), name="admin-notifications"),
     path("api/webhooks/whatsapp/", meta_whatsapp_webhook, name="webhook-whatsapp"),
     path("api/webhooks/twilio/status/", twilio_status_webhook, name="webhook-twilio-status"),
-    path("api/schema/", SpectacularAPIView.as_view(), name="api-schema"),
-    path("api/docs/", SpectacularSwaggerView.as_view(url_name="api-schema"), name="api-docs"),
     path("api/iot/telemetry", TelemetryIngestView.as_view(), name="iot-telemetry"),
     path("api/iot/telemetry/batch", TelemetryBatchIngestView.as_view(), name="iot-telemetry-batch"),
     path("api/auth/subscriber/login/", SubscriberLoginView.as_view(), name="subscriber-login"),
@@ -132,3 +130,7 @@ urlpatterns = [
 # Route d'API inconnue ou erreur hors DRF : réponse JSON (et non une page HTML).
 handler404 = "energy.exceptions.api_not_found"
 handler500 = "energy.exceptions.api_server_error"
+
+if settings.API_DOCS_PUBLIC:
+    urlpatterns.insert(0, path("api/schema/", SpectacularAPIView.as_view(), name="api-schema"))
+    urlpatterns.insert(1, path("api/docs/", SpectacularSwaggerView.as_view(url_name="api-schema"), name="api-docs"))

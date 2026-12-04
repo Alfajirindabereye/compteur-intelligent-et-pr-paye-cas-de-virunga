@@ -4,10 +4,10 @@ import react from "@vitejs/plugin-react";
 import path from "node:path";
 import { defineConfig } from "vite";
 
-const plugins = [react(), tailwindcss(), jsxLocPlugin()];
-
-export default defineConfig({
-  plugins,
+export default defineConfig(({ command }) => ({
+  // jsxLoc (attributs data-loc = chemin des fichiers source) : développement seulement,
+  // pour ne pas exposer l'arborescence du code dans le HTML de production.
+  plugins: [react(), tailwindcss(), ...(command === "serve" ? [jsxLocPlugin()] : [])],
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "client", "src"),
@@ -44,4 +44,4 @@ export default defineConfig({
       deny: ["**/.*"],
     },
   },
-});
+}));

@@ -86,7 +86,16 @@ def verify_signature(body: bytes, provided: str, secret: str | None = None) -> b
 # Token de recharge hors ligne (scénario B du prompt)
 # ---------------------------------------------------------------------------
 def _token_secret() -> str:
-    return os.getenv("VIRUNGA_TOKEN_SECRET", iot_secret() or settings.SECRET_KEY)
+    """Clé des tokens de recharge : connue du SERVEUR SEUL.
+
+    Jamais la clé IoT : celle-ci est copiée dans chaque compteur (firmware) ; un boîtier
+    démonté aurait permis de fabriquer des tokens valides (recharges gratuites). Sans
+    VIRUNGA_TOKEN_SECRET, une clé propre à cet usage est dérivée de DJANGO_SECRET_KEY.
+    """
+    configured = os.getenv("VIRUNGA_TOKEN_SECRET", "")
+    if configured:
+        return configured
+    return hmac.new(settings.SECRET_KEY.encode(), b"virunga-manual-token-v1", hashlib.sha256).hexdigest()
 
 
 def issue_manual_token(meter: Meter, energy_kwh) -> tuple[str, dict]:

@@ -473,4 +473,9 @@ class AdminResellerFileView(APIView):
         response = FileResponse(stored.open("rb"), content_type=content_type)
         response["Content-Disposition"] = "inline"
         response["X-Content-Type-Options"] = "nosniff"
+        # Document envoyé par un tiers : aucun script, aucune requête, aucune navigation.
+        response["Content-Security-Policy"] = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox"
+        if content_type == "application/pdf":
+            # Le lecteur PDF de Chrome ne s'affiche pas dans un document « sandbox ».
+            response["Content-Security-Policy"] = "default-src 'none'; object-src 'self'; frame-ancestors 'self'"
         return response

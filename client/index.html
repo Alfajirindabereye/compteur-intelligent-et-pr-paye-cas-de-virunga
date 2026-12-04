@@ -18,9 +18,8 @@
     <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0b1220" media="(prefers-color-scheme: dark)" />
     <meta name="format-detection" content="telephone=no" />
-    <script>
-      try { if (localStorage.getItem("virunga-theme") === "dark") document.documentElement.classList.add("dark"); } catch (e) {}
-    </script>
+    <!-- Fichier séparé (et non script en ligne) : la politique CSP interdit tout script en ligne. -->
+    <script src="/theme-init.js"></script>
   </head>
 
   <body>

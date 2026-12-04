@@ -64,9 +64,34 @@ CSRF_COOKIE_SECURE = HTTPS
 SECURE_SSL_REDIRECT = HTTPS and os.getenv("DJANGO_SSL_REDIRECT", "true").lower() == "true"
 SECURE_HSTS_SECONDS = int(os.getenv("DJANGO_HSTS_SECONDS", "31536000")) if HTTPS else 0
 SECURE_HSTS_INCLUDE_SUBDOMAINS = HTTPS
+# Le contrôle de santé de Docker interroge http://127.0.0.1:8000 en direct (sans le proxy
+# TLS) : redirigé vers https://127.0.0.1, il échouait et le conteneur passait « unhealthy ».
+SECURE_REDIRECT_EXEMPT = [r"^api/health/$"]
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "same-origin"
 X_FRAME_OPTIONS = "DENY"
+
+# --- Back-office /gestion/ (seul usage des sessions Django) ---
+SESSION_COOKIE_AGE = 8 * 3600           # comme le jeton administrateur de l'API
+SESSION_EXPIRE_AT_BROWSER_CLOSE = True
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_SAMESITE = "Lax"
+
+# --- Comptes administrateur (Django) ---
+# Verrouillage 15 min après 5 mots de passe faux (API et /gestion/) : energy/security.py.
+AUTHENTICATION_BACKENDS = ["energy.security.LockoutModelBackend"]
+# Mots de passe administrateur : 12 caractères minimum, ni courants, ni proches de l'identifiant,
+# ni entièrement numériques (appliqué par createsuperuser et le changement de mot de passe).
+AUTH_PASSWORD_VALIDATORS = [
+    {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
+    {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator", "OPTIONS": {"min_length": 12}},
+    {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
+    {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
+]
+# Documentation interactive de l'API (/api/docs/, /api/schema/) : ouverte en développement,
+# fermée en production sauf choix explicite (elle décrit toute la surface d'attaque).
+API_DOCS_PUBLIC = os.getenv("DJANGO_API_DOCS", "true" if not PRODUCTION else "false").lower() == "true"
 
 # --- Agent IA DeepSeek (endpoint OpenAI-compatible) ---
 DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY", "")
@@ -103,6 +128,8 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    # CSP, Permissions-Policy, pas de cache des réponses de l'API.
+    "energy.security.SecurityHeadersMiddleware",
     # Fichiers statiques (styles du back-office) servis par l'application, en production aussi.
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -223,10 +250,13 @@ LOGGING = {
 
 REST_FRAMEWORK = {
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
-    # JWT seulement : aucun écran ne se connecte par session Django (pas d'admin Django
-    # monté). Garder SessionAuthentication ouvrait une seconde porte sans contrôle du rôle.
+    # JWT seulement pour l'API : la session du back-office /gestion/ n'ouvre jamais l'API
+    # (SessionAuthentication ouvrirait une seconde porte sans contrôle du rôle ni CSRF de l'API).
     "DEFAULT_AUTHENTICATION_CLASSES": ["energy.authentication.VirungaJWTAuthentication"],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
+    # JSON seulement : l'interface HTML « navigable » de DRF n'est utile qu'en développement.
+    "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"]
+    + ([] if PRODUCTION else ["rest_framework.renderers.BrowsableAPIRenderer"]),
     # Réponses d'erreur uniformes (JSON + « detail »), transaction annulée, 500 journalisé.
     "EXCEPTION_HANDLER": "energy.exceptions.api_exception_handler",
     # Frein aux essais de mots de passe sur la connexion administrateur.

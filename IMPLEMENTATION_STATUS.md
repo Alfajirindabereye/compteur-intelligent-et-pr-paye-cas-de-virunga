@@ -358,3 +358,13 @@ lecture du code (création d'un compte administrateur temporaire refusée).
 - Back-office `/gestion/`, `DELETE /api/budget/` + bouton « Retirer », purge des sessions.
 - Migrations : aller-retour `migrate energy zero` / `migrate` vérifié, `makemigrations --check` propre.
 - Tests : backend 204/204 (dont `tests_database.py`, 27 tests), frontend 69/69, tsc propre, OpenAPI sans avertissement.
+
+## Audit sécurité (4 décembre 2026) — vérifié
+
+- Clé des tokens de recharge séparée de la clé IoT (un token forgé avec la clé d'un compteur est refusé : test).
+- Verrouillage des comptes administrateur (API + /gestion/), validateurs de mot de passe, session back-office 8 h.
+- CSP stricte, Permissions-Policy, `no-store` sur l'API, origine WebSocket vérifiée, pièces jointes en `sandbox` ; rendu vérifié dans Chrome headless sous CSP.
+- HTTPS obligatoire au contrôle de mise en production (E002), clés distinctes (E003/E004), santé Docker exemptée de la redirection HTTPS.
+- Production : API en JSON seulement, documentation fermée par défaut, chemins des fichiers source retirés du build.
+- Clé HMAC des compteurs jamais réaffichée dans /gestion/.
+- Tests : backend 216/216 (dont `tests_hardening.py`), frontend 69/69, tsc propre, OpenAPI sans avertissement.

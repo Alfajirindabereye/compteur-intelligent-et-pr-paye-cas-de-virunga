@@ -46,6 +46,7 @@ from .ingestion import apply_live_state, device_reply, store_reading
 from .models import Alert, BudgetSetting, EnergyPlan, Meter, NewsArticle, PaymentEvent, Recharge, RelayCommand, Sector, Subscriber
 from .notifications import dispatch_alerts, notification_channels, send_notification, to_e164
 from .permissions import IsAdministrator, IsSubscriber
+from .security import ADMIN_LOCK_SECONDS, admin_lock_remaining
 from .serializers import (
     BATCH_MAX_RECORDS,
     BUFFERED_MAX_AGE,
@@ -419,7 +420,12 @@ class AdminLoginView(APIView):
     def post(self, request):
         serializer = AdminLoginSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        user = authenticate(request, username=serializer.validated_data["username"], password=serializer.validated_data["password"])
+        username = serializer.validated_data["username"]
+        if admin_lock_remaining(username) == 0:
+            response = Response({"detail": "Trop d'essais : compte bloqué 15 minutes."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+            response["Retry-After"] = str(ADMIN_LOCK_SECONDS)
+            return response
+        user = authenticate(request, username=username, password=serializer.validated_data["password"])
         # Même réponse pour un mot de passe faux et un compte non administrateur.
         if user is None or not user.is_staff:
             return Response({"detail": "Identifiants administrateur invalides."}, status=status.HTTP_401_UNAUTHORIZED)

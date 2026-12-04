@@ -145,6 +145,32 @@ arrêter le serveur et le simulateur pendant la restauration.
 * **Production** : le service `backup` de docker-compose sauvegarde chaque jour (volume
   `backups`) et purge les sessions expirées. Copier ce volume hors du serveur.
 
+## Sécurité
+
+* **Authentification** : JWT signé (HS256, 8 h) dont le rôle (`domain_role`) n'ouvre que
+  son espace ; refresh token à usage unique, révocable, stocké seulement dans un cookie
+  `HttpOnly` + `SameSite=Lax` (+ `Secure` en HTTPS). Codes secrets hachés (PBKDF2),
+  verrouillage 15 min après 5 erreurs (abonnés, revendeurs ET administrateurs, y compris
+  la connexion du back-office `/gestion/`), limites de débit par IP sur chaque connexion.
+  Mots de passe administrateur : 12 caractères minimum, non courants.
+* **Autorisations** : `IsSubscriber`, `IsReseller`, `IsAdministrator` sur chaque route ;
+  par défaut toute route exige une authentification. Routes publiques : connexion,
+  inscription, santé, actualités publiées, et les webhooks / la télémétrie, qui exigent
+  une signature HMAC vérifiée en temps constant.
+* **Injection SQL** : uniquement l'ORM Django (requêtes paramétrées) ; aucune requête
+  construite avec une donnée saisie.
+* **XSS** : React échappe tout texte ; politique CSP stricte (`script-src 'self'`, aucun
+  script en ligne ni étranger), URL d'actualités limitées à http(s), pièces jointes
+  contrôlées par leur signature binaire et servies avec `nosniff` + CSP `sandbox`.
+* **CSRF** : l'API n'accepte que des jetons `Authorization: Bearer` (jamais envoyés
+  automatiquement par le navigateur) ; les cookies de reconnexion sont `SameSite=Lax` ;
+  le back-office `/gestion/` utilise le jeton CSRF de Django. WebSocket : origine vérifiée.
+* **HTTPS obligatoire en production** : `DJANGO_HTTPS=true` (redirection, HSTS 1 an,
+  cookies `Secure`) ; `manage.py check --deploy` échoue sans lui.
+* **Secrets** : aucun dans le code ni dans Git (`backend/.env` est ignoré) ; le serveur
+  refuse de démarrer en production sans `DJANGO_SECRET_KEY`. La clé des tokens de recharge
+  n'est jamais la clé IoT copiée dans les compteurs.
+
 ## Mise en production
 
 1. Copier `backend/.env.example` en `backend/.env` et remplir la section PRODUCTION

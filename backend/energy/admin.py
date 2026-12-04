@@ -14,6 +14,7 @@ Règles :
 Les contraintes de la base (CHECK, UNIQUE, PROTECT) s'appliquent aussi ici : Django
 les vérifie avant l'enregistrement et affiche un message clair.
 """
+from django import forms
 from django.contrib import admin, messages
 from django.utils import timezone
 
@@ -69,9 +70,27 @@ class SubscriberInline(admin.StackedInline):
         return False  # le compte est créé par l'abonné lui-même (inscription)
 
 
+class MeterForm(forms.ModelForm):
+    """La clé HMAC n'est jamais réaffichée : on peut seulement la définir ou la remplacer."""
+
+    hmac_secret = forms.CharField(
+        label="Clé HMAC du boîtier", required=False, strip=True, min_length=32,
+        widget=forms.PasswordInput(render_value=False, attrs={"autocomplete": "new-password"}),
+        help_text="Laisser vide pour conserver la clé actuelle (32 caractères minimum).")
+
+    class Meta:
+        model = Meter
+        fields = "__all__"
+
+    def clean_hmac_secret(self):
+        value = self.cleaned_data.get("hmac_secret", "")
+        return value or (self.instance.hmac_secret if self.instance.pk else "")
+
+
 @admin.register(Meter)
 class MeterAdmin(admin.ModelAdmin):
-    list_display = ("meter_id", "sector", "subscriber_code", "device_status", "relay_status", "balance_kwh", "updated_at", "is_demo")
+    form = MeterForm
+    list_display = ("meter_id", "sector", "subscriber_code", "device_status", "relay_status", "balance_kwh", "has_own_key", "updated_at", "is_demo")
     list_filter = ("device_status", "relay_status", "sector", "is_demo")
     search_fields = ("meter_id", "subscriber_code", "subscriber_last_name", "subscriber_first_name")
     list_select_related = ("sector",)
@@ -88,6 +107,10 @@ class MeterAdmin(admin.ModelAdmin):
     readonly_fields = ("device_status", "relay_status", "balance_kwh", "energy_kwh", "voltage_v", "current_a", "power_w",
                        "signal_gsm", "firmware_version", "updated_at", "owner_open_id", "subscriber_last_name",
                        "subscriber_first_name", "subscriber_phone", "subscriber_email", "subscriber_address")
+
+    @admin.display(boolean=True, description="Clé propre")
+    def has_own_key(self, obj):
+        return bool(obj.hmac_secret)
 
     def get_readonly_fields(self, request, obj=None):
         # L'identifiant d'un compteur installé ne change plus (clé primaire, référencée partout).
