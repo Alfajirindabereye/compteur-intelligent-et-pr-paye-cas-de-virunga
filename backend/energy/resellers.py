@@ -17,15 +17,14 @@ import uuid
 from datetime import timedelta
 from decimal import ROUND_DOWN, Decimal
 
-from django.conf import settings
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Count, Sum
 from django.db.models.functions import TruncDate
 from django.http import FileResponse
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
@@ -47,6 +46,7 @@ from .accounts import (
     set_secret,
 )
 from .models import Meter, Reseller, ResellerSale, Subscriber
+from .permissions import IsAdministrator, IsReseller
 from .notifications import contact_phones, notify_reseller, run_in_background, send_notification, send_whatsapp_to, to_e164
 from .serializers import (
     NamedLoginSerializer,
@@ -214,6 +214,25 @@ class ResellerRegisterView(APIView):
             return Response({"phone": ["Ce numéro est déjà utilisé par un revendeur."],
                              "detail": "Ce numéro est déjà utilisé par un revendeur : connectez-vous."},
                             status=status.HTTP_409_CONFLICT)
+        try:
+            reseller = self._create(data, phone)
+        except IntegrityError:
+            # Deux inscriptions simultanées avec le même numéro : la contrainte d'unicité tranche.
+            return Response({"phone": ["Ce numéro est déjà utilisé par un revendeur."],
+                             "detail": "Ce numéro est déjà utilisé par un revendeur : connectez-vous."},
+                            status=status.HTTP_409_CONFLICT)
+        run_in_background(
+            notify_reseller, reseller,
+            f"Virunga Smart Energy — dossier revendeur {reseller.reseller_code} reçu",
+            f"Bonjour {reseller.first_name} {reseller.last_name},\nVotre demande de revendeur agréé "
+            f"({reseller.business_name}, code {reseller.reseller_code}) est bien reçue. Nos équipes vérifient votre "
+            "document de commerce ; vous serez prévenu dès la décision. Aucune vente n'est possible avant l'agrément.\n"
+            "Virunga Smart Energy",
+        )
+        return _session(request, reseller, status.HTTP_201_CREATED, data["remember"])
+
+    @staticmethod
+    def _create(data, phone) -> Reseller:
         with transaction.atomic():
             code = new_reseller_code()
             reseller = Reseller(
@@ -231,15 +250,7 @@ class ResellerRegisterView(APIView):
             )
             set_secret(reseller, data["secret_code"])
             reseller.save()
-        run_in_background(
-            notify_reseller, reseller,
-            f"Virunga Smart Energy — dossier revendeur {reseller.reseller_code} reçu",
-            f"Bonjour {reseller.first_name} {reseller.last_name},\nVotre demande de revendeur agréé "
-            f"({reseller.business_name}, code {reseller.reseller_code}) est bien reçue. Nos équipes vérifient votre "
-            "document de commerce ; vous serez prévenu dès la décision. Aucune vente n'est possible avant l'agrément.\n"
-            "Virunga Smart Energy",
-        )
-        return _session(request, reseller, status.HTTP_201_CREATED, data["remember"])
+        return reseller
 
 
 class ResellerLoginView(APIView):
@@ -305,7 +316,7 @@ class ResellerLogoutView(APIView):
 # Espace revendeur
 # ---------------------------------------------------------------------------
 class ResellerMeView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsReseller]
 
     def get(self, request):
         reseller = require_reseller(request)
@@ -319,10 +330,9 @@ class ResellerMeView(APIView):
 class ResellerMeterLookupView(APIView):
     """Vérifie le code compteur avant la vente : le client confirme le titulaire affiché."""
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsReseller]
 
     def get(self, request, meter_code: str):
-        require_reseller(request)
         if not (meter_code.isdigit() and len(meter_code) == 20):
             return Response({"detail": "Le code compteur doit contenir exactement 20 chiffres."}, status=status.HTTP_400_BAD_REQUEST)
         meter = Meter.objects.select_related("sector").filter(subscriber_code=meter_code).first()
@@ -341,7 +351,7 @@ class ResellerMeterLookupView(APIView):
 
 
 class ResellerSalesView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsReseller]
 
     def get(self, request):
         reseller = require_reseller(request)
@@ -404,16 +414,10 @@ def review_message(reseller, action: str, reason: str) -> tuple[str, str]:
             "Pour toute question, contactez le service clientèle.\nVirunga Smart Energy")
 
 
-def _require_staff(request):
-    return request.user.is_staff
-
-
 class AdminResellerListView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAdministrator]
 
     def get(self, request):
-        if not _require_staff(request):
-            return Response({"detail": "Accès administrateur requis."}, status=status.HTTP_403_FORBIDDEN)
         resellers = sorted(
             Reseller.objects.annotate(sales_count=Count("sales"), sales_amount=Sum("sales__amount_cdf")),
             # Dossiers à vérifier en premier, puis les plus récents.
@@ -428,11 +432,9 @@ class AdminResellerListView(APIView):
 
 
 class AdminResellerReviewView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAdministrator]
 
     def post(self, request, reseller_id: int):
-        if not _require_staff(request):
-            return Response({"detail": "Accès administrateur requis."}, status=status.HTTP_403_FORBIDDEN)
         reseller = Reseller.objects.filter(pk=reseller_id).first()
         if reseller is None:
             return Response({"detail": "Revendeur introuvable."}, status=status.HTTP_404_NOT_FOUND)
@@ -459,11 +461,9 @@ class AdminResellerReviewView(APIView):
 class AdminResellerFileView(APIView):
     """Pièce jointe d'un revendeur (document de commerce ou photo), réservée aux administrateurs."""
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAdministrator]
 
     def get(self, request, reseller_id: int, kind: str):
-        if not _require_staff(request):
-            return Response({"detail": "Accès administrateur requis."}, status=status.HTTP_403_FORBIDDEN)
         reseller = Reseller.objects.filter(pk=reseller_id).first()
         field = {"document": "business_doc_file", "photo": "location_photo"}.get(kind)
         if reseller is None or field is None or not getattr(reseller, field):

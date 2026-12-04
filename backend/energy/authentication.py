@@ -1,4 +1,5 @@
 import os
+
 import jwt
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -11,6 +12,13 @@ def jwt_secret() -> str:
 
 
 class VirungaJWTAuthentication(BaseAuthentication):
+    """Jeton d'accès ``Authorization: Bearer <JWT>`` (HS256, 8 h).
+
+    ``request.auth`` reçoit les revendications du jeton (dont ``domain_role``) : les
+    permissions de ``energy.permissions`` s'en servent pour qu'un jeton d'un espace
+    n'ouvre jamais un autre espace.
+    """
+
     def authenticate_header(self, request):
         # Sans cet en-tête, DRF répond 403 à un jeton expiré : le client ne saurait pas
         # distinguer « session à renouveler » (401) de « accès interdit » (403).
@@ -25,15 +33,18 @@ class VirungaJWTAuthentication(BaseAuthentication):
             payload = jwt.decode(token, jwt_secret(), algorithms=["HS256"], options={"require": ["exp", "sub"]})
         except jwt.PyJWTError as exc:
             raise AuthenticationFailed("JWT invalide ou expiré.") from exc
-        # Un refresh token (7 jours) ne sert qu'à /api/auth/token/refresh/ : il ne
-        # doit jamais ouvrir l'API à la place d'un access token.
+        # Un refresh token ne sert qu'aux routes de rafraîchissement : il ne doit
+        # jamais ouvrir l'API à la place d'un access token.
         if payload.get("typ") == "refresh":
             raise AuthenticationFailed("Un refresh token ne peut pas servir de jeton d'accès.")
-        user_model = get_user_model()
-        user, _ = user_model.objects.get_or_create(username=payload["sub"])
+        # Le compte doit exister : un jeton ne crée jamais d'utilisateur (avant, un
+        # jeton signé pour un nom inconnu créait silencieusement le compte).
+        user = get_user_model().objects.filter(username=payload["sub"]).first()
+        if user is None:
+            raise AuthenticationFailed("Compte introuvable : reconnectez-vous.")
         if not user.is_active:
             raise AuthenticationFailed("Compte désactivé.")
         # Administrateur seulement si le compte Django l'est ET que le jeton a été émis
         # par la connexion administrateur : le rôle du jeton seul ne suffit pas.
         user.is_staff = user.is_staff and payload.get("domain_role") == "administrateur"
-        return user, token
+        return user, payload

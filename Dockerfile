@@ -16,15 +16,30 @@ ENV PYTHONUNBUFFERED=1 \
     VIRUNGA_MEDIA_ROOT=/data/media
 WORKDIR /app/backend
 
+# Client PostgreSQL 16 (même version que le serveur) : pg_dump / pg_restore pour
+# les sauvegardes vérifiées (manage.py backup_db / restore_db).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && install -d /usr/share/postgresql-common/pgdg \
+    && curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+    && . /etc/os-release \
+    && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" > /etc/apt/sources.list.d/pgdg.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends postgresql-client-16 \
+    && apt-get purge -y curl && apt-get autoremove -y \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY backend/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY backend/ ./
 COPY --from=frontend /app/dist/public /app/dist/public
+# Styles du back-office /gestion/ (servis par WhiteNoise). Clé factice : construction seulement.
+RUN DJANGO_SECRET_KEY=construction-seulement-cle-factice-0123456789abcdef python manage.py collectstatic --noinput
 
-# Utilisateur sans privilèges ; pièces jointes des revendeurs sur un volume persistant.
+# Utilisateur sans privilèges ; pièces jointes et sauvegardes sur des volumes persistants.
 RUN useradd --create-home --uid 10001 vse \
-    && mkdir -p /data/media \
+    && mkdir -p /data/media /data/backups \
     && chown -R vse:vse /data /app
 USER vse
 

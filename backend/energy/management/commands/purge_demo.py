@@ -12,7 +12,7 @@ from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
-from energy.models import AuthSession, Meter, Reseller, ResellerSale
+from energy.models import AuthSession, ManualToken, Meter, Recharge, Reseller, ResellerSale
 
 
 def demo_inventory():
@@ -40,9 +40,13 @@ class Command(BaseCommand):
             self.stdout.write(self.style.WARNING("Aucune suppression : relancez avec --confirm."))
             return
         with transaction.atomic():
+            # Ordre imposé par les clés étrangères protégées (PROTECT) : ventes, puis
+            # historique financier (recharges, tokens), puis revendeurs et compteurs.
             sales.delete()
+            Recharge.objects.filter(meter__in=meters).delete()
+            ManualToken.objects.filter(meter__in=meters).delete()
             resellers.delete()
-            meters.delete()  # abonné, télémétrie, recharges, alertes… en cascade
+            meters.delete()  # abonné, télémétrie, alertes, commandes, plans… en cascade
             AuthSession.objects.filter(username__in=usernames).delete()
             get_user_model().objects.filter(username__in=usernames, is_staff=False).delete()
         self.stdout.write(self.style.SUCCESS("Données de démonstration supprimées."))

@@ -114,7 +114,7 @@ class EnergyApiIntegrationTests(TestCase):
         from decimal import Decimal
 
         from .models import Telemetry
-        from .views import daily_consumption_breakdown, weekly_consumption_breakdown
+        from .consumption import daily_consumption_breakdown, weekly_consumption_breakdown
 
         # On gèle l'heure pour rendre l'agrégation par jour calendaire déterministe
         # (sinon la répartition des 8 relevés entre 2 jours change au fil de la journée).
@@ -698,9 +698,9 @@ class EnergyApiIntegrationTests(TestCase):
 
     def test_flutterwave_redirect_verify_uses_api_when_secret_provided(self):
         Recharge.objects.create(meter=self.meter, source="APP_PAIEMENT", energy_kwh=10, status=Recharge.STATUS_PENDING, applied_at=None, provider_reference="ref-verify-2")
-        from energy import views as views_mod
+        from energy import payments as payments_mod
         with patch.dict(os.environ, {"FLUTTERWAVE_SECRET_KEY": "sk-test"}, clear=False):
-            with patch.object(views_mod, "_http_get_json", return_value=(200, {"status": "success", "data": {"status": "successful", "tx_ref": "ref-verify-2", "amount": "10.00", "currency": "USD"}})):
+            with patch.object(payments_mod, "_http_get_json", return_value=(200, {"status": "success", "data": {"status": "successful", "tx_ref": "ref-verify-2", "amount": "10.00", "currency": "USD"}})):
                 # Statut de redirection "failed", mais l'API Flutterwave confirme "successful" → complète.
                 response = self.client.get("/api/payments/flutterwave/verify/?tx_ref=ref-verify-2&transaction_id=7&status=failed")
         self.assertEqual(response.status_code, 200)
@@ -710,7 +710,7 @@ class EnergyApiIntegrationTests(TestCase):
 
     def test_flutterwave_redirect_rejects_other_transaction_or_lower_amount(self):
         Recharge.objects.create(meter=self.meter, source="APP_PAIEMENT", energy_kwh=10, status=Recharge.STATUS_PENDING, applied_at=None, provider_reference="ref-verify-3")
-        from energy import views as views_mod
+        from energy import payments as payments_mod
         confirmations = [
             {"status": "successful", "tx_ref": "une-autre-reference", "amount": "10.00", "currency": "USD"},
             {"status": "successful", "tx_ref": "ref-verify-3", "amount": "0.50", "currency": "USD"},
@@ -718,7 +718,7 @@ class EnergyApiIntegrationTests(TestCase):
         ]
         with patch.dict(os.environ, {"FLUTTERWAVE_SECRET_KEY": "sk-test"}, clear=False):
             for data in confirmations:
-                with patch.object(views_mod, "_http_get_json", return_value=(200, {"status": "success", "data": data})):
+                with patch.object(payments_mod, "_http_get_json", return_value=(200, {"status": "success", "data": data})):
                     response = self.client.get("/api/payments/flutterwave/verify/?tx_ref=ref-verify-3&transaction_id=7&status=successful")
                 self.assertContains(response, "Aucun crédit")
         self.assertEqual(Recharge.objects.get(provider_reference="ref-verify-3").status, Recharge.STATUS_PENDING)
@@ -749,10 +749,10 @@ class EnergyApiIntegrationTests(TestCase):
             "customerMessage": "Paiement de 25000 FC reçu",
             "providerTransactionId": "tx-1",
         }
-        from energy import views as views_mod
+        from energy import payments as payments_mod
         confirmed = (200, {"status": "FOUND", "data": {"depositId": "deposit-123", "status": "COMPLETED", "amount": "25000", "currency": "CDF"}})
         client = APIClient()
-        with patch.dict(os.environ, {"PAWAPAY_SANDBOX_TOKEN": "tok"}, clear=False), patch.object(views_mod, "_http_get_json", return_value=confirmed):
+        with patch.dict(os.environ, {"PAWAPAY_SANDBOX_TOKEN": "tok"}, clear=False), patch.object(payments_mod, "_http_get_json", return_value=confirmed):
             first = client.post("/api/payments/pawapay/callback/", body, format="json")
             self.assertEqual(first.status_code, 200)
             self.assertEqual(PaymentEvent.objects.filter(event_id="pawapay:deposit-123").count(), 1)
@@ -770,7 +770,7 @@ class EnergyApiIntegrationTests(TestCase):
     def test_pawapay_forged_callback_does_not_credit(self):
         Recharge.objects.create(meter=self.meter, source="APP_PAIEMENT", energy_kwh=10, status=Recharge.STATUS_PENDING, applied_at=None, provider_reference="deposit-forged")
         body = {"depositId": "deposit-forged", "status": "COMPLETED", "amount": "25000", "currency": "CDF"}
-        from energy import views as views_mod
+        from energy import payments as payments_mod
         client = APIClient()
         # Sans token : impossible de confirmer chez PawaPay, donc aucun crédit sur la seule foi du callback.
         with patch.dict(os.environ, {"PAWAPAY_SANDBOX_TOKEN": ""}, clear=False):
@@ -778,14 +778,14 @@ class EnergyApiIntegrationTests(TestCase):
         # Avec token : PawaPay dit que le dépôt n'est pas finalisé, ou d'un montant inférieur.
         for data in ({"depositId": "deposit-forged", "status": "PROCESSING"},
                      {"depositId": "deposit-forged", "status": "COMPLETED", "amount": "100", "currency": "CDF"}):
-            with patch.dict(os.environ, {"PAWAPAY_SANDBOX_TOKEN": "tok"}, clear=False), patch.object(views_mod, "_http_get_json", return_value=(200, {"status": "FOUND", "data": data})):
+            with patch.dict(os.environ, {"PAWAPAY_SANDBOX_TOKEN": "tok"}, clear=False), patch.object(payments_mod, "_http_get_json", return_value=(200, {"status": "FOUND", "data": data})):
                 self.assertEqual(client.post("/api/payments/pawapay/callback/", body, format="json").status_code, 200)
         self.assertEqual(Recharge.objects.get(provider_reference="deposit-forged").status, Recharge.STATUS_PENDING)
         self.meter.refresh_from_db()
         self.assertAlmostEqual(float(self.meter.balance_kwh), 18.42, places=2)
 
     def test_pawapay_status_reports_applied_after_callback_and_failure(self):
-        from energy import views as views_mod
+        from energy import payments as payments_mod
         self.client.force_authenticate(self.user)
         # Recharge déjà créditée (par le callback) : le polling doit s'arrêter sur « applied ».
         Recharge.objects.create(meter=self.meter, source="APP_PAIEMENT", energy_kwh=10, status=Recharge.STATUS_APPLIED, applied_at=timezone.now(), provider_reference="deposit-done")
@@ -794,24 +794,24 @@ class EnergyApiIntegrationTests(TestCase):
         self.assertTrue(done.data["applied"])
         # Dépôt refusé par le réseau : recharge marquée FAILED et signalée au client.
         Recharge.objects.create(meter=self.meter, source="APP_PAIEMENT", energy_kwh=10, status=Recharge.STATUS_PENDING, applied_at=None, provider_reference="deposit-ko")
-        with patch.dict(os.environ, {"PAWAPAY_SANDBOX_TOKEN": "tok"}, clear=False), patch.object(views_mod, "_http_get_json", return_value=(200, {"status": "FOUND", "data": {"depositId": "deposit-ko", "status": "FAILED"}})):
+        with patch.dict(os.environ, {"PAWAPAY_SANDBOX_TOKEN": "tok"}, clear=False), patch.object(payments_mod, "_http_get_json", return_value=(200, {"status": "FOUND", "data": {"depositId": "deposit-ko", "status": "FAILED"}})):
             failed = self.client.get("/api/payments/pawapay/status/deposit-ko/")
         self.assertTrue(failed.data["failed"])
         self.assertEqual(Recharge.objects.get(provider_reference="deposit-ko").status, Recharge.STATUS_FAILED)
 
     def test_pawapay_initiate_uses_uuid_deposit_id_and_fails_rejected_deposit(self):
-        from energy import views as views_mod
+        from energy import payments as payments_mod
         self.client.force_authenticate(self.user)
         request_body = {"provider": "pawapay", "amount_cdf": 5000, "phone_number": "0993456789", "network": "ORANGE_COD", "secret_code": TEST_PIN}
         with patch.dict(os.environ, {"PAWAPAY_SANDBOX_TOKEN": "tok"}, clear=False):
-            with patch.object(views_mod, "_http_post_json", return_value=(200, {"status": "ACCEPTED"})) as post:
+            with patch.object(payments_mod, "_http_post_json", return_value=(200, {"status": "ACCEPTED"})) as post:
                 accepted = self.client.post("/api/payments/initiate/", request_body, format="json")
             self.assertEqual(accepted.status_code, 202)
             sent = post.call_args.args[2]
             self.assertEqual(str(uuid.UUID(sent["depositId"])), sent["depositId"])  # exigence PawaPay
             self.assertEqual(sent["payer"]["accountDetails"]["phoneNumber"], "243993456789")
             self.assertEqual(Recharge.objects.get(provider_reference=sent["depositId"]).status, Recharge.STATUS_PENDING)
-            with patch.object(views_mod, "_http_post_json", return_value=(200, {"status": "REJECTED"})) as post:
+            with patch.object(payments_mod, "_http_post_json", return_value=(200, {"status": "REJECTED"})) as post:
                 rejected = self.client.post("/api/payments/initiate/", request_body, format="json")
             self.assertEqual(rejected.status_code, 502)
             # Un dépôt refusé ne laisse pas de recharge en attente indéfiniment

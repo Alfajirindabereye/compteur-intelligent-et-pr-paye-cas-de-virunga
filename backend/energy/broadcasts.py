@@ -18,14 +18,16 @@ import logging
 import os
 
 from django.conf import settings
+from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework import serializers, status
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .accounts import require_subscriber_meter
 from .models import Broadcast, Sector
+from .permissions import IsAdministrator, IsSubscriber
 from .services import deepseek_chat
 
 logger = logging.getLogger(__name__)
@@ -153,25 +155,27 @@ class BroadcastEditSerializer(serializers.Serializer):
     body = serializers.CharField(min_length=20, max_length=3000, required=False)
 
 
-def _forbidden():
-    return Response({"detail": "Accès administrateur requis."}, status=status.HTTP_403_FORBIDDEN)
+class BroadcastActionSerializer(serializers.Serializer):
+    action = serializers.ChoiceField(choices=["publish", "archive"],
+                                     error_messages={"invalid_choice": "Action attendue : publish ou archive.",
+                                                     "required": "Action attendue : publish ou archive."})
+
+
+def _not_found():
+    return Response({"detail": "Message introuvable."}, status=status.HTTP_404_NOT_FOUND)
 
 
 class AdminBroadcastListView(APIView):
     """GET : tous les messages ; POST : nouvelle information brute → brouillon rédigé par l'IA."""
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAdministrator]
 
     def get(self, request):
-        if not request.user.is_staff:
-            return _forbidden()
         items = Broadcast.objects.select_related("sector")[:50]
         sectors = [{"id": s.id, "name": s.name, "territory": s.territory} for s in Sector.objects.order_by("name")]
         return Response({"broadcasts": [broadcast_payload(i) for i in items], "sectors": sectors})
 
     def post(self, request):
-        if not request.user.is_staff:
-            return _forbidden()
         serializer = BroadcastDraftSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
@@ -189,20 +193,12 @@ class AdminBroadcastListView(APIView):
 class AdminBroadcastDetailView(APIView):
     """PATCH : correction du brouillon ; DELETE : abandon du brouillon."""
 
-    permission_classes = [IsAuthenticated]
-
-    def _get(self, request, broadcast_id):
-        if not request.user.is_staff:
-            return None, _forbidden()
-        item = Broadcast.objects.select_related("sector").filter(pk=broadcast_id).first()
-        if item is None:
-            return None, Response({"detail": "Message introuvable."}, status=status.HTTP_404_NOT_FOUND)
-        return item, None
+    permission_classes = [IsAdministrator]
 
     def patch(self, request, broadcast_id):
-        item, error = self._get(request, broadcast_id)
-        if error:
-            return error
+        item = Broadcast.objects.select_related("sector").filter(pk=broadcast_id).first()
+        if item is None:
+            return _not_found()
         if item.status != Broadcast.STATUS_DRAFT:
             return Response({"detail": "Un message publié ne se modifie plus : archivez-le et rédigez-en un nouveau."},
                             status=status.HTTP_409_CONFLICT)
@@ -214,9 +210,9 @@ class AdminBroadcastDetailView(APIView):
         return Response(broadcast_payload(item))
 
     def delete(self, request, broadcast_id):
-        item, error = self._get(request, broadcast_id)
-        if error:
-            return error
+        item = Broadcast.objects.filter(pk=broadcast_id).first()
+        if item is None:
+            return _not_found()
         if item.status != Broadcast.STATUS_DRAFT:
             return Response({"detail": "Seul un brouillon peut être supprimé."}, status=status.HTTP_409_CONFLICT)
         item.delete()
@@ -226,36 +222,34 @@ class AdminBroadcastDetailView(APIView):
 class AdminBroadcastActionView(APIView):
     """POST {action: publish | archive} : validation humaine obligatoire avant diffusion."""
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAdministrator]
 
     def post(self, request, broadcast_id):
-        if not request.user.is_staff:
-            return _forbidden()
-        item = Broadcast.objects.select_related("sector").filter(pk=broadcast_id).first()
-        if item is None:
-            return Response({"detail": "Message introuvable."}, status=status.HTTP_404_NOT_FOUND)
-        action = request.data.get("action")
-        if action == "publish":
-            if item.status != Broadcast.STATUS_DRAFT:
-                return Response({"detail": "Ce message a déjà été traité."}, status=status.HTTP_409_CONFLICT)
-            item.status = Broadcast.STATUS_PUBLISHED
-            item.published_by = request.user.username
-            item.published_at = timezone.now()
-        elif action == "archive":
-            if item.status != Broadcast.STATUS_PUBLISHED:
-                return Response({"detail": "Seul un message publié peut être archivé."}, status=status.HTTP_409_CONFLICT)
-            item.status = Broadcast.STATUS_ARCHIVED
-        else:
-            return Response({"detail": "Action attendue : publish ou archive."}, status=status.HTTP_400_BAD_REQUEST)
-        item.save()
+        serializer = BroadcastActionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        action = serializer.validated_data["action"]
+        with transaction.atomic():
+            # Verrou : deux administrateurs qui publient en même temps ne publient qu'une fois.
+            item = Broadcast.objects.select_for_update().select_related("sector").filter(pk=broadcast_id).first()
+            if item is None:
+                return _not_found()
+            if action == "publish":
+                if item.status != Broadcast.STATUS_DRAFT:
+                    return Response({"detail": "Ce message a déjà été traité."}, status=status.HTTP_409_CONFLICT)
+                item.status = Broadcast.STATUS_PUBLISHED
+                item.published_by = request.user.username
+                item.published_at = timezone.now()
+            else:
+                if item.status != Broadcast.STATUS_PUBLISHED:
+                    return Response({"detail": "Seul un message publié peut être archivé."}, status=status.HTTP_409_CONFLICT)
+                item.status = Broadcast.STATUS_ARCHIVED
+            item.save()
         return Response(broadcast_payload(item))
 
 
 def visible_broadcasts(meter, now=None):
     """Avis publiés pour le secteur du compteur (ou tout le réseau), pas encore terminés."""
     now = now or timezone.now()
-    from django.db.models import Q
-
     query = Broadcast.objects.select_related("sector").filter(status=Broadcast.STATUS_PUBLISHED)
     query = query.filter(Q(sector__isnull=True) | Q(sector_id=meter.sector_id))
     query = query.filter(Q(ends_at__isnull=True) | Q(ends_at__gte=now))
@@ -265,7 +259,7 @@ def visible_broadcasts(meter, now=None):
 class SubscriberBroadcastView(APIView):
     """Avis publiés visibles par l'abonné connecté (filtrés par son secteur)."""
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsSubscriber]
 
     def get(self, request):
         meter = require_subscriber_meter(request)

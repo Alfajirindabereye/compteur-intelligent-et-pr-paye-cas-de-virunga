@@ -1,36 +1,30 @@
-import base64
-import logging
-import hashlib
 import hmac
-import json
+import logging
 import os
-import re
-import urllib.error
-import urllib.request
 import uuid
-from datetime import date, timedelta
+from datetime import timedelta
 from decimal import ROUND_DOWN, Decimal
 
-import jwt
 from django.conf import settings
-from django.contrib.auth import authenticate, get_user_model
+from django.contrib.auth import authenticate
 from django.db import IntegrityError, OperationalError, transaction
 from django.db.models import Count, Q
 from django.http import HttpResponse
 from django.utils import timezone
 from rest_framework import status, viewsets
-from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
+from . import payments
 from .accounts import (
     ACCESS_TOKEN_TTL,
     LOGIN_FAILED_DETAIL,
     SessionError,
     authenticate_by_name,
     compose_address,
+    issue_admin_token,
     issue_subscriber_tokens,
     name_key,
     refresh_ttl,
@@ -46,14 +40,20 @@ from .accounts import (
     sync_meter_identity,
     verify_secret,
 )
-from .authentication import jwt_secret
-from .notifications import dispatch_alerts, notification_channels, send_notification, to_e164
 from .broadcasts import visible_broadcasts
-from .models import Alert, BudgetSetting, EnergyPlan, Meter, NewsArticle, PaymentEvent, Recharge, RelayCommand, Sector, Subscriber, Telemetry
+from .consumption import daily_consumption_breakdown, daily_series, hourly_series, local_day_start, weekly_consumption_breakdown
+from .ingestion import apply_live_state, device_reply, store_reading
+from .models import Alert, BudgetSetting, EnergyPlan, Meter, NewsArticle, PaymentEvent, Recharge, RelayCommand, Sector, Subscriber
+from .notifications import dispatch_alerts, notification_channels, send_notification, to_e164
+from .permissions import IsAdministrator, IsSubscriber
 from .serializers import (
     BATCH_MAX_RECORDS,
     BUFFERED_MAX_AGE,
     AdminLoginSerializer,
+    AssistantQuestionSerializer,
+    BudgetSerializer,
+    ConsumptionQuerySerializer,
+    EnergyPlanSerializer,
     ManualTokenApplySerializer,
     ManualTokenIssueSerializer,
     NewsArticleSerializer,
@@ -68,12 +68,12 @@ from .serializers import (
 from .services import (
     CDF_PER_KWH,
     CDF_PER_USD,
+    CREDIT_THRESHOLDS,
+    PLAN_MAX_PER_METER,
     USD_PER_KWH,
     apply_recharge,
-    apply_relay_rule,
     assistant_answer,
     assistant_system_prompt,
-    CREDIT_THRESHOLDS,
     check_heartbeats,
     complete_pending_recharge,
     connected_devices,
@@ -86,107 +86,17 @@ from .services import (
     evaluate_energy_plans,
     generate_receipt_pdf,
     issue_manual_token,
+    meter_secret,
     notify_telemetry_refresh,
-    PLAN_MAX_PER_METER,
     parse_manual_token,
     payment_covers_recharge,
     pending_credits,
     pending_recharge_by_reference,
-    meter_secret,
     verify_signature,
 )
 
 
 logger = logging.getLogger(__name__)
-
-# Endpoints DOCUMENTÉS (PawaPay / Flutterwave) — jamais inventés, contrats réels.
-# PawaPay V2 — hôtes documentés : bac à sable api.sandbox.pawapay.io, production api.pawapay.io.
-# PAWAPAY_ENV=production bascule vers les vrais paiements (avec le jeton de production).
-PAWAPAY_HOSTS = {"sandbox": "https://api.sandbox.pawapay.io", "production": "https://api.pawapay.io"}
-
-
-def _pawapay_base() -> str:
-    return os.getenv("PAWAPAY_BASE_URL") or PAWAPAY_HOSTS.get(os.getenv("PAWAPAY_ENV", "sandbox"), PAWAPAY_HOSTS["sandbox"])
-
-
-def _pawapay_token() -> str:
-    # PAWAPAY_API_TOKEN (nom de production) ; PAWAPAY_SANDBOX_TOKEN reste accepté.
-    return os.getenv("PAWAPAY_API_TOKEN") or os.getenv("PAWAPAY_SANDBOX_TOKEN", "")
-
-
-def _pawapay_deposits_url() -> str:
-    return _pawapay_base().rstrip("/") + "/v2/deposits"
-PAWAPAY_RDC_PROVIDERS = ["AIRTEL_COD", "ORANGE_COD", "VODACOM_MPESA_COD"]
-# Libellés réseau affichables (mobile money RDC). Le code ci-dessus est le "correspondent" PawaPay.
-PAWAPAY_PROVIDER_LABELS = {
-    "AIRTEL_COD": "Airtel",
-    "ORANGE_COD": "Orange",
-    "VODACOM_MPESA_COD": "Vodacom",
-}
-FLUTTERWAVE_CHECKOUT = "https://api.flutterwave.com/v3/payments"
-FLUTTERWAVE_VERIFY = "https://api.flutterwave.com/v3/transactions/{id}/verify"
-
-
-def _http_post_json(url: str, headers: dict, payload: dict, timeout: int = 15) -> tuple[int, dict]:
-    """POST JSON sans dépendance externe (urllib). Retourne (status, body)."""
-    request = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={**headers, "Content-Type": "application/json"},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            return response.status, json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        try:
-            body = json.loads(exc.read().decode("utf-8"))
-        except Exception:
-            body = {"error": exc.reason}
-        return exc.code, body
-
-
-def _http_get_json(url: str, headers: dict, timeout: int = 15) -> tuple[int, dict]:
-    """GET JSON sans dépendance externe (urllib). Retourne (status, body)."""
-    request = urllib.request.Request(url, headers=headers, method="GET")
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            return response.status, json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        try:
-            body = json.loads(exc.read().decode("utf-8"))
-        except Exception:
-            body = {"error": exc.reason}
-        return exc.code, body
-
-
-def _normalize_msisdn_for_cod(raw: str) -> str:
-    """Normalise un numéro DRC vers le format international E.164 sans '+' attendu par PawaPay.
-
-    PawaPay attend un MSISDN au format international sans le '+', ex. '243993456789'.
-    Accepte '0993...', '993...', '+243993...', '243993...'.
-    """
-    digits = re.sub(r"\D", "", raw or "")
-    if not digits:
-        return ""
-    if digits.startswith("243"):
-        return digits
-    if digits.startswith("00"):
-        return "243" + digits[4:]
-    if digits.startswith("0"):
-        digits = digits[1:]
-    if len(digits) == 9:
-        return "243" + digits
-    return digits
-
-
-def _valid_cod_msisdn(normalized: str) -> bool:
-    """Un MSISDN DRC valide = '243' + 9 chiffres (Airtel/Orange/Vodacom mobiles RDC)."""
-    return bool(re.fullmatch(r"243\d{9}", normalized))
-
-
-def subscriber_meter_for(user):
-    return Meter.objects.select_related("sector").filter(owner_open_id=user.username).first()
 
 
 REFRESH_COOKIE_NAME = "vse_refresh"
@@ -242,74 +152,6 @@ def _secret_refused(check, context: str = "login") -> Response:
     return Response(body, status=http_status)
 
 
-def _store_reading(meter: Meter, payload: dict) -> Telemetry:
-    """Enregistre une mesure dans l'historique (``message_id`` unique : IntegrityError si rejouée)."""
-    return Telemetry.objects.create(
-        meter=meter,
-        message_id=str(payload["message_id"]),
-        applied_at=payload["device_timestamp"],
-        voltage_v=payload["voltage"],
-        current_a=payload["current"],
-        power_w=payload["power"],
-        energy_kwh=payload["energy_consumed"],
-        balance_kwh=payload["balance_kwh"],
-        relay_status=RelayCommand.ON if payload["relay_status"] else RelayCommand.OFF,
-        signal_gsm=payload["signal_strength"],
-    )
-
-
-def _apply_live_state(meter: Meter, payload: dict, acked_ids) -> tuple:
-    """Met à jour l'état courant du compteur depuis sa mesure la plus récente.
-
-    À appeler dans une transaction, compteur verrouillé. Rend (crédits en attente,
-    commande relais en attente, nouvelles alertes).
-    """
-    reported_relay = RelayCommand.ON if payload["relay_status"] else RelayCommand.OFF
-    # Le compteur rapporte son solde local ; on y ajoute les recharges appliquées
-    # côté serveur qu'il n'a pas encore confirmées (sinon elles seraient écrasées ici).
-    credits = pending_credits(meter, acked_ids)
-    credit_kwh = sum((recharge.energy_kwh for recharge in credits), Decimal("0"))
-    meter.voltage_v = payload["voltage"]
-    meter.current_a = payload["current"]
-    meter.power_w = payload["power"]
-    meter.energy_kwh = payload["energy_consumed"]
-    meter.balance_kwh = Decimal(str(payload["balance_kwh"])) + credit_kwh
-    meter.signal_gsm = payload["signal_strength"]
-    meter.device_status = payload["device_status"]
-    meter.firmware_version = payload["firmware_version"]
-    meter.save()
-    # Coupure / rétablissement automatique selon le solde et la commande de l'abonné
-    apply_relay_rule(meter)
-    pending_command = meter.relay_commands.filter(status=RelayCommand.PENDING).first()
-    if pending_command and pending_command.requested_state == reported_relay:
-        pending_command.status = RelayCommand.APPLIED
-        pending_command.acknowledged_at = timezone.now()
-        pending_command.save(update_fields=["status", "acknowledged_at"])
-        pending_command = None
-    # Détection d'anomalies sur les données reçues
-    new_alerts = detect_anomalies(meter, payload)
-    return credits, pending_command, new_alerts
-
-
-def _device_reply(meter: Meter, reported_relay, pending_command, credits, command_ref) -> dict:
-    """Partie commune des réponses au compteur : ordre de relais et crédits à intégrer."""
-    relay_command = None
-    # Ordre renvoyé au compteur dès que son relais diffère de l'état voulu.
-    if reported_relay is not None and meter.relay_status != reported_relay:
-        if pending_command and pending_command.requested_state == meter.relay_status:
-            relay_command = {"command_id": str(pending_command.id), "desired_state": meter.relay_status, "reason": "commande_abonne"}
-        else:
-            relay_command = {"command_id": f"auto-{command_ref}", "desired_state": meter.relay_status, "reason": "regle_solde"}
-    credit_kwh = sum((recharge.energy_kwh for recharge in credits), Decimal("0"))
-    return {
-        "relay_command": relay_command,
-        # Crédits à intégrer au solde local, à accuser ensuite par `credit_acks` (une fois par id).
-        "credits": [{"id": recharge.id, "energy_kwh": float(recharge.energy_kwh)} for recharge in credits],
-        "credit_kwh": float(credit_kwh),
-        "balance_kwh": float(meter.balance_kwh),
-    }
-
-
 def _signed_meter_body(request):
     """Vérifie la signature HMAC sur les octets BRUTS reçus (ce que le compteur a signé).
 
@@ -345,8 +187,8 @@ class TelemetryIngestView(APIView):
             with transaction.atomic():
                 meter = Meter.objects.select_for_update().get(meter_id=payload["meter_id"])
                 # Unicité du message_id : le champ est unique en base (rejet 409).
-                telemetry = _store_reading(meter, payload)
-                credits, pending_command, new_alerts = _apply_live_state(meter, payload, payload.get("credit_acks") or [])
+                telemetry = store_reading(meter, payload)
+                credits, pending_command, new_alerts = apply_live_state(meter, payload, payload.get("credit_acks") or [])
         except Meter.DoesNotExist:
             return Response({"accepted": False, "error": "Compteur inconnu."}, status=status.HTTP_404_NOT_FOUND)
         except IntegrityError:
@@ -362,7 +204,7 @@ class TelemetryIngestView(APIView):
         return Response({
             "accepted": True,
             "message_id": str(telemetry.message_id),
-            **_device_reply(meter, reported_relay, pending_command, credits, telemetry.id),
+            **device_reply(meter, reported_relay, pending_command, credits, telemetry.id),
         }, status=status.HTTP_202_ACCEPTED)
 
 
@@ -418,7 +260,7 @@ class TelemetryBatchIngestView(APIView):
                 for index, payload in valid:
                     try:
                         with transaction.atomic():  # point de sauvegarde : un doublon n'annule pas le lot
-                            last_ref = _store_reading(meter, payload).id
+                            last_ref = store_reading(meter, payload).id
                         stored.append(payload)
                         results[index] = {"index": index, "status": "stored"}
                     except IntegrityError:
@@ -427,7 +269,7 @@ class TelemetryBatchIngestView(APIView):
                 newest = stored[-1] if stored else None
                 if newest and (last_known is None or newest["device_timestamp"] > last_known):
                     live = newest
-                    credits, pending_command, new_alerts = _apply_live_state(meter, newest, acked)
+                    credits, pending_command, new_alerts = apply_live_state(meter, newest, acked)
                 else:
                     credits = pending_credits(meter, acked)
         except Meter.DoesNotExist:
@@ -449,7 +291,7 @@ class TelemetryBatchIngestView(APIView):
             "live_state_updated": live is not None,
             # Détail limité aux mesures non enregistrées (les autres sont « stored »).
             "results": [result for result in results if result["status"] != "stored"],
-            **_device_reply(meter, reported_relay, pending_command, credits, last_ref),
+            **device_reply(meter, reported_relay, pending_command, credits, last_ref),
         }, status=status.HTTP_202_ACCEPTED)
 
 
@@ -508,32 +350,35 @@ class SubscriberRegisterView(APIView):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
 
-        meter = Meter.objects.select_related("sector").filter(subscriber_code=data["meter_code"]).first()
-        if not meter:
+        if not Meter.objects.filter(subscriber_code=data["meter_code"]).exists():
             return Response(
                 {"detail": "Ce code compteur est inconnu. Vérifiez le code à 20 chiffres fourni par Virunga.",
                  "meter_code": ["Code compteur inconnu."]},
                 status=status.HTTP_404_NOT_FOUND,
             )
-        account = subscriber_for(meter)
-        if account is not None and account.secret_hash:
-            return Response(
-                {"detail": "Ce compteur possède déjà un compte abonné. Connectez-vous avec votre nom, prénom et code secret.",
-                 "code": "already_registered"},
-                status=status.HTTP_409_CONFLICT,
-            )
-        key = name_key(data["last_name"], data["first_name"])
-        if secret_already_used_by_homonym(Subscriber, key, data["secret_code"], account.pk if account else None):
-            return Response({"secret_code": ["Choisissez un autre code secret."],
-                             "detail": "Choisissez un autre code secret."}, status=status.HTTP_400_BAD_REQUEST)
-
-        # Localisation : le secteur nommé par l'abonné est rattaché s'il existe,
-        # sinon on garde le secteur réel du compteur (aucune valeur inventée).
-        sector = meter.sector
-        if data.get("sector"):
-            sector = Sector.objects.filter(name__iexact=data["sector"]).first() or meter.sector
 
         with transaction.atomic():
+            # Compteur verrouillé : deux inscriptions simultanées du même compteur sont
+            # traitées l'une après l'autre (la seconde reçoit 409 au lieu d'une erreur 500).
+            meter = Meter.objects.select_for_update().select_related("sector").get(subscriber_code=data["meter_code"])
+            account = subscriber_for(meter)
+            if account is not None and account.secret_hash:
+                return Response(
+                    {"detail": "Ce compteur possède déjà un compte abonné. Connectez-vous avec votre nom, prénom et code secret.",
+                     "code": "already_registered"},
+                    status=status.HTTP_409_CONFLICT,
+                )
+            key = name_key(data["last_name"], data["first_name"])
+            if secret_already_used_by_homonym(Subscriber, key, data["secret_code"], account.pk if account else None):
+                return Response({"secret_code": ["Choisissez un autre code secret."],
+                                 "detail": "Choisissez un autre code secret."}, status=status.HTTP_400_BAD_REQUEST)
+
+            # Localisation : le secteur nommé par l'abonné est rattaché s'il existe,
+            # sinon on garde le secteur réel du compteur (aucune valeur inventée).
+            sector = meter.sector
+            if data.get("sector"):
+                sector = Sector.objects.filter(name__iexact=data["sector"]).first() or meter.sector
+
             account = account or Subscriber(meter=meter)
             account.meter_code = data["meter_code"]
             account.last_name = data["last_name"]
@@ -578,13 +423,8 @@ class AdminLoginView(APIView):
         # Même réponse pour un mot de passe faux et un compte non administrateur.
         if user is None or not user.is_staff:
             return Response({"detail": "Identifiants administrateur invalides."}, status=status.HTTP_401_UNAUTHORIZED)
-        now = timezone.now()
-        access_token = jwt.encode(
-            {"sub": user.username, "domain_role": "administrateur", "jti": str(uuid.uuid4()), "iat": now, "exp": now + ACCESS_TOKEN_TTL},
-            jwt_secret(), algorithm="HS256",
-        )
         return Response({
-            "access_token": access_token,
+            "access_token": issue_admin_token(user),
             "token_type": "Bearer",
             "expires_in": int(ACCESS_TOKEN_TTL.total_seconds()),
             "admin": {"username": user.username},
@@ -644,11 +484,9 @@ class SubscriberLogoutView(APIView):
 class ManualTokenIssueView(APIView):
     """Scénario B — un revendeur émet un token signé (réservé à l'admin)."""
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAdministrator]
 
     def post(self, request):
-        if not request.user.is_staff:
-            return Response({"detail": "Accès administrateur requis."}, status=status.HTTP_403_FORBIDDEN)
         serializer = ManualTokenIssueSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         meter = Meter.objects.filter(meter_id=serializer.validated_data["meter_id"]).first()
@@ -667,7 +505,7 @@ class ManualTokenApplyView(APIView):
     ce rôle : vérification HMAC + anti-rejeu de séquence + application.
     """
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsSubscriber]
 
     def post(self, request):
         serializer = ManualTokenApplySerializer(data=request.data)
@@ -677,8 +515,10 @@ class ManualTokenApplyView(APIView):
         payload, error = parse_manual_token(serializer.validated_data["token"])
         if error:
             return Response({"detail": error}, status=status.HTTP_400_BAD_REQUEST)
-        if payload["meter_id"] != meter.meter_id:
+        if payload.get("meter_id") != meter.meter_id:
             return Response({"detail": "Ce token ne correspond pas à votre compteur."}, status=status.HTTP_409_CONFLICT)
+        if not isinstance(payload.get("sequence"), int):
+            return Response({"detail": "Contenu du token illisible."}, status=status.HTTP_400_BAD_REQUEST)
 
         with transaction.atomic():
             locked_meter = Meter.objects.select_for_update().get(pk=meter.pk)
@@ -698,7 +538,7 @@ class ManualTokenApplyView(APIView):
             record.save(update_fields=["used_at"])
             # Même transaction que le marquage : un échec du crédit ne « brûle » pas le token.
             # L'énergie créditée est celle enregistrée à l'émission, pas celle relue du token.
-            recharge = apply_recharge(locked_meter, Recharge.SOURCE_CHOICES[1][0], record.energy_kwh, record.used_at, provider_reference=f"token-seq-{record.sequence}", notify=False)
+            recharge = apply_recharge(locked_meter, Recharge.SOURCE_MANUAL, record.energy_kwh, record.used_at, provider_reference=f"token-seq-{record.sequence}", notify=False)
 
         notify_telemetry_refresh(meter)
         meter.refresh_from_db()
@@ -715,16 +555,21 @@ class ManualTokenApplyView(APIView):
 
 
 class PaymentInitiateView(APIView):
-    """Scénario A — initiation d'un paiement en ligne (sandbox documentée).
+    """Scénario A — initiation d'un paiement en ligne (PawaPay mobile money ou carte Flutterwave).
 
-    Aucune clé sandbox n'étant fournie, l'appel réel est tenté uniquement si la
-    configuration existe ; sinon une erreur explicite est renvoyée (jamais de
-    succès simulé).
+    Ordre des contrôles : données, code secret, prestataire configuré, coordonnées du
+    payeur ; la recharge « en attente » n'est créée qu'ensuite, juste avant l'appel au
+    prestataire. Sans clé configurée, erreur explicite (jamais de succès simulé). Le
+    crédit n'est appliqué qu'après confirmation serveur à serveur (callback, webhook ou
+    vérification de statut).
     """
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsSubscriber]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "payment_initiate"
 
-    def _fail(self, recharge, detail: str, http_status: int) -> Response:
+    @staticmethod
+    def _fail(recharge, detail: str, http_status: int) -> Response:
         recharge.status = Recharge.STATUS_FAILED
         recharge.save(update_fields=["status"])
         return Response({"detail": detail}, status=http_status)
@@ -732,101 +577,92 @@ class PaymentInitiateView(APIView):
     def post(self, request):
         serializer = PaymentInitiateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
         meter = require_subscriber_meter(request)
         # Achat validé par le code secret (vérifié serveur, même verrouillage que la connexion).
         account = subscriber_for(meter)
         if account is None:
             return Response({"detail": "Activez votre compte (code secret) avant de payer en ligne.", "code": "secret_not_set"},
                             status=status.HTTP_403_FORBIDDEN)
-        check = verify_secret(account, serializer.validated_data["secret_code"])
+        check = verify_secret(account, data["secret_code"])
         if not check.ok:
             return _secret_refused(check, "payment")
+        if data["provider"] == "pawapay":
+            return self._pawapay(meter, data)
+        return self._flutterwave(request, meter, data)
 
-        provider = serializer.validated_data["provider"]
-        amount_cdf = serializer.validated_data["amount_cdf"]
+    @staticmethod
+    def _pending_recharge(meter, amount_cdf, reference) -> Recharge:
         # Arrondi vers le bas : l'énergie créditée ne dépasse jamais le montant payé.
         energy_kwh = (Decimal(amount_cdf) / CDF_PER_KWH).quantize(Decimal("0.001"), rounding=ROUND_DOWN)
-        # PawaPay impose un depositId au format UUID ; Flutterwave accepte une référence libre.
-        reference = str(uuid.uuid4()) if provider == "pawapay" else f"VSE-{meter.meter_id}-{uuid.uuid4().hex[:12]}"
-
-        # Recharge en attente, traçable par référence (sera complétée après confirmation du prestataire)
-        recharge = Recharge.objects.create(
-            meter=meter, source=Recharge.SOURCE_CHOICES[0][0], energy_kwh=energy_kwh,
+        return Recharge.objects.create(
+            meter=meter, source=Recharge.SOURCE_APP, energy_kwh=energy_kwh,
             status=Recharge.STATUS_PENDING, applied_at=None, provider_reference=reference,
         )
 
-        if provider == "pawapay":
-            token = _pawapay_token()
-            if not token:
-                return self._fail(recharge, "Paiement mobile money momentanément indisponible (PawaPay non configuré). Aucun montant n'a été débité.", status.HTTP_503_SERVICE_UNAVAILABLE)
-            phone_raw = serializer.validated_data.get("phone_number", "")
-            network = serializer.validated_data.get("network") or PAWAPAY_RDC_PROVIDERS[0]
-            phone = _normalize_msisdn_for_cod(phone_raw)
-            if not phone or not _valid_cod_msisdn(phone):
-                return self._fail(recharge, "Numéro de téléphone mobile money invalide (format DRC attendu : 243 + 9 chiffres).", status.HTTP_400_BAD_REQUEST)
-            # Contrat réel PawaPay V2 : payer.accountDetails.{phoneNumber, provider} (voir docs.pawapay.io/v2)
-            try:
-                status_code, body = _http_post_json(
-                    _pawapay_deposits_url(),
-                    {"Authorization": f"Bearer {token}"},
-                    {
-                        "depositId": reference,
-                        "amount": str(amount_cdf),
-                        "currency": "CDF",
-                        "payer": {
-                            "type": "MMO",
-                            "accountDetails": {"phoneNumber": phone, "provider": network},
-                        },
-                        "statementDescription": "Virunga Smart Energy - recharge",
-                    },
-                )
-            except Exception as exc:  # pragma: no cover - dépend du réseau
-                logger.exception("Appel PawaPay impossible")
-                return self._fail(recharge, "Le service de paiement mobile money ne répond pas. Aucun montant n'a été débité ; réessayez dans quelques minutes.", status.HTTP_502_BAD_GATEWAY)
-            deposit_status = str(body.get("status") or "") if isinstance(body, dict) else ""
-            # Le dépôt est accepté pour traitement : l'abonné autorise ensuite sur SON téléphone (USSD).
-            if deposit_status.upper() not in ("ACCEPTED", "SUBMITTED", "COMPLETED"):
-                # Refusé d'emblée : la recharge ne doit pas rester indéfiniment en attente.
-                return self._fail(recharge, "Le dépôt n'a pas été accepté par PawaPay. Aucun paiement n'a été débité.", status.HTTP_502_BAD_GATEWAY)
-            return Response({
-                "provider": "pawapay", "deposit_id": reference, "http_status": status_code,
-                "status": deposit_status, "accepted": True,
-                "detail": "Demande de dépôt mobile money envoyée. Autorisez le paiement sur VOTRE téléphone (prompt USSD de l'opérateur).",
-            }, status=status.HTTP_202_ACCEPTED)
+    def _pawapay(self, meter, data) -> Response:
+        if not payments.pawapay_configured():
+            return Response({"detail": "Paiement mobile money momentanément indisponible (PawaPay non configuré). "
+                                       "Aucun montant n'a été débité."}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        phone = payments.normalize_msisdn_for_cod(data.get("phone_number", ""))
+        if not phone or not payments.valid_cod_msisdn(phone):
+            return Response({"phone_number": ["Numéro mobile money invalide (format RDC : 243 + 9 chiffres)."],
+                             "detail": "Numéro de téléphone mobile money invalide (format RDC attendu : 243 + 9 chiffres)."},
+                            status=status.HTTP_400_BAD_REQUEST)
+        network = data.get("network") or payments.PAWAPAY_RDC_PROVIDERS[0]
+        # PawaPay impose un depositId au format UUID.
+        recharge = self._pending_recharge(meter, data["amount_cdf"], str(uuid.uuid4()))
+        try:
+            status_code, body = payments.request_pawapay_deposit(recharge.provider_reference, data["amount_cdf"], phone, network)
+        except Exception:  # réseau, DNS, délai dépassé, réponse illisible
+            logger.exception("Appel PawaPay impossible (dépôt %s)", recharge.provider_reference)
+            return self._fail(recharge, "Le service de paiement mobile money ne répond pas. Aucun montant n'a été débité ; "
+                                        "réessayez dans quelques minutes.", status.HTTP_502_BAD_GATEWAY)
+        deposit_status = str(body.get("status") or "") if isinstance(body, dict) else ""
+        # Le dépôt est accepté pour traitement : l'abonné autorise ensuite sur SON téléphone (USSD).
+        if deposit_status.upper() not in ("ACCEPTED", "SUBMITTED", "COMPLETED"):
+            logger.warning("Dépôt PawaPay %s refusé (HTTP %s, statut %r)", recharge.provider_reference, status_code, deposit_status)
+            # Refusé d'emblée : la recharge ne doit pas rester indéfiniment en attente.
+            return self._fail(recharge, "Le dépôt n'a pas été accepté par PawaPay. Aucun paiement n'a été débité.",
+                              status.HTTP_502_BAD_GATEWAY)
+        return Response({
+            "provider": "pawapay", "deposit_id": recharge.provider_reference, "http_status": status_code,
+            "status": deposit_status, "accepted": True,
+            "detail": "Demande de dépôt mobile money envoyée. Autorisez le paiement sur VOTRE téléphone (prompt USSD de l'opérateur).",
+        }, status=status.HTTP_202_ACCEPTED)
 
-        secret = os.getenv("FLUTTERWAVE_SECRET_KEY", "")
-        if not secret:
-            return self._fail(recharge, "Paiement par carte momentanément indisponible (Flutterwave non configuré). Aucun montant n'a été débité.", status.HTTP_503_SERVICE_UNAVAILABLE)
+    def _flutterwave(self, request, meter, data) -> Response:
+        if not payments.flutterwave_secret():
+            return Response({"detail": "Paiement par carte momentanément indisponible (Flutterwave non configuré). "
+                                       "Aucun montant n'a été débité."}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
         # Flutterwave exige une vraie adresse e-mail (reçu de paiement) : jamais d'adresse inventée.
         customer_email = meter.subscriber_email or os.getenv("FLUTTERWAVE_CUSTOMER_EMAIL", "")
         if not customer_email:
-            return self._fail(recharge, "Ajoutez une adresse e-mail à votre profil (Paramètres) pour payer par carte. Aucun montant n'a été débité.", status.HTTP_400_BAD_REQUEST)
-        amount_usd = Decimal(amount_cdf) / CDF_PER_USD  # taux officiel 1 USD = 2500 FC
-        customer = {
-            "email": customer_email,
-            "name": f"{meter.subscriber_first_name} {meter.subscriber_last_name}".strip(),
-        }
-        if serializer.validated_data.get("phone_number"):
-            customer["phonenumber"] = serializer.validated_data["phone_number"]
+            return Response({"detail": "Ajoutez une adresse e-mail à votre profil (Paramètres) pour payer par carte. "
+                                       "Aucun montant n'a été débité."}, status=status.HTTP_400_BAD_REQUEST)
+        customer = {"email": customer_email,
+                    "name": f"{meter.subscriber_first_name} {meter.subscriber_last_name}".strip()}
+        if data.get("phone_number"):
+            customer["phonenumber"] = data["phone_number"]
+        recharge = self._pending_recharge(meter, data["amount_cdf"], f"VSE-{meter.meter_id}-{uuid.uuid4().hex[:12]}")
+        redirect_url = os.getenv("FLUTTERWAVE_REDIRECT_URL", "") or request.build_absolute_uri("/api/payments/flutterwave/verify/")
         try:
-            status_code, body = _http_post_json(
-                FLUTTERWAVE_CHECKOUT,
-                {"Authorization": f"Bearer {secret}"},
-                {
-                    "tx_ref": reference,
-                    "amount": f"{amount_usd:.2f}",
-                    "currency": "USD",
-                    "redirect_url": os.getenv("FLUTTERWAVE_REDIRECT_URL", "") or request.build_absolute_uri("/api/payments/flutterwave/verify/"),
-                    "customer": customer,
-                },
-            )
-        except Exception as exc:  # pragma: no cover - dépend du réseau
-            return self._fail(recharge, f"Échec de l'appel Flutterwave sandbox : {exc}", status.HTTP_502_BAD_GATEWAY)
-        data = body.get("data") if isinstance(body, dict) else None
-        link = data.get("link") if isinstance(data, dict) else None
+            status_code, body = payments.create_flutterwave_checkout(
+                recharge.provider_reference, Decimal(data["amount_cdf"]) / CDF_PER_USD, customer, redirect_url)
+        except Exception:  # réseau, DNS, délai dépassé, réponse illisible
+            logger.exception("Appel Flutterwave impossible (référence %s)", recharge.provider_reference)
+            return self._fail(recharge, "Le service de paiement par carte ne répond pas. Aucun montant n'a été débité ; "
+                                        "réessayez dans quelques minutes.", status.HTTP_502_BAD_GATEWAY)
+        link = (body.get("data") or {}).get("link") if isinstance(body, dict) and isinstance(body.get("data"), dict) else None
         if not link:
-            return self._fail(recharge, "Flutterwave n'a pas fourni de page de paiement. Aucun paiement n'a été débité.", status.HTTP_502_BAD_GATEWAY)
-        return Response({"provider": "flutterwave", "tx_ref": reference, "http_status": status_code, "status": body.get("status"), "link": link, "detail": "Complétez le paiement sur la page sécurisée Flutterwave ; le crédit sera ajouté après confirmation."}, status=status.HTTP_202_ACCEPTED)
+            logger.warning("Flutterwave sans lien de paiement (référence %s, HTTP %s)", recharge.provider_reference, status_code)
+            return self._fail(recharge, "Flutterwave n'a pas fourni de page de paiement. Aucun paiement n'a été débité.",
+                              status.HTTP_502_BAD_GATEWAY)
+        return Response({
+            "provider": "flutterwave", "tx_ref": recharge.provider_reference, "http_status": status_code,
+            "status": body.get("status"), "link": link,
+            "detail": "Complétez le paiement sur la page sécurisée Flutterwave ; le crédit sera ajouté après confirmation.",
+        }, status=status.HTTP_202_ACCEPTED)
 
 
 class FlutterwaveWebhookView(APIView):
@@ -896,81 +732,17 @@ class FlutterwaveRedirectView(APIView):
         if recharge is None:
             return self._html("Aucune recharge en attente pour cette référence.", False)
 
-        secret = os.getenv("FLUTTERWAVE_SECRET_KEY", "")
-        if not secret or not transaction_id.isdigit():
+        if not payments.flutterwave_secret() or not transaction_id.isdigit():
             return self._html("Le paiement n'a pas pu être vérifié auprès de Flutterwave. Aucun crédit n'a été ajouté.", False)
         try:
-            _, body = _http_get_json(
-                FLUTTERWAVE_VERIFY.format(id=transaction_id),
-                {"Authorization": f"Bearer {secret}"},
-            )
-        except Exception:  # pragma: no cover - dépend du réseau
+            data = payments.verify_flutterwave_transaction(transaction_id)
+        except Exception:  # réseau, DNS, délai dépassé, réponse illisible
+            logger.exception("Vérification Flutterwave impossible (transaction %s)", transaction_id)
             return self._html("Flutterwave est momentanément injoignable. Aucun crédit n'a été ajouté ; réessayez dans un instant.", False)
-        data = body.get("data") if isinstance(body, dict) else None
-        if not isinstance(data, dict):
-            data = {}
-        verified = (
-            str(data.get("status", "")).lower() == "successful"
-            and str(data.get("tx_ref", "")) == tx_ref
-            and payment_covers_recharge(recharge, data.get("amount"), data.get("currency"))
-        )
-        if verified:
-            complete_pending_recharge(recharge)
+        if payments.settle_flutterwave_transaction(recharge, data, tx_ref):
             recharge.refresh_from_db()
             return self._html(f"Votre recharge de {float(recharge.energy_kwh)} kWh a été appliquée. Nouveau solde : {float(recharge.meter.balance_kwh)} kWh.", True)
         return self._html("Le paiement n'a pas été confirmé par Flutterwave. Aucun crédit n'a été ajouté.", False)
-
-
-def _pawapay_digest_ok(request) -> bool:
-    """Vérifie l'intégrité (Content-Digest) d'un callback PawaPay si la vérification est activée.
-
-    La vérification RFC-9421 (signature asymétrique) reste optionnelle/en aval ; ici on valide
-    que le corps reçu n'a pas été altéré, uniquement si PAWAPAY_VERIFY_CALLBACK=true.
-    """
-    if os.getenv("PAWAPAY_VERIFY_CALLBACK") != "true":
-        return True
-    header = request.META.get("HTTP_CONTENT_DIGEST", "")
-    if not header:
-        return False
-    match = re.fullmatch(r"sha-(512|256)=:(.*):", header.strip())
-    if not match:
-        return False
-    algo, digest_b64 = match.group(1), match.group(2)
-    body_bytes = request.body
-    if algo == "512":
-        digest = base64.b64encode(hashlib.sha512(body_bytes).digest())
-    else:
-        digest = base64.b64encode(hashlib.sha256(body_bytes).digest())
-    return hmac.compare_digest(digest, digest_b64.encode("utf-8"))
-
-
-def _pawapay_fetch_deposit(deposit_id: str) -> tuple[int, dict]:
-    """Statut d'un dépôt lu directement chez PawaPay (GET /v2/deposits/{depositId}).
-
-    C'est la seule source de vérité avant de créditer : le callback entrant n'est pas
-    authentifié par un secret partagé, son contenu seul ne suffit donc pas.
-    """
-    token = _pawapay_token()
-    status_code, body = _http_get_json(f"{_pawapay_deposits_url()}/{deposit_id}", {"Authorization": f"Bearer {token}"})
-    data = body.get("data", body) if isinstance(body, dict) else body
-    if isinstance(data, list):
-        data = data[0] if data else {}
-    return status_code, data if isinstance(data, dict) else {}
-
-
-def _settle_pawapay_deposit(recharge: Recharge, data: dict) -> str:
-    """Applique à la recharge le statut confirmé par PawaPay. Retourne APPLIED, FAILED, MISMATCH ou PENDING."""
-    deposit_status = str(data.get("status") or "").upper()
-    if deposit_status in ("COMPLETED", "SUCCESSFUL"):
-        same_deposit = str(data.get("depositId") or recharge.provider_reference) == recharge.provider_reference
-        if not same_deposit or not payment_covers_recharge(recharge, data.get("amount") or data.get("depositedAmount"), data.get("currency")):
-            return "MISMATCH"
-        complete_pending_recharge(recharge)
-        return "APPLIED"
-    if deposit_status in ("FAILED", "REJECTED"):
-        Recharge.objects.filter(pk=recharge.pk, status=Recharge.STATUS_PENDING).update(status=Recharge.STATUS_FAILED)
-        return "FAILED"
-    return "PENDING"
 
 
 class PawaPayCallbackView(APIView):
@@ -985,7 +757,7 @@ class PawaPayCallbackView(APIView):
     permission_classes = [AllowAny]
 
     def post(self, request):
-        if not _pawapay_digest_ok(request):
+        if not payments.pawapay_digest_ok(request):
             return Response({"received": False, "error": "Intégrité du callback invalide."}, status=status.HTTP_401_UNAUTHORIZED)
 
         body = request.data if isinstance(request.data, dict) else {}
@@ -1001,14 +773,15 @@ class PawaPayCallbackView(APIView):
         )
 
         recharge = pending_recharge_by_reference(deposit_id)
-        if recharge is None or not _pawapay_token():
+        if recharge is None or not payments.pawapay_configured():
             return Response({"received": True, "verified": False}, status=status.HTTP_200_OK)
         try:
-            _, data = _pawapay_fetch_deposit(deposit_id)
-        except Exception:  # pragma: no cover - dépend du réseau
+            _, data = payments.pawapay_fetch_deposit(deposit_id)
+        except Exception:  # réseau, DNS, délai dépassé, réponse illisible
             # PawaPay injoignable : la recharge reste en attente, le polling de statut la complétera.
+            logger.exception("Lecture du dépôt PawaPay %s impossible (callback)", deposit_id)
             return Response({"received": True, "verified": False}, status=status.HTTP_200_OK)
-        outcome = _settle_pawapay_deposit(recharge, data)
+        outcome = payments.settle_pawapay_deposit(recharge, data)
         return Response({"received": True, "verified": outcome != "PENDING", "outcome": outcome}, status=status.HTTP_200_OK)
 
 
@@ -1018,7 +791,7 @@ class PawaPayDepositStatusView(APIView):
     Interroge GET /v2/deposits/{depositId} (check-deposit-status) côté abonné authentifié.
     """
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsSubscriber]
 
     def get(self, request, deposit_id: str):
         meter = require_subscriber_meter(request)
@@ -1029,13 +802,15 @@ class PawaPayDepositStatusView(APIView):
         result = {"deposit_id": deposit_id, "status": recharge.status}
         # Déjà soldée (par le callback, par exemple) : inutile de réinterroger PawaPay.
         if recharge.status == Recharge.STATUS_PENDING:
-            if not _pawapay_token():
+            if not payments.pawapay_configured():
                 return Response({"detail": "Paiement mobile money momentanément indisponible (PawaPay non configuré)."}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
             try:
-                status_code, data = _pawapay_fetch_deposit(deposit_id)
-            except Exception as exc:  # pragma: no cover - dépend du réseau
-                return Response({"detail": f"Échec de la vérification du statut PawaPay : {exc}"}, status=status.HTTP_502_BAD_GATEWAY)
-            outcome = _settle_pawapay_deposit(recharge, data)
+                status_code, data = payments.pawapay_fetch_deposit(deposit_id)
+            except Exception:  # réseau, DNS, délai dépassé, réponse illisible
+                logger.exception("Lecture du dépôt PawaPay %s impossible (statut)", deposit_id)
+                return Response({"detail": "PawaPay ne répond pas pour le moment : le statut du paiement sera vérifié à nouveau "
+                                           "dans un instant. Aucun crédit n'est perdu."}, status=status.HTTP_502_BAD_GATEWAY)
+            outcome = payments.settle_pawapay_deposit(recharge, data)
             result.update({
                 "http_status": status_code,
                 "status": str(data.get("status") or "").upper(),
@@ -1061,13 +836,9 @@ class ReceiptView(APIView):
 
     permission_classes = [IsAuthenticated]
 
-    def get(self, request, recharge_id):
-        # Un identifiant non numérique levait une ValueError (erreur 500) : 404 propre.
-        if not str(recharge_id).isdigit():
-            return Response({"detail": "Recharge introuvable."}, status=status.HTTP_404_NOT_FOUND)
-        try:
-            recharge = Recharge.objects.select_related("meter__sector").get(id=int(recharge_id))
-        except Recharge.DoesNotExist:
+    def get(self, request, recharge_id: int):
+        recharge = Recharge.objects.select_related("meter__sector").filter(id=recharge_id, status=Recharge.STATUS_APPLIED).first()
+        if recharge is None:
             return Response({"detail": "Recharge introuvable."}, status=status.HTTP_404_NOT_FOUND)
         if not request.user.is_staff and recharge.meter.owner_open_id != request.user.username:
             return Response({"detail": "Cette recharge ne vous appartient pas."}, status=status.HTTP_403_FORBIDDEN)
@@ -1080,17 +851,17 @@ class ReceiptView(APIView):
 
 
 class AssistantView(APIView):
-    """Agent IA : utilise DeepSeek (si configuré) sur les données réelles, sinon moteur de règles."""
+    """Agent IA : DeepSeek (si configuré) sur les données réelles du compteur, sinon moteur de règles."""
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsSubscriber]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "assistant"
 
     def post(self, request):
-        question = str(request.data.get("question", "")).strip()
-        if len(question) < 2:
-            return Response({"answer": "Veuillez préciser votre question."}, status=status.HTTP_400_BAD_REQUEST)
-        meter = subscriber_meter_for(request.user)
-        if not meter:
-            return Response({"answer": "Aucun compteur réel n'est associé à votre compte. Le mode DEMO ne peut pas fournir une réponse personnalisée."})
+        serializer = AssistantQuestionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        question = serializer.validated_data["question"]
+        meter = require_subscriber_meter(request)
         # LLM DeepSeek : uniquement si une clé est configurée et hors mode test
         # (les tests restent déterministes sur le moteur de règles).
         if settings.DEEPSEEK_API_KEY and os.getenv("DJANGO_TESTING") != "true":
@@ -1103,14 +874,14 @@ class AssistantView(APIView):
                     model=settings.DEEPSEEK_MODEL,
                     timeout=settings.DEEPSEEK_TIMEOUT,
                 )
-                if answer:
-                    return Response({"answer": answer, "engine": "deepseek"})
-            except Exception as exc:
-                # Repli honnête sur le moteur de règles si l'API est indisponible.
+                return Response({"answer": answer, "engine": "deepseek"})
+            except Exception:
+                # Repli honnête sur le moteur de règles ; le détail technique reste dans le journal.
+                logger.exception("Assistant DeepSeek indisponible : repli sur le moteur de règles")
                 return Response({
                     "answer": assistant_answer(meter, question),
                     "engine": "rules",
-                    "note": f"DeepSeek momentanément indisponible : {exc}",
+                    "note": "L'assistant IA est momentanément indisponible : réponse du moteur de règles.",
                 })
         return Response({"answer": assistant_answer(meter, question), "engine": "rules"})
 
@@ -1118,11 +889,9 @@ class AssistantView(APIView):
 class AdminOverviewView(APIView):
     """Statistiques d'exploitation en lecture seule — uniquement des données réelles."""
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAdministrator]
 
     def get(self, request):
-        if not request.user.is_staff:
-            return Response({"detail": "Accès administrateur requis."}, status=status.HTTP_403_FORBIDDEN)
         check_heartbeats()
         total = Meter.objects.count()
         online = Meter.objects.filter(device_status="ONLINE").count()
@@ -1149,214 +918,43 @@ class AdminOverviewView(APIView):
         })
 
 
-DAILY_PERIODS = [
-    ("Nuit", range(0, 6)),
-    ("Matin", range(6, 12)),
-    ("Après-midi", range(12, 18)),
-    ("Soirée", range(18, 24)),
-]
-
-WEEKDAY_LABELS = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"]
-
-
-def daily_consumption_breakdown(hourly_entries):
-    """Répartit la consommation horaire en 4 périodes de la journée.
-
-    Les données proviennent des télémétries persistées (aucune valeur inventée) :
-    chaque entrée horaire est affectée à sa période selon son heure.
-    """
-    totals = {name: 0.0 for name, _ in DAILY_PERIODS}
-    for entry in hourly_entries:
-        hour = int(entry.get("label", "00:00")[:2])
-        for name, hours in DAILY_PERIODS:
-            if hour in hours:
-                totals[name] += float(entry.get("kwh", 0.0))
-                break
-    return [{"label": name, "kwh": round(value, 3)} for name, value in totals.items()]
-
-
-def weekly_consumption_breakdown(telemetry_rows, reference=None):
-    """Consommation par jour calendaire sur les 7 derniers jours.
-
-    L'énergie cumulée du compteur ne fait qu'augmenter : la consommation d'un
-    jour = énergie au dernier relevé du jour − énergie au premier relevé du
-    jour. Les jours sans relevé sont renvoyés à 0 kWh (aucune donnée inventée).
-    """
-    reference = timezone.localtime(reference or timezone.now())
-    by_day = {}
-    for row in telemetry_rows:
-        key = timezone.localtime(row.applied_at).strftime("%Y-%m-%d")
-        energy = float(row.energy_kwh)
-        low, high = by_day.get(key, (None, None))
-        by_day[key] = (
-            energy if low is None else min(low, energy),
-            energy if high is None else max(high, energy),
-        )
-    breakdown = []
-    for index in range(6, -1, -1):
-        day = (reference - timedelta(days=index)).date()
-        key = day.strftime("%Y-%m-%d")
-        low, high = by_day.get(key, (None, None))
-        kwh = 0.0 if low is None else round(max(high - low, 0.0), 3)
-        breakdown.append({"label": WEEKDAY_LABELS[day.weekday()], "date": key, "kwh": kwh})
-    return breakdown
-
-
-def hourly_series(telemetry_rows, recharges=None, start=None, end=None):
-    """Série horaire : consommation = différence d'énergie cumulée.
-
-    L'énergie du compteur est cumulée ; la consommation d'une heure est la différence
-    entre le dernier relevé de cette heure et le dernier relevé connu avant elle.
-
-    Avec ``start``/``end``, toutes les heures de la fenêtre sont rendues, dans l'ordre,
-    sur une échelle de temps régulière :
-    - heure couverte par des relevés : consommation mesurée ;
-    - heures sans relevé ENTRE deux relevés : l'énergie mesurée entre ces deux relevés
-      (exacte, le compteur est cumulatif) est répartie également sur la période et ces
-      heures sont marquées ``estimated: true`` (index estimé), au lieu d'un pic
-      artificiel sur la première heure après le trou ;
-    - heures sans relevé avant le premier ou après le dernier : 0 kWh, ``no_data: true``.
-    """
-    first_by_hour, last_by_hour = {}, {}
-    for row in telemetry_rows:
-        key = timezone.localtime(row.applied_at).replace(minute=0, second=0, microsecond=0)
-        energy = float(row.energy_kwh)
-        first_by_hour.setdefault(key, energy)
-        last_by_hour[key] = energy
-    recharge_by_hour = {}
-    for recharge in recharges or []:
-        if recharge.applied_at:
-            key = timezone.localtime(recharge.applied_at).replace(minute=0, second=0, microsecond=0)
-            recharge_by_hour[key] = recharge.source
-
-    if start is not None:
-        hour = timezone.localtime(start).replace(minute=0, second=0, microsecond=0)
-        last = timezone.localtime(end or timezone.now()).replace(minute=0, second=0, microsecond=0)
-        slots = []
-        while hour <= last:
-            slots.append(hour)
-            hour += timedelta(hours=1)
-    else:
-        # Sans fenêtre : du premier au dernier relevé, sans trou dans l'échelle de temps.
-        slots = []
-        if last_by_hour:
-            hour, last = min(last_by_hour), max(last_by_hour)
-            while hour <= last:
-                slots.append(hour)
-                hour += timedelta(hours=1)
-
-    values = {key: {"kwh": 0.0, "no_data": True} for key in slots}
-    known = sorted(last_by_hour)
-    for index, key in enumerate(known):
-        if index == 0:
-            # Premier relevé de la fenêtre : seule la consommation interne à l'heure est connue.
-            values[key] = {"kwh": max(last_by_hour[key] - first_by_hour[key], 0.0)}
-            continue
-        previous = known[index - 1]
-        span = int((key - previous).total_seconds() // 3600)  # heures couvertes depuis le relevé précédent
-        energy = max(last_by_hour[key] - last_by_hour[previous], 0.0)
-        if span <= 1:
-            values[key] = {"kwh": energy}
-            continue
-        share = energy / span
-        for step in range(1, span + 1):
-            values[previous + timedelta(hours=step)] = {"kwh": share, "estimated": True}
-
-    points = []
-    for key in slots:
-        value = values.get(key, {"kwh": 0.0, "no_data": True})
-        entry = {"label": key.strftime("%H:00"), "date": key.strftime("%Y-%m-%d"), "kwh": round(value["kwh"], 3)}
-        if value.get("no_data"):
-            entry["no_data"] = True
-        if value.get("estimated"):
-            entry["estimated"] = True
-        if key in recharge_by_hour:
-            entry["recharge"] = recharge_by_hour[key]
-        points.append(entry)
-    return points
-
-
-def daily_series(telemetry_rows, start_date, end_date, weekday_labels=False):
-    """Série journalière entre deux dates incluses.
-
-    Chaque jour = énergie au dernier relevé du jour − énergie au premier relevé.
-    Un jour sans relevé vaut 0 kWh (aucune donnée inventée).
-    """
-    by_day = {}
-    for row in telemetry_rows:
-        key = timezone.localtime(row.applied_at).strftime("%Y-%m-%d")
-        energy = float(row.energy_kwh)
-        low, high = by_day.get(key, (None, None))
-        by_day[key] = (
-            energy if low is None else min(low, energy),
-            energy if high is None else max(high, energy),
-        )
-    points = []
-    for offset in range((end_date - start_date).days + 1):
-        day = start_date + timedelta(days=offset)
-        key = day.strftime("%Y-%m-%d")
-        low, high = by_day.get(key, (None, None))
-        kwh = 0.0 if low is None else round(max(high - low, 0.0), 3)
-        points.append(
-            {
-                "label": WEEKDAY_LABELS[day.weekday()] if weekday_labels else day.strftime("%d/%m"),
-                "date": key,
-                "kwh": kwh,
-            }
-        )
-    return points
-
-
 class BudgetView(APIView):
     """Lecture et mise à jour du plafond de consommation (mode budget)."""
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsSubscriber]
 
-    def get(self, request):
-        meter = require_subscriber_meter(request)
-        budget = getattr(meter, "budget", None)
-        meter.refresh_from_db()
-        return Response({
+    @staticmethod
+    def _payload(meter, budget) -> dict:
+        return {
             "limit_kwh": float(budget.limit_kwh) if budget else 0,
             "warning_percentage": budget.warning_percentage if budget else 80,
             "balance_kwh": float(meter.balance_kwh),
-        })
+        }
+
+    def get(self, request):
+        meter = require_subscriber_meter(request)
+        return Response(self._payload(meter, BudgetSetting.objects.filter(meter=meter).first()))
 
     def post(self, request):
         meter = require_subscriber_meter(request)
-        try:
-            limit = Decimal(str(request.data.get("limit_kwh", "")))
-        except (TypeError, ValueError, ArithmeticError):
-            return Response({"detail": "Plafond invalide."}, status=status.HTTP_400_BAD_REQUEST)
-        if limit <= 0 or limit > 100000:
-            return Response({"detail": "Plafond hors limites (0–100 000 kWh)."}, status=status.HTTP_400_BAD_REQUEST)
-        # Seuil d'avertissement : validé AVANT toute écriture, puis persisté.
-        # Avant, il était accepté par l'API puis silencieusement ignoré (la base
-        # gardait 80 % quoi qu'envoie le client) : la mise à jour n'était pas fidèle.
-        warning = None
-        raw_warning = request.data.get("warning_percentage")
-        if raw_warning not in (None, ""):
-            try:
-                warning = int(raw_warning)
-            except (TypeError, ValueError):
-                return Response({"detail": "Seuil d'avertissement invalide (pourcentage de 1 à 100)."}, status=status.HTTP_400_BAD_REQUEST)
-            if not 1 <= warning <= 100:
-                return Response({"detail": "Seuil d'avertissement hors limites (1 à 100 %)."}, status=status.HTTP_400_BAD_REQUEST)
-        budget, created = BudgetSetting.objects.get_or_create(meter=meter, defaults={"limit_kwh": limit})
-        if created:
-            if warning is not None:
-                budget.warning_percentage = warning
-            budget.save()
-        else:
-            budget.limit_kwh = limit
-            fields = ["limit_kwh"]
-            if warning is not None:
-                budget.warning_percentage = warning
-                fields.append("warning_percentage")
-            budget.save(update_fields=fields)
-        detect_anomalies(meter)
+        serializer = BudgetSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        values = {"limit_kwh": serializer.validated_data["limit_kwh"]}
+        # Seuil d'avertissement : persisté seulement s'il est fourni (sinon la valeur en base est gardée).
+        if "warning_percentage" in serializer.validated_data:
+            values["warning_percentage"] = serializer.validated_data["warning_percentage"]
+        with transaction.atomic():
+            budget, _ = BudgetSetting.objects.update_or_create(meter=meter, defaults=values)
+            detect_anomalies(meter)
         meter.refresh_from_db()
-        return Response({"limit_kwh": float(budget.limit_kwh), "warning_percentage": budget.warning_percentage, "balance_kwh": float(meter.balance_kwh)}, status=status.HTTP_200_OK)
+        return Response(self._payload(meter, budget))
+
+    def delete(self, request):
+        """Retire le plafond : l'abonné revient à « aucun plafond » (idempotent)."""
+        meter = require_subscriber_meter(request)
+        BudgetSetting.objects.filter(meter=meter).delete()
+        notify_telemetry_refresh(meter)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class EnergyPlanViewSet(viewsets.ViewSet):
@@ -1368,58 +966,14 @@ class EnergyPlanViewSet(viewsets.ViewSet):
     jamais l'alimentation (la coupure reste régie par le solde).
     """
 
-    permission_classes = [IsAuthenticated]
-
-    def _meter(self, request):
-        return require_subscriber_meter(request)
-
-    def _plan_or_404(self, request, pk):
-        meter = self._meter(request)
-        plan = meter.energy_plans.filter(pk=pk).first()
-        if plan is None:
-            return None, Response({"detail": "Programme d'énergie introuvable."}, status=status.HTTP_404_NOT_FOUND)
-        return plan, None
+    permission_classes = [IsSubscriber]
 
     @staticmethod
-    def _parse_target(raw):
-        try:
-            target = Decimal(str(raw))
-        except (TypeError, ValueError, ArithmeticError):
-            return None, "Objectif invalide : indiquez un nombre de kWh."
-        if target <= 0 or target > 100000:
-            return None, "Objectif hors limites (0–100 000 kWh)."
-        return target.quantize(Decimal("0.001")), None
-
-    @staticmethod
-    def _parse_hours(mode, start_raw, end_raw):
-        """Heures de la plage horaire : obligatoires et cohérentes en mode WINDOW."""
-        if mode != EnergyPlan.MODE_WINDOW:
-            return (None, None, None)
-        try:
-            start = int(start_raw)
-            end = int(end_raw)
-        except (TypeError, ValueError):
-            return (None, None, "Précisez l'heure de début et l'heure de fin (0 à 23).")
-        if not (0 <= start <= 23) or not (0 <= end <= 23):
-            return (None, None, "Les heures doivent être comprises entre 0 et 23.")
-        if start >= end:
-            return (None, None, "L'heure de début doit précéder l'heure de fin (une plage par jour, sans chevaucher minuit).")
-        return (start, end, None)
-
-    @staticmethod
-    def _parse_warning(raw):
-        if raw in (None, ""):
-            return 80, None
-        try:
-            value = int(raw)
-        except (TypeError, ValueError):
-            return None, "Seuil d'avertissement invalide (pourcentage de 1 à 100)."
-        if not 1 <= value <= 100:
-            return None, "Seuil d'avertissement hors limites (1 à 100 %)."
-        return value, None
+    def _not_found() -> Response:
+        return Response({"detail": "Programme d'énergie introuvable."}, status=status.HTTP_404_NOT_FOUND)
 
     def list(self, request):
-        meter = self._meter(request)
+        meter = require_subscriber_meter(request)
         return Response({
             "plans": energy_plan_states(meter),
             "max_plans": PLAN_MAX_PER_METER,
@@ -1428,94 +982,59 @@ class EnergyPlanViewSet(viewsets.ViewSet):
         })
 
     def create(self, request):
-        meter = self._meter(request)
-        if meter.energy_plans.count() >= PLAN_MAX_PER_METER:
-            return Response({"detail": f"Vous avez déjà {PLAN_MAX_PER_METER} programmes d'énergie. Supprimez-en un pour en créer un nouveau."},
-                            status=status.HTTP_400_BAD_REQUEST)
-        mode = str(request.data.get("mode") or EnergyPlan.MODE_DAILY).upper()
-        if mode not in dict(EnergyPlan.MODE_CHOICES):
-            return Response({"detail": "Mode invalide (DAILY ou WINDOW)."}, status=status.HTTP_400_BAD_REQUEST)
-        target, error = self._parse_target(request.data.get("target_kwh"))
-        if error:
-            return Response({"detail": error}, status=status.HTTP_400_BAD_REQUEST)
-        start_hour, end_hour, error = self._parse_hours(mode, request.data.get("start_hour"), request.data.get("end_hour"))
-        if error:
-            return Response({"detail": error}, status=status.HTTP_400_BAD_REQUEST)
-        warning, error = self._parse_warning(request.data.get("warning_percentage"))
-        if error:
-            return Response({"detail": error}, status=status.HTTP_400_BAD_REQUEST)
-
-        plan = EnergyPlan.objects.create(
-            meter=meter, mode=mode, target_kwh=target, warning_percentage=warning,
-            start_hour=start_hour, end_hour=end_hour,
-        )
+        meter = require_subscriber_meter(request)
+        serializer = EnergyPlanSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        with transaction.atomic():
+            # Compteur verrouillé : deux créations simultanées ne dépassent pas la limite.
+            Meter.objects.select_for_update().filter(pk=meter.pk).first()
+            if meter.energy_plans.count() >= PLAN_MAX_PER_METER:
+                return Response({"detail": f"Vous avez déjà {PLAN_MAX_PER_METER} programmes d'énergie. "
+                                           "Supprimez-en un pour en créer un nouveau."}, status=status.HTTP_400_BAD_REQUEST)
+            plan = EnergyPlan.objects.create(
+                meter=meter, mode=data["mode"], target_kwh=data["target_kwh"],
+                warning_percentage=data.get("warning_percentage", 80),
+                start_hour=data["start_hour"], end_hour=data["end_hour"],
+            )
         # Un programme peut être déjà dépassé (objectif plus bas que la consommation du jour) :
         # l'alerte correspondante est créée immédiatement.
         dispatch_alerts(meter, evaluate_energy_plans(meter))
         return Response(energy_plan_status(plan), status=status.HTTP_201_CREATED)
 
     def partial_update(self, request, pk=None):
-        plan, error_response = self._plan_or_404(request, pk)
-        if error_response is not None:
-            return error_response
-        mode = str(request.data.get("mode") or plan.mode).upper()
-        if mode not in dict(EnergyPlan.MODE_CHOICES):
-            return Response({"detail": "Mode invalide (DAILY ou WINDOW)."}, status=status.HTTP_400_BAD_REQUEST)
-        target = plan.target_kwh
-        if "target_kwh" in request.data:
-            target, error = self._parse_target(request.data.get("target_kwh"))
-            if error:
-                return Response({"detail": error}, status=status.HTTP_400_BAD_REQUEST)
-        if mode == EnergyPlan.MODE_WINDOW:
-            start_hour, end_hour, error = self._parse_hours(
-                mode,
-                request.data.get("start_hour", plan.start_hour),
-                request.data.get("end_hour", plan.end_hour),
-            )
-            if error:
-                return Response({"detail": error}, status=status.HTTP_400_BAD_REQUEST)
-        else:
-            start_hour, end_hour = None, None
-        warning = plan.warning_percentage
-        if "warning_percentage" in request.data:
-            warning, error = self._parse_warning(request.data.get("warning_percentage"))
-            if error:
-                return Response({"detail": error}, status=status.HTTP_400_BAD_REQUEST)
-        is_active = plan.is_active
-        if "is_active" in request.data:
-            raw = request.data.get("is_active")
-            is_active = raw if isinstance(raw, bool) else str(raw).lower() in ("true", "1", "oui")
-
-        plan.mode = mode
-        plan.target_kwh = target
-        plan.warning_percentage = warning
-        plan.start_hour = start_hour
-        plan.end_hour = end_hour
-        plan.is_active = is_active
+        meter = require_subscriber_meter(request)
+        plan = meter.energy_plans.filter(pk=pk).first() if str(pk).isdigit() else None
+        if plan is None:
+            return self._not_found()
+        serializer = EnergyPlanSerializer(plan, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        for field, value in serializer.validated_data.items():
+            setattr(plan, field, value)
         plan.save()
         return Response(energy_plan_status(plan))
 
     def destroy(self, request, pk=None):
-        plan, error_response = self._plan_or_404(request, pk)
-        if error_response is not None:
-            return error_response
+        meter = require_subscriber_meter(request)
+        plan = meter.energy_plans.filter(pk=pk).first() if str(pk).isdigit() else None
+        if plan is None:
+            return self._not_found()
         # Les alertes de quota désignent CE programme par son identifiant
-        # (« PLAN_QUOTA_DEPASSE_<id> ») : sans lui elles deviennent orphelines et
-        # resteraient affichées comme alertes en cours sur un objectif supprimé.
-        # Elles partent donc avec le programme : la suppression est répercutée
-        # fidèlement en base, comme le reste de son cycle de vie.
-        meter = plan.meter
-        plan_id = plan.id
-        plan.delete()
-        Alert.objects.filter(
-            meter=meter,
-            kind__in=[f"PLAN_QUOTA_DEPASSE_{plan_id}", f"PLAN_QUOTA_APPROCHE_{plan_id}"],
-        ).delete()
+        # (« PLAN_QUOTA_DEPASSE_<id> ») : elles partent avec lui, dans la même
+        # transaction, sinon elles resteraient affichées sur un objectif supprimé.
+        with transaction.atomic():
+            Alert.objects.filter(
+                meter=meter,
+                kind__in=[f"PLAN_QUOTA_DEPASSE_{plan.id}", f"PLAN_QUOTA_APPROCHE_{plan.id}"],
+            ).delete()
+            plan.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class DashboardViewSet(viewsets.ViewSet):
-    permission_classes = [IsAuthenticated]
+    """Instantané du tableau de bord abonné (``/api/dashboard/``), relu à chaque signal WebSocket."""
+
+    permission_classes = [IsSubscriber]
 
     def list(self, request):
         # Aucune donnée inventée : un compte sans compteur rattaché reçoit 403.
@@ -1588,7 +1107,7 @@ class DashboardViewSet(viewsets.ViewSet):
 class AlertAcknowledgeView(APIView):
     """L'abonné marque une alerte comme lue : elle quitte la liste des alertes ouvertes."""
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsSubscriber]
 
     def post(self, request, alert_id: int):
         meter = require_subscriber_meter(request)
@@ -1602,7 +1121,7 @@ class AlertAcknowledgeView(APIView):
 class SubscriberProfileView(APIView):
     """Coordonnées de contact de l'abonné (destinataires des alertes) et état des canaux."""
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsSubscriber]
 
     def _payload(self, meter) -> dict:
         return {**subscriber_payload(meter), "channels": notification_channels(meter)}
@@ -1618,23 +1137,29 @@ class SubscriberProfileView(APIView):
         data = serializer.validated_data
         profile = subscriber_for(meter)
         if profile is not None:
-            # Source de vérité : le profil Subscriber, recopié ensuite sur le compteur.
+            # Source de vérité : le profil Subscriber, recopié sur le compteur dans la même transaction.
+            if "phone_2" in data and "phone" not in data and data["phone_2"] \
+                    and to_e164(data["phone_2"]) == profile.whatsapp_phone:
+                return Response({"phone_2": ["Les deux responsables doivent avoir des numéros différents."],
+                                 "detail": "Les deux responsables doivent avoir des numéros différents."},
+                                status=status.HTTP_400_BAD_REQUEST)
             if "email" in data:
                 profile.email = data["email"]
             if "phone" in data:
-                profile.whatsapp_phone = to_e164(data["phone"]) or data["phone"]
+                profile.whatsapp_phone = to_e164(data["phone"])
             if "phone_2" in data:
-                profile.whatsapp_phone_2 = to_e164(data["phone_2"]) or data["phone_2"]
+                profile.whatsapp_phone_2 = to_e164(data["phone_2"])
             if "address" in data:
                 profile.address = data["address"]
-            profile.save(update_fields=["email", "whatsapp_phone", "whatsapp_phone_2", "address", "updated_at"])
-            sync_meter_identity(profile)
+            with transaction.atomic():
+                profile.save(update_fields=["email", "whatsapp_phone", "whatsapp_phone_2", "address", "updated_at"])
+                sync_meter_identity(profile)
         else:
             # Compteur sans profil (comptes antérieurs à l'inscription) : seules les copies existent.
             fields = []
             for name in ("email", "phone", "address"):
                 if name in data:
-                    setattr(meter, f"subscriber_{name}", data[name])
+                    setattr(meter, f"subscriber_{name}", to_e164(data[name]) if name == "phone" else data[name])
                     fields.append(f"subscriber_{name}")
             if fields:
                 meter.save(update_fields=fields)
@@ -1650,7 +1175,7 @@ class DeviceListView(APIView):
     de chaque appareil indique sa source. Aucune donnée n'est inventée.
     """
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsSubscriber]
 
     def get(self, request):
         meter = require_subscriber_meter(request)
@@ -1665,107 +1190,64 @@ class DeviceListView(APIView):
         )
 
 
-MAX_RANGE_DAYS = 92
-
-
 class ConsumptionView(APIView):
     """Série de consommation de la période choisie (page « Consommation »).
 
     Périodes acceptées : ``24h`` (points horaires), ``7j``, ``30j`` (points
     journaliers) et ``custom`` avec ``from`` / ``to`` au format AAAA-MM-JJ
     (92 jours maximum). Les points proviennent des télémétries réellement
-    persistées du compteur : aucun point n'est extrapolé, une journée sans
-    relevé ressort à 0 kWh.
+    persistées du compteur : une heure sans relevé est marquée ``no_data``, un
+    trou entre deux relevés est réparti et marqué ``estimated``.
     """
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsSubscriber]
 
     def get(self, request):
         meter = require_subscriber_meter(request)
-        period = (request.query_params.get("period") or "24h").strip().lower()
+        query = ConsumptionQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        period = query.validated_data["period"]
         today = timezone.localdate()
 
-        if period in {"24h", "24"}:
+        if period == "24h":
             since = timezone.now() - timedelta(hours=24)
-            rows = list(
-                meter.telemetry.filter(applied_at__gte=since).order_by("applied_at")
-            )
-            recharges = meter.recharges.filter(
-                status=Recharge.STATUS_APPLIED, applied_at__gte=since
-            )
+            rows = list(meter.telemetry.filter(applied_at__gte=since).order_by("applied_at"))
+            recharges = meter.recharges.filter(status=Recharge.STATUS_APPLIED, applied_at__gte=since)
             points = hourly_series(rows, recharges, start=since)
             start = end = today
             granularity, label = "hour", "Dernières 24 h"
-        elif period in {"7j", "7", "30j", "30"}:
-            days = 7 if period in {"7j", "7"} else 30
-            start = today - timedelta(days=days - 1)
-            end = today
-            rows = list(
-                meter.telemetry.filter(
-                    applied_at__date__gte=start, applied_at__date__lte=end
-                ).order_by("applied_at")
-            )
-            points = daily_series(rows, start, end, weekday_labels=days <= 7)
-            granularity, label = "day", f"{days} derniers jours"
-        elif period == "custom":
-            raw_from = (request.query_params.get("from") or "").strip()
-            raw_to = (request.query_params.get("to") or "").strip()
-            try:
-                start = date.fromisoformat(raw_from)
-                end = date.fromisoformat(raw_to)
-            except ValueError:
-                return Response(
-                    {
-                        "detail": "Dates attendues au format AAAA-MM-JJ "
-                        "(paramètres « from » et « to »)."
-                    },
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-            if end < start:
-                return Response(
-                    {"detail": "La date de fin doit suivre la date de début."},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-            if (end - start).days + 1 > MAX_RANGE_DAYS:
-                return Response(
-                    {"detail": f"Période limitée à {MAX_RANGE_DAYS} jours."},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-            rows = list(
-                meter.telemetry.filter(
-                    applied_at__date__gte=start, applied_at__date__lte=end
-                ).order_by("applied_at")
-            )
-            points = daily_series(
-                rows, start, end, weekday_labels=(end - start).days <= 6
-            )
-            granularity, label = "day", "Période personnalisée"
         else:
-            return Response(
-                {"detail": "Période inconnue (valeurs : 24h, 7j, 30j, custom)."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            if period == "custom":
+                start, end = query.validated_data["date_from"], query.validated_data["date_to"]
+                label = "Période personnalisée"
+            else:
+                days = 7 if period == "7j" else 30
+                start, end = today - timedelta(days=days - 1), today
+                label = f"{days} derniers jours"
+            # Bornes en date-heure (jours locaux) et non « applied_at__date » : une fonction
+            # appliquée à la colonne empêchait l'index (compteur, applied_at) de servir.
+            rows = list(meter.telemetry.filter(applied_at__gte=local_day_start(start),
+                                               applied_at__lt=local_day_start(end + timedelta(days=1))).order_by("applied_at"))
+            points = daily_series(rows, start, end, weekday_labels=(end - start).days <= 6)
+            granularity = "day"
 
-        total = round(sum(float(point["kwh"]) for point in points), 3)
-        return Response(
-            {
-                "period": period,
-                "label": label,
-                "granularity": granularity,
-                "from": start.isoformat(),
-                "to": end.isoformat(),
-                "days": (end - start).days + 1,
-                "total_kwh": total,
-                "max_kwh": max((float(point["kwh"]) for point in points), default=0.0),
-                "points": points,
-            }
-        )
+        return Response({
+            "period": period,
+            "label": label,
+            "granularity": granularity,
+            "from": start.isoformat(),
+            "to": end.isoformat(),
+            "days": (end - start).days + 1,
+            "total_kwh": round(sum(float(point["kwh"]) for point in points), 3),
+            "max_kwh": max((float(point["kwh"]) for point in points), default=0.0),
+            "points": points,
+        })
 
 
 class NotificationTestView(APIView):
     """Envoie un message d'essai sur les canaux prêts et rapporte le résultat réel de chacun."""
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsSubscriber]
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "notification_test"
 
@@ -1783,7 +1265,9 @@ class NotificationTestView(APIView):
 
 
 class RelayCommandView(APIView):
-    permission_classes = [IsAuthenticated]
+    """Commande du relais par l'abonné ; transmise au compteur à sa prochaine télémétrie signée."""
+
+    permission_classes = [IsSubscriber]
 
     def post(self, request):
         serializer = RelayCommandRequestSerializer(data=request.data)
@@ -1799,31 +1283,17 @@ class RelayCommandView(APIView):
 
 
 class NewsViewSet(viewsets.ModelViewSet):
+    """Actualités : lecture publique des articles publiés, écriture réservée aux administrateurs."""
+
     serializer_class = NewsArticleSerializer
 
     def get_permissions(self):
-        if self.action in ["list", "retrieve"]:
+        if self.action in ("list", "retrieve"):
             return [AllowAny()]
-        return [IsAuthenticated()]
+        return [IsAdministrator()]
 
     def get_queryset(self):
         queryset = NewsArticle.objects.all()
         if self.request.user.is_authenticated and self.request.user.is_staff:
             return queryset
         return queryset.filter(is_published=True)
-
-    def _require_staff(self):
-        if not self.request.user.is_staff:
-            raise PermissionDenied("Accès administrateur requis.")
-
-    def perform_create(self, serializer):
-        self._require_staff()
-        serializer.save()
-
-    def perform_update(self, serializer):
-        self._require_staff()
-        serializer.save()
-
-    def perform_destroy(self, instance):
-        self._require_staff()
-        instance.delete()

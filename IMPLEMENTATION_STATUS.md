@@ -124,6 +124,17 @@ Compte de démonstration (seed de migration) : prénom `Ndabereye`, nom
 `VSF-DEMO-ALF-001` (is_demo).
 
 
+## Audit backend : API, permissions, validation, erreurs, transactions (03/12/2026, vérifié par exécution)
+
+- **Permissions centralisées** (`energy/permissions.py`) : `IsSubscriber`, `IsReseller`, `IsAdministrator` déclarés sur chaque vue (plus de contrôle `is_staff` écrit à la main dans 15 vues). Le rôle du jeton est imposé : un jeton revendeur ou administrateur n'ouvre pas l'espace abonné, et inversement.
+- **Authentification** : un jeton signé pour un compte inconnu est refusé (avant : le compte était créé silencieusement) ; l'authentification par session Django, inutilisée, est retirée ; le jeton administrateur est émis par `accounts.issue_admin_token`.
+- **Erreurs uniformes** (`energy/exceptions.py`) : toujours du JSON avec `detail`, transaction annulée, 500 journalisé sans détail interne, 503 si la base est indisponible, 404 JSON pour une route d'API inconnue. Trois réponses qui renvoyaient le texte d'une exception (assistant, Flutterwave, statut PawaPay) ne le font plus.
+- **Validation serveur** : serializers pour le budget, les programmes d'énergie (une valeur inconnue de `is_active` désactivait le programme), l'assistant (1 000 caractères), la période de consommation, l'action sur un avis ; montants bornés (paiement 5 000 000 CDF, token 2 000 kWh) ; profil : numéro principal obligatoire, deux numéros distincts, numéros enregistrés au format E.164.
+- **Transactions et courses** : inscription abonné sous verrou du compteur (409 au lieu d'une erreur 500), séquence des tokens sous verrou (deux ventes simultanées), limite de 5 programmes, publication d'un avis, profil + copie sur le compteur, suppression d'un programme avec ses alertes ; contrainte d'unicité du téléphone revendeur (migration 0019). Un paiement dont le prestataire n'est pas configuré ne crée plus de recharge « FAILED » fantôme. Le reçu PDF n'existe que pour une recharge appliquée.
+- **Logique métier hors des vues** : `payments.py` (prestataires), `ingestion.py` (télémétrie), `consumption.py` (séries).
+- **Documentation OpenAPI** (`energy/openapi.py`) : 53 opérations documentées par rubrique avec leurs corps et paramètres ; `spectacular --validate` : 0 erreur, 0 avertissement (avant : 42 vues sans corps documenté).
+- Tests : `energy.tests_api` (20 tests) ; backend 177/177, frontend 69/69, `tsc` sans erreur ; vérification en direct (connexion, tableau de bord, refus de rôle, 404 JSON, documentation, renvoi en lot par le simulateur après redémarrage du serveur).
+
 ## Priorité 1 — robustesse et sécurité (26/11/2026, vérifié par exécution)
 
 - Connexion abonné = code compteur (20 chiffres) + PIN 4/6 chiffres haché
@@ -337,3 +348,13 @@ inventée en production (le jeu de démonstration n'existe qu'en développement)
 Tests : backend 157/157, frontend 69/69, `tsc` sans erreur, build OK.
 Limite : la page administrateur connectée n'a été vérifiée que par les tests et la
 lecture du code (création d'un compte administrateur temporaire refusée).
+
+
+## Audit base de données (3 décembre 2026) — vérifié
+
+- Contraintes CHECK / UNIQUE / index ajoutés (migrations 0020, 0021), appliqués à la base de développement sans aucune ligne en défaut ; refus vérifié hors Django (SQL brut).
+- Relations : PROTECT sur l'historique financier, SET_NULL sur le journal des notifications.
+- Sauvegardes vérifiées (`backup_db`, `restore_db`, rotation, détection d'altération), testées sur la base réelle pendant l'écriture du simulateur ; service `backup` docker-compose (non construit ici : Docker absent du poste).
+- Back-office `/gestion/`, `DELETE /api/budget/` + bouton « Retirer », purge des sessions.
+- Migrations : aller-retour `migrate energy zero` / `migrate` vérifié, `makemigrations --check` propre.
+- Tests : backend 204/204 (dont `tests_database.py`, 27 tests), frontend 69/69, tsc propre, OpenAPI sans avertissement.

@@ -88,6 +88,8 @@ DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "") or EMAIL_HOST_USER or "
 INSTALLED_APPS = [
     # En tête de liste : `manage.py runserver` sert alors l'ASGI (HTTP + WebSocket /ws/telemetry/).
     "daphne",
+    # Back-office d'exploitation (/gestion/) : secteurs, compteurs, abonnés, historiques.
+    "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
@@ -101,6 +103,8 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    # Fichiers statiques (styles du back-office) servis par l'application, en production aussi.
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -155,9 +159,19 @@ else:
         "default": {
             "ENGINE": "django.db.backends.sqlite3",
             "NAME": BASE_DIR / "db.sqlite3",
-            # SQLite en développement : timeout élevé pour absorber les écritures
-            # concurrentes (simulateur + API). PostgreSQL en production n'a pas ce souci.
-            "OPTIONS": {"timeout": 20},
+            # SQLite en développement (PostgreSQL en production) :
+            # - timeout élevé pour absorber les écritures concurrentes (simulateur + API) ;
+            # - transactions IMMEDIATE : le verrou d'écriture est pris dès le début de la
+            #   transaction. SQLite ignore select_for_update() ; sans ce mode, deux
+            #   transactions pouvaient lire le même état puis écrire chacune le sien ;
+            # - journal WAL : les lectures ne bloquent plus les écritures, et une coupure
+            #   de courant pendant une écriture ne corrompt pas la base ;
+            # - clés étrangères vérifiées par SQLite (activées par Django, rappelées ici).
+            "OPTIONS": {
+                "timeout": 20,
+                "transaction_mode": "IMMEDIATE",
+                "init_command": "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;",
+            },
         }
     }
 
@@ -167,6 +181,17 @@ USE_I18N = True
 USE_TZ = True
 STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+# Image Docker : « collectstatic » à la construction (fichiers compressés + noms versionnés).
+# Poste de développement (même sans DEBUG) : si collectstatic n'a pas été lancé, WhiteNoise
+# sert directement les fichiers des applications et le manifeste n'est pas exigé (sinon la
+# page de connexion du back-office répondait 500).
+STATIC_COLLECTED = (STATIC_ROOT / "staticfiles.json").exists()
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage" if STATIC_COLLECTED and not TESTING
+                    else "django.contrib.staticfiles.storage.StaticFilesStorage"},
+}
+WHITENOISE_USE_FINDERS = not STATIC_COLLECTED
 # Pièces jointes des revendeurs (documents de commerce, photos d'emplacement).
 # Dossier PRIVÉ : jamais servi en direct, uniquement via l'API administrateur.
 MEDIA_ROOT = Path(os.getenv("VIRUNGA_MEDIA_ROOT", str(BASE_DIR / "media")))
@@ -198,11 +223,12 @@ LOGGING = {
 
 REST_FRAMEWORK = {
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
-    "DEFAULT_AUTHENTICATION_CLASSES": [
-        "energy.authentication.VirungaJWTAuthentication",
-        "rest_framework.authentication.SessionAuthentication",
-    ],
+    # JWT seulement : aucun écran ne se connecte par session Django (pas d'admin Django
+    # monté). Garder SessionAuthentication ouvrait une seconde porte sans contrôle du rôle.
+    "DEFAULT_AUTHENTICATION_CLASSES": ["energy.authentication.VirungaJWTAuthentication"],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
+    # Réponses d'erreur uniformes (JSON + « detail »), transaction annulée, 500 journalisé.
+    "EXCEPTION_HANDLER": "energy.exceptions.api_exception_handler",
     # Frein aux essais de mots de passe sur la connexion administrateur.
     # Connexion abonné : 10 essais/min par adresse IP, EN PLUS du verrouillage du compte
     # après 5 PIN faux (accounts.verify_pin).
@@ -214,6 +240,9 @@ REST_FRAMEWORK = {
         "reseller_register": "10/min",
         "reseller_login": "10/min",
         "token_refresh": "30/min",
+        # Coûteux ou sensibles : assistant IA (appel DeepSeek) et ouverture de paiement.
+        "assistant": "20/min",
+        "payment_initiate": "10/min",
     },
 }
 
@@ -228,7 +257,7 @@ SPECTACULAR_SETTINGS = {
     "COMPONENT_SPLIT_REQUEST": True,
 }
 
-# Avertissements de documentation OpenAPI (vues APIView sans sérialiseur déclaré) :
-# sans effet sur la sécurité ni le fonctionnement. Le préchargement HSTS est un
-# engagement volontaire auprès des navigateurs, à décider avec l'exploitant.
-SILENCED_SYSTEM_CHECKS = ["drf_spectacular.W001", "drf_spectacular.W002", "security.W021"]
+# Chaque route est documentée (energy/openapi.py) : les avertissements drf-spectacular
+# restent actifs pour signaler une future route non documentée. Le préchargement HSTS
+# est un engagement volontaire auprès des navigateurs, à décider avec l'exploitant.
+SILENCED_SYSTEM_CHECKS = ["security.W021"]

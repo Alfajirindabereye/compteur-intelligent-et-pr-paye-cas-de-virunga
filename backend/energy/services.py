@@ -9,7 +9,6 @@ Toutes les valeurs simulées sont produites par le simulateur (commande
 import base64
 import hashlib
 import hmac
-import io
 import json
 import os
 import re
@@ -91,20 +90,27 @@ def _token_secret() -> str:
 
 
 def issue_manual_token(meter: Meter, energy_kwh) -> tuple[str, dict]:
-    """Émet un token signé HMAC-SHA256 lié au meter_id et à un numéro de séquence."""
-    last = meter.manual_tokens.order_by("-sequence").first()
-    sequence = (last.sequence + 1) if last else 1
-    issued_at = timezone.now()
-    payload = {
-        "meter_id": meter.meter_id,
-        "energy_kwh": float(energy_kwh),
-        "sequence": sequence,
-        "issued_at": issued_at.isoformat(),
-    }
-    body = base64.urlsafe_b64encode(canonical_json(payload)).decode("ascii").rstrip("=")
-    signature = hmac.new(_token_secret().encode(), body.encode(), hashlib.sha256).hexdigest()
-    token = f"VSE.{body}.{signature}"
-    ManualToken.objects.create(meter=meter, token=token, sequence=sequence, energy_kwh=energy_kwh, issued_at=issued_at)
+    """Émet un token signé HMAC-SHA256 lié au meter_id et à un numéro de séquence.
+
+    Le compteur est verrouillé le temps de choisir la séquence : deux ventes simultanées
+    pour le même compteur reçoivent des numéros distincts (sinon la seconde échouait sur
+    la contrainte d'unicité compteur + séquence).
+    """
+    with transaction.atomic():
+        Meter.objects.select_for_update().filter(pk=meter.pk).first()
+        last = meter.manual_tokens.order_by("-sequence").first()
+        sequence = (last.sequence + 1) if last else 1
+        issued_at = timezone.now()
+        payload = {
+            "meter_id": meter.meter_id,
+            "energy_kwh": float(energy_kwh),
+            "sequence": sequence,
+            "issued_at": issued_at.isoformat(),
+        }
+        body = base64.urlsafe_b64encode(canonical_json(payload)).decode("ascii").rstrip("=")
+        signature = hmac.new(_token_secret().encode(), body.encode(), hashlib.sha256).hexdigest()
+        token = f"VSE.{body}.{signature}"
+        ManualToken.objects.create(meter=meter, token=token, sequence=sequence, energy_kwh=energy_kwh, issued_at=issued_at)
     return token, payload
 
 

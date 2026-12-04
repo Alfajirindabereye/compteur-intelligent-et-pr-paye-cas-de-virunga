@@ -28,7 +28,7 @@ from .accounts import issue_subscriber_tokens
 from .models import Meter, Recharge, Sector, Subscriber, Telemetry
 from .services import check_heartbeats, notify_telemetry_refresh
 from .tests import IOT_SECRET, METER_CODE, TEST_PIN, encode_payload, make_payload, signed_headers
-from .views import hourly_series
+from .consumption import hourly_series
 
 
 class SecurityBaseTest(TestCase):
@@ -70,7 +70,8 @@ class PaymentPinTests(SecurityBaseTest):
             response = self.initiate(TEST_PIN)
         # Sans clé Flutterwave : 503 explicite (jamais de succès simulé), mais le PIN est passé.
         self.assertEqual(response.status_code, 503)
-        self.assertEqual(Recharge.objects.get(meter=self.meter).status, Recharge.STATUS_FAILED)
+        # Prestataire indisponible : aucune recharge « fantôme » n'est créée.
+        self.assertFalse(Recharge.objects.filter(meter=self.meter).exists())
 
     def test_payment_pin_failures_share_the_login_lockout(self):
         for _ in range(5):

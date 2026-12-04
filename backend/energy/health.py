@@ -13,6 +13,8 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from .permissions import IsAdministrator
+
 VERSION = "1.0.0"
 
 
@@ -39,14 +41,12 @@ class HealthView(APIView):
 class AdminNotificationLogView(APIView):
     """Journal des envois (e-mail, SMS, WhatsApp) pour l'exploitation : réservé aux administrateurs."""
 
+    permission_classes = [IsAdministrator]
+
     def get(self, request):
         from .models import NotificationLog
         from .notifications import configured_channels
 
-        if not request.user.is_authenticated:
-            return Response({"detail": "Authentification requise."}, status=401)
-        if not request.user.is_staff:
-            return Response({"detail": "Accès administrateur requis."}, status=403)
         logs = NotificationLog.objects.select_related("meter", "reseller")
         status_filter = request.query_params.get("status", "").upper()
         if status_filter in (NotificationLog.STATUS_SENT, NotificationLog.STATUS_FAILED):

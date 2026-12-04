@@ -1,4 +1,13 @@
+from django.core.exceptions import ValidationError
 from django.db import models
+from django.db.models import F, Q
+from django.db.models.functions import Length
+from django.db.models.lookups import Exact
+
+
+def in_choices(field: str, values) -> Q:
+    """Condition CHECK : la colonne ne prend que les valeurs prévues (énumération en base)."""
+    return Q(**{f"{field}__in": list(values)})
 
 
 class Sector(models.Model):
@@ -32,7 +41,28 @@ class Meter(models.Model):
     # Clé HMAC propre au boîtier (vide = clé globale VIRUNGA_IOT_HMAC_SECRET) : un
     # compteur compromis ne peut alors plus signer au nom des autres.
     hmac_secret = models.CharField(max_length=128, blank=True, default="")
+    # Sert aussi de battement de cœur : mis à jour à chaque télémétrie (check_heartbeats).
     updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [
+            # Balayage des compteurs muets : device_status = ONLINE et updated_at ancien.
+            models.Index(fields=["device_status", "updated_at"], name="meter_heartbeat_idx"),
+        ]
+        constraints = [
+            # Un compte abonné (meter-<id>) ne possède qu'un compteur : sinon
+            # require_subscriber_meter choisirait l'un d'eux au hasard.
+            models.UniqueConstraint(fields=["owner_open_id"], condition=~Q(owner_open_id=""), name="uniq_meter_owner"),
+            models.CheckConstraint(condition=in_choices("relay_status", ["ON", "OFF"]), name="meter_relay_status_valid"),
+            models.CheckConstraint(condition=in_choices("device_status", ["ONLINE", "OFFLINE"]), name="meter_device_status_valid"),
+            models.CheckConstraint(condition=Q(balance_kwh__gte=0), name="meter_balance_not_negative"),
+            models.CheckConstraint(condition=Q(energy_kwh__gte=0, voltage_v__gte=0, current_a__gte=0, power_w__gte=0),
+                                   name="meter_measures_not_negative"),
+            models.CheckConstraint(condition=Q(signal_gsm__gte=0, signal_gsm__lte=100), name="meter_signal_range"),
+        ]
+
+    def __str__(self) -> str:
+        return self.meter_id
 
 
 class Subscriber(models.Model):
@@ -87,9 +117,22 @@ class Subscriber(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+        constraints = [
+            # Deux responsables du ménage = deux numéros différents.
+            models.CheckConstraint(condition=Q(whatsapp_phone_2="") | ~Q(whatsapp_phone_2=F("whatsapp_phone")),
+                                   name="subscriber_distinct_phones"),
+            # Longueur exacte (portable : SQLite sans REGEXP, outils externes, PostgreSQL) ;
+            # les 20 CHIFFRES sont contrôlés par le serializer d'inscription.
+            models.CheckConstraint(condition=Exact(Length("meter_code"), 20), name="subscriber_meter_code_length"),
+        ]
 
     def __str__(self) -> str:
         return f"{self.first_name} {self.last_name} ({self.meter_code})"
+
+    def clean(self):
+        # Le code de création du compte est celui du compteur rattaché (copie contrôlée).
+        if self.meter_id and self.meter.subscriber_code and self.meter_code != self.meter.subscriber_code:
+            raise ValidationError({"meter_code": "Ce code ne correspond pas au compteur rattaché."})
 
     @property
     def full_name(self) -> str:
@@ -103,6 +146,8 @@ class Subscriber(models.Model):
         update_fields = kwargs.get("update_fields")
         if update_fields is not None and ("last_name" in update_fields or "first_name" in update_fields):
             kwargs["update_fields"] = {*update_fields, "name_key"}
+        if update_fields is None or "meter_code" in update_fields:
+            self.clean()
         super().save(*args, **kwargs)
 
 
@@ -124,12 +169,24 @@ class Telemetry(models.Model):
         # plage de dates : sans cet index, chaque lecture parcourt toute la table
         # (~17 000 lignes par compteur et par jour à 5 s d'intervalle).
         indexes = [models.Index(fields=["meter", "applied_at"], name="telemetry_meter_time_idx")]
+        constraints = [
+            models.CheckConstraint(condition=in_choices("relay_status", ["ON", "OFF"]), name="telemetry_relay_status_valid"),
+            models.CheckConstraint(condition=Q(energy_kwh__gte=0, balance_kwh__gte=0, voltage_v__gte=0, current_a__gte=0,
+                                               power_w__gte=0), name="telemetry_measures_not_negative"),
+            models.CheckConstraint(condition=Q(signal_gsm__gte=0, signal_gsm__lte=100), name="telemetry_signal_range"),
+        ]
 
 
 class BudgetSetting(models.Model):
     meter = models.OneToOneField(Meter, on_delete=models.CASCADE, related_name="budget")
     limit_kwh = models.DecimalField(max_digits=14, decimal_places=3)
     warning_percentage = models.PositiveSmallIntegerField(default=80)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=Q(limit_kwh__gt=0), name="budget_limit_positive"),
+            models.CheckConstraint(condition=Q(warning_percentage__gte=1, warning_percentage__lte=100), name="budget_warning_range"),
+        ]
 
 
 class EnergyPlan(models.Model):
@@ -162,18 +219,32 @@ class EnergyPlan(models.Model):
 
     class Meta:
         ordering = ["-created_at", "-id"]
+        constraints = [
+            models.CheckConstraint(condition=Q(target_kwh__gt=0), name="plan_target_positive"),
+            models.CheckConstraint(condition=Q(warning_percentage__gte=1, warning_percentage__lte=100), name="plan_warning_range"),
+            # Journée : pas d'heures. Plage horaire : 0 <= début < fin <= 23.
+            models.CheckConstraint(
+                condition=Q(mode="DAILY", start_hour__isnull=True, end_hour__isnull=True)
+                | Q(mode="WINDOW", start_hour__isnull=False, end_hour__lte=23, start_hour__lt=F("end_hour")),
+                name="plan_hours_consistent",
+            ),
+        ]
 
     def __str__(self) -> str:
         return f"{self.mode} {self.target_kwh} kWh ({self.meter_id})"
 
 
 class Recharge(models.Model):
-    SOURCE_CHOICES = [("APP_PAIEMENT", "APP_PAIEMENT"), ("SAISIE_MANUELLE", "SAISIE_MANUELLE")]
+    SOURCE_APP = "APP_PAIEMENT"         # paiement en ligne (PawaPay, Flutterwave)
+    SOURCE_MANUAL = "SAISIE_MANUELLE"   # token saisi au clavier du compteur
+    SOURCE_CHOICES = [(SOURCE_APP, SOURCE_APP), (SOURCE_MANUAL, SOURCE_MANUAL)]
     STATUS_PENDING = "PENDING"
     STATUS_APPLIED = "APPLIED"
     STATUS_FAILED = "FAILED"
     STATUS_CHOICES = [(STATUS_PENDING, STATUS_PENDING), (STATUS_APPLIED, STATUS_APPLIED), (STATUS_FAILED, STATUS_FAILED)]
-    meter = models.ForeignKey(Meter, on_delete=models.CASCADE, related_name="recharges")
+    # PROTECT : un compteur qui a un historique de recharges (pièces comptables) ne
+    # peut pas être supprimé en emportant cet historique.
+    meter = models.ForeignKey(Meter, on_delete=models.PROTECT, related_name="recharges")
     source = models.CharField(max_length=32, choices=SOURCE_CHOICES)
     energy_kwh = models.DecimalField(max_digits=14, decimal_places=3)
     status = models.CharField(max_length=16, choices=STATUS_CHOICES, default=STATUS_APPLIED)
@@ -191,12 +262,17 @@ class Recharge(models.Model):
             models.UniqueConstraint(fields=["meter", "provider_reference"], condition=~models.Q(provider_reference=""),
                                     name="uniq_recharge_meter_reference"),
             models.CheckConstraint(condition=models.Q(energy_kwh__gt=0), name="recharge_energy_positive"),
+            models.CheckConstraint(condition=in_choices("status", ["PENDING", "APPLIED", "FAILED"]), name="recharge_status_valid"),
+            models.CheckConstraint(condition=in_choices("source", ["APP_PAIEMENT", "SAISIE_MANUELLE"]), name="recharge_source_valid"),
+            # Une recharge appliquée porte toujours sa date d'application.
+            models.CheckConstraint(condition=~Q(status="APPLIED") | Q(applied_at__isnull=False), name="recharge_applied_has_date"),
         ]
 
 
 class ManualToken(models.Model):
     token = models.CharField(max_length=256, unique=True)
-    meter = models.ForeignKey(Meter, on_delete=models.CASCADE, related_name="manual_tokens")
+    # PROTECT : un token émis (vendu) reste traçable même si le compteur disparaît.
+    meter = models.ForeignKey(Meter, on_delete=models.PROTECT, related_name="manual_tokens")
     sequence = models.PositiveBigIntegerField()
     energy_kwh = models.DecimalField(max_digits=14, decimal_places=3)
     issued_at = models.DateTimeField()
@@ -205,6 +281,8 @@ class ManualToken(models.Model):
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=["meter", "sequence"], name="uniq_manual_token_meter_sequence"),
+            models.CheckConstraint(condition=Q(energy_kwh__gt=0), name="manual_token_energy_positive"),
+            models.CheckConstraint(condition=Q(sequence__gte=1), name="manual_token_sequence_positive"),
         ]
 
 
@@ -229,6 +307,11 @@ class Alert(models.Model):
         indexes = [
             models.Index(fields=["meter", "acknowledged_at", "created_at"], name="alert_meter_open_idx"),
             models.Index(fields=["kind", "created_at"], name="alert_kind_time_idx"),
+            # Déduplication à chaque télémétrie : « cette alerte existe-t-elle déjà pour ce compteur ? »
+            models.Index(fields=["meter", "kind", "created_at"], name="alert_meter_kind_idx"),
+        ]
+        constraints = [
+            models.CheckConstraint(condition=in_choices("severity", ["INFO", "WARNING", "CRITICAL"]), name="alert_severity_valid"),
         ]
 
 
@@ -250,6 +333,13 @@ class RelayCommand(models.Model):
 
     class Meta:
         ordering = ["-created_at", "-id"]
+        indexes = [models.Index(fields=["meter", "status"], name="relay_meter_status_idx")]
+        constraints = [
+            models.CheckConstraint(condition=in_choices("requested_state", ["ON", "OFF"]), name="relay_state_valid"),
+            models.CheckConstraint(condition=in_choices("status", ["PENDING", "APPLIED", "SUPERSEDED"]), name="relay_status_valid"),
+            # Une seule commande en attente par compteur (la nouvelle remplace l'ancienne).
+            models.UniqueConstraint(fields=["meter"], condition=Q(status="PENDING"), name="uniq_relay_pending_per_meter"),
+        ]
 
 
 class NewsArticle(models.Model):
@@ -284,9 +374,15 @@ class AuthSession(models.Model):
     jti = models.CharField(max_length=64, unique=True)
     username = models.CharField(max_length=150, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
-    expires_at = models.DateTimeField()
+    expires_at = models.DateTimeField(db_index=True)  # purge des sessions expirées
     revoked_at = models.DateTimeField(null=True, blank=True)
     revoked_reason = models.CharField(max_length=16, blank=True, default="")
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=in_choices("revoked_reason", ["", "rotation", "logout", "reuse"]),
+                                   name="auth_session_reason_valid"),
+        ]
 
 
 class Reseller(models.Model):
@@ -353,6 +449,18 @@ class Reseller(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+        # Un numéro WhatsApp = un revendeur (contrôlé aussi à l'inscription, avec un message clair).
+        constraints = [
+            models.UniqueConstraint(fields=["phone"], name="uniq_reseller_phone"),
+            models.CheckConstraint(condition=in_choices("status", ["PENDING", "APPROVED", "SUSPENDED", "REJECTED"]),
+                                   name="reseller_status_valid"),
+            models.CheckConstraint(condition=in_choices("business_doc_type", ["RCCM", "ID_NAT", "PATENTE", "AUTORISATION", "AUTRE"]),
+                                   name="reseller_doc_type_valid"),
+            models.CheckConstraint(condition=Q(latitude__isnull=True) | Q(latitude__gte=-90, latitude__lte=90),
+                                   name="reseller_latitude_range"),
+            models.CheckConstraint(condition=Q(longitude__isnull=True) | Q(longitude__gte=-180, longitude__lte=180),
+                                   name="reseller_longitude_range"),
+        ]
 
     def __str__(self) -> str:
         return f"{self.business_name} — {self.first_name} {self.last_name} ({self.reseller_code})"
@@ -391,6 +499,21 @@ class ResellerSale(models.Model):
 
     class Meta:
         ordering = ["-created_at", "-id"]
+        # Statistiques du revendeur (ventes du jour, des 7 derniers jours).
+        indexes = [models.Index(fields=["reseller", "created_at"], name="sale_reseller_time_idx")]
+        constraints = [
+            models.CheckConstraint(condition=Q(amount_cdf__gt=0), name="sale_amount_positive"),
+            models.CheckConstraint(condition=Q(energy_kwh__gt=0), name="sale_energy_positive"),
+        ]
+
+    def clean(self):
+        # La vente et son token désignent le même compteur.
+        if self.manual_token_id and self.meter_id and self.manual_token.meter_id != self.meter_id:
+            raise ValidationError({"meter": "Le token vendu appartient à un autre compteur."})
+
+    def save(self, *args, **kwargs):
+        self.clean()
+        super().save(*args, **kwargs)
 
 
 class Broadcast(models.Model):
@@ -427,6 +550,14 @@ class Broadcast(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+        constraints = [
+            models.CheckConstraint(condition=in_choices("kind", ["COUPURE", "MAINTENANCE", "INFORMATION"]), name="broadcast_kind_valid"),
+            models.CheckConstraint(condition=in_choices("status", ["DRAFT", "PUBLISHED", "ARCHIVED"]), name="broadcast_status_valid"),
+            models.CheckConstraint(condition=Q(starts_at__isnull=True) | Q(ends_at__isnull=True) | Q(ends_at__gte=F("starts_at")),
+                                   name="broadcast_period_ordered"),
+            # Un avis publié porte sa date de publication.
+            models.CheckConstraint(condition=Q(status="DRAFT") | Q(published_at__isnull=False), name="broadcast_published_has_date"),
+        ]
 
 
 class NotificationLog(models.Model):
@@ -440,8 +571,10 @@ class NotificationLog(models.Model):
     STATUS_FAILED = "FAILED"
     STATUS_CHOICES = [(STATUS_SENT, STATUS_SENT), (STATUS_FAILED, STATUS_FAILED)]
 
-    meter = models.ForeignKey(Meter, null=True, blank=True, on_delete=models.CASCADE, related_name="notification_logs")
-    reseller = models.ForeignKey("Reseller", null=True, blank=True, on_delete=models.CASCADE, related_name="notification_logs")
+    # SET_NULL : le journal des envois est une piste d'audit, il survit à la suppression
+    # du compteur ou du revendeur (le destinataire reste lisible dans « recipient »).
+    meter = models.ForeignKey(Meter, null=True, blank=True, on_delete=models.SET_NULL, related_name="notification_logs")
+    reseller = models.ForeignKey("Reseller", null=True, blank=True, on_delete=models.SET_NULL, related_name="notification_logs")
     alert = models.ForeignKey(Alert, null=True, blank=True, on_delete=models.SET_NULL, related_name="notification_logs")
     purpose = models.CharField(max_length=32)  # ALERTE, TOKEN, ESSAI, REVENDEUR…
     channel = models.CharField(max_length=16)  # email / sms / whatsapp
@@ -460,3 +593,6 @@ class NotificationLog(models.Model):
     class Meta:
         ordering = ["-created_at"]
         indexes = [models.Index(fields=["meter", "created_at"], name="notiflog_meter_time_idx")]
+        constraints = [
+            models.CheckConstraint(condition=in_choices("status", ["SENT", "FAILED"]), name="notiflog_status_valid"),
+        ]

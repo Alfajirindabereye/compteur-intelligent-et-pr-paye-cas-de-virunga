@@ -58,7 +58,32 @@ services:
     healthcheck:
       disable: true
 
+  # Sauvegarde automatique quotidienne, vérifiée (dump relu, empreintes SHA-256, nombre
+  # de lignes) : base + pièces jointes, 14 jours conservés ; purge des sessions expirées.
+  # Restauration : docker compose exec backup python manage.py restore_db --from /data/backups/vse-… --confirm
+  # Copier régulièrement le volume « backups » HORS du serveur (autre machine, stockage externe).
+  backup:
+    build: .
+    restart: unless-stopped
+    env_file: backend/.env
+    environment:
+      DATABASE_URL: postgres://vse:${POSTGRES_PASSWORD}@db:5432/vse
+      REDIS_URL: redis://redis:6379/0
+      DJANGO_DEBUG: "false"
+      BACKUP_DIR: /data/backups
+      BACKUP_KEEP: "14"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - media:/data/media
+      - backups:/data/backups
+    command: ["sh", "-c", "while true; do python manage.py backup_db; python manage.py purge_sessions; sleep 86400; done"]
+    healthcheck:
+      disable: true
+
 volumes:
   pgdata:
   redisdata:
   media:
+  backups:

@@ -1076,6 +1076,12 @@ export async function updateBudget(accessToken: string, limitKwh: number) {
   }>(response);
 }
 
+/** Retire le plafond de consommation (retour à « aucun plafond »). */
+export async function deleteBudget(accessToken: string) {
+  const response = await authorizedFetch(accessToken, "/api/budget/", { method: "DELETE" });
+  await expectDeleted(response);
+}
+
 /** Objectifs de consommation (« je veux utiliser X kWh aujourd'hui / sur une plage »). */
 export async function getEnergyPlans(accessToken: string) {
   const response = await authorizedFetch(accessToken, "/api/energy-plans/", {});
@@ -1111,10 +1117,17 @@ export async function patchEnergyPlan(
   return parseJson<EnergyPlanState>(response);
 }
 
+/** Suppression : 204 attendu ; toute autre réponse lève l'erreur du serveur (jamais de faux succès). */
+async function expectDeleted(response: Response): Promise<void> {
+  if (response.status === 204 || response.ok) return;
+  await parseJson(response);
+}
+
 export async function deleteEnergyPlan(accessToken: string, planId: number) {
-  await authorizedFetch(accessToken, `/api/energy-plans/${planId}/`, {
+  const response = await authorizedFetch(accessToken, `/api/energy-plans/${planId}/`, {
     method: "DELETE",
   });
+  await expectDeleted(response);
 }
 
 /**

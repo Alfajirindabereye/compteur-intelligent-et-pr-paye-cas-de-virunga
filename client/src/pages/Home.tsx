@@ -26,6 +26,7 @@ import {
   requestRelayCommand,
   sendTestNotification,
   updateBudget,
+  deleteBudget,
   updateProfile,
   useDjangoConsumption,
   useDjangoDashboard,
@@ -1453,7 +1454,12 @@ function NotificationsPanel({
     };
   }, [token]);
   const emailError = email.trim() && !isValidEmail(email) ? t("Adresse e-mail invalide (ex. nom@exemple.com).") : "";
-  const phoneError = phone.trim() && !isValidWhatsappNumber(phone) ? t("Numéro invalide : 0993 456 789 ou +243 993 456 789.") : "";
+  // Le numéro WhatsApp reçoit les alertes de crédit : il est obligatoire (même règle que le serveur).
+  const phoneError = !phone.trim()
+    ? t("Le numéro WhatsApp est requis : il reçoit les alertes de crédit.")
+    : !isValidWhatsappNumber(phone)
+      ? t("Numéro invalide : 0993 456 789 ou +243 993 456 789.")
+      : "";
   const [touched, setTouched] = useState(false);
   const save = async () => {
     if (!token) return;
@@ -1846,9 +1852,14 @@ function BudgetPanel({
   );
   const save = async () => {
     if (!token) return;
-    const parsed = Number(value);
+    // Virgule décimale acceptée ; 3 décimales au plus, comme le serveur.
+    const parsed = Math.round(Number(value.trim().replace(",", ".")) * 1000) / 1000;
     if (!Number.isFinite(parsed) || parsed <= 0) {
       setMsg({ kind: "error", text: t("Indiquez un plafond supérieur à 0 kWh.") });
+      return;
+    }
+    if (parsed > 100000) {
+      setMsg({ kind: "error", text: t("Plafond trop élevé : 100 000 kWh au maximum.") });
       return;
     }
     setBusy(true);
@@ -1866,6 +1877,21 @@ function BudgetPanel({
         text:
           cause instanceof Error ? cause.message : t("Mise à jour impossible."),
       });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = async () => {
+    if (!token) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      await deleteBudget(token);
+      setValue("");
+      setMsg({ kind: "ok", text: t("Plafond retiré : aucune limite de consommation.") });
+      onDone();
+    } catch (cause) {
+      setMsg({ kind: "error", text: cause instanceof Error ? cause.message : t("Mise à jour impossible.") });
     } finally {
       setBusy(false);
     }
@@ -1918,6 +1944,11 @@ function BudgetPanel({
           onClick={save}
           className="h-10 bg-brand-blue hover:brightness-95"
         >{t("Définir")}</Button>
+        {limit > 0 && (
+          <Button type="button" variant="outline" disabled={busy} onClick={remove} className="h-10">
+            {t("Retirer")}
+          </Button>
+        )}
       </div>
       {msg && (
         <p

@@ -44,6 +44,7 @@ ROTATION_GRACE = timedelta(seconds=30)
 
 ROLE_SUBSCRIBER = "abonné"
 ROLE_RESELLER = "revendeur"
+ROLE_ADMIN = "administrateur"
 
 MAX_SECRET_ATTEMPTS = 5
 SECRET_LOCK_DURATION = timedelta(minutes=15)
@@ -254,9 +255,24 @@ def subscriber_user(meter: Meter):
     return user
 
 
+_UNSET = object()
+
+
+def subscriber_meter_for_request(request) -> Meter | None:
+    """Compteur de l'abonné connecté (lu une seule fois par requête), ``None`` s'il n'y en a pas."""
+    cached = getattr(request, "_vse_subscriber_meter", _UNSET)
+    if cached is _UNSET:
+        user = getattr(request, "user", None)
+        cached = None
+        if user is not None and user.is_authenticated:
+            cached = Meter.objects.select_related("sector").filter(owner_open_id=user.username).first()
+        request._vse_subscriber_meter = cached
+    return cached
+
+
 def require_subscriber_meter(request) -> Meter:
     """Compteur de l'abonné connecté, ou 403 uniforme (garde commune à toutes les vues abonné)."""
-    meter = Meter.objects.select_related("sector").filter(owner_open_id=request.user.username).first()
+    meter = subscriber_meter_for_request(request)
     if meter is None:
         raise PermissionDenied(NO_METER_DETAIL)
     return meter
@@ -284,8 +300,20 @@ def reseller_user(reseller: Reseller):
     return user
 
 
+def reseller_for_request(request) -> Reseller | None:
+    """Fiche du revendeur connecté (lue une seule fois par requête), ``None`` sinon."""
+    cached = getattr(request, "_vse_reseller", _UNSET)
+    if cached is _UNSET:
+        user = getattr(request, "user", None)
+        cached = None
+        if user is not None and user.is_authenticated:
+            cached = Reseller.objects.filter(username=user.username).first()
+        request._vse_reseller = cached
+    return cached
+
+
 def require_reseller(request) -> Reseller:
-    reseller = Reseller.objects.filter(username=request.user.username).first()
+    reseller = reseller_for_request(request)
     if reseller is None:
         raise PermissionDenied("Espace réservé aux revendeurs Virunga.")
     return reseller
@@ -318,6 +346,15 @@ def issue_session_tokens(username: str, role: str, remember: bool = True, claims
         jwt_secret(), algorithm="HS256",
     )
     return access, refresh
+
+
+def issue_admin_token(user) -> str:
+    """Jeton d'accès administrateur (8 h, sans refresh : l'administrateur se reconnecte)."""
+    now = timezone.now()
+    return jwt.encode(
+        {"sub": user.username, "domain_role": ROLE_ADMIN, "jti": str(uuid.uuid4()), "iat": now, "exp": now + ACCESS_TOKEN_TTL},
+        jwt_secret(), algorithm="HS256",
+    )
 
 
 def issue_subscriber_tokens(user, meter: Meter, remember: bool = True) -> tuple[str, str]:

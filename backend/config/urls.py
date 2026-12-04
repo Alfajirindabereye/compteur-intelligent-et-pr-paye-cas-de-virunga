@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from django.conf import settings
+from django.contrib import admin
 from django.http import FileResponse, Http404
 from django.urls import include, path, re_path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
@@ -36,6 +37,7 @@ from energy.views import (
     TokenRefreshView,
 )
 
+from energy import openapi  # noqa: F401  (documentation OpenAPI des vues)
 from energy.delivery_webhooks import meta_whatsapp_webhook, twilio_status_webhook
 from energy.health import AdminNotificationLogView, HealthView
 from energy.broadcasts import (
@@ -120,7 +122,13 @@ urlpatterns = [
     path("api/admin/resellers/", AdminResellerListView.as_view(), name="admin-resellers"),
     path("api/admin/resellers/<int:reseller_id>/review/", AdminResellerReviewView.as_view(), name="admin-reseller-review"),
     path("api/admin/resellers/<int:reseller_id>/files/<str:kind>/", AdminResellerFileView.as_view(), name="admin-reseller-file"),
-    path("api/receipts/<str:recharge_id>/", ReceiptView.as_view(), name="receipt"),
+    path("api/receipts/<int:recharge_id>/", ReceiptView.as_view(), name="receipt"),
     path("api/", include(router.urls)),
-    re_path(r"^(?!api/|ws/)(?P<file_name>.*)$", frontend_file, name="frontend"),
+    # Back-office d'exploitation Django (comptes is_staff). « /admin » reste l'espace React.
+    path("gestion/", admin.site.urls),
+    re_path(r"^(?!api/|ws/|gestion/|static/)(?P<file_name>.*)$", frontend_file, name="frontend"),
 ]
+
+# Route d'API inconnue ou erreur hors DRF : réponse JSON (et non une page HTML).
+handler404 = "energy.exceptions.api_not_found"
+handler500 = "energy.exceptions.api_server_error"

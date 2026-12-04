@@ -85,7 +85,7 @@ pnpm build        # produit dist/public, servi ensuite par Django sur /
 
 ```bash
 cd backend
-set DJANGO_TESTING=true && .venv\Scripts\python manage.py test energy     # 58 tests
+set DJANGO_TESTING=true && .venv\Scripts\python manage.py test energy     # backend complet
 cd ..
 pnpm check && pnpm test                                                    # typage + Vitest
 ```
@@ -94,13 +94,56 @@ pnpm check && pnpm test                                                    # typ
 
 * Paiements : intégrations écrites d'après la documentation PawaPay et Flutterwave, jamais exercées avec de vraies clés sandbox.
 * Notifications : les envois Gmail, Twilio et Meta sont écrits d'après leur documentation et testés avec des réponses simulées ; aucun message réel n'a été envoyé faute d'identifiants. Le bouton « Envoyer un message d'essai » du tableau de bord rapporte le résultat réel de chaque canal.
-* Le journal des envois est écrit dans les logs du serveur, pas en base (structure de la base inchangée).
+* Le journal des envois est en base (`NotificationLog`, consultable dans `/api/admin/notifications/` et `/gestion/`).
 * Un firmware de compteur réel doit mémoriser les identifiants de crédit déjà appliqués et les accuser (`credit_acks`), comme le fait le simulateur ; aucun compteur physique n'a été testé.
 * La session administrateur dure 8 h, sans renouvellement automatique.
 * Temps réel : Redis (`REDIS_URL`) en production ; sans Redis, un seul processus serveur.
 
 L'état détaillé des fonctionnalités est décrit dans `IMPLEMENTATION_STATUS.md`.
 
+
+## Base de données
+
+* **Moteurs** : SQLite en développement (mode WAL, clés étrangères actives, transactions
+  `IMMEDIATE` pour sérialiser les écritures), PostgreSQL 16 en production.
+* **Intégrité garantie par la base elle-même** (même depuis DB Browser ou un script SQL) :
+  contraintes `CHECK` sur les états (relais, statuts, sévérités…), les bornes (solde ≥ 0,
+  signal 0–100, pourcentages, plages horaires) et les règles croisées (recharge appliquée ⇒
+  date, avis publié ⇒ date, deux numéros WhatsApp distincts) ; `UNIQUE` contre les doublons
+  (message de télémétrie rejoué, référence de paiement, téléphone revendeur, propriétaire de
+  compteur, une seule commande de relais en attente par compteur).
+* **Relations** : l'historique financier (recharges, tokens, ventes) est protégé (`PROTECT`) :
+  un compteur ou un secteur qui en possède ne peut pas être supprimé ; les mesures suivent
+  leur compteur (`CASCADE`) ; le journal des notifications reste après suppression (`SET_NULL`).
+* **Index** sur les recherches fréquentes : dernière mesure d'un compteur, alertes par type,
+  commande de relais en attente, ventes d'un revendeur, sessions expirées, compteurs muets.
+* **Migrations contrôlées** : `makemigrations --check` en CI, aller-retour `migrate energy zero`
+  vérifié ; ne jamais modifier une migration déjà appliquée, en créer une nouvelle.
+* **Back-office** : `/gestion/` (comptes `is_staff`, `createsuperuser`) : référentiels
+  modifiables (secteurs, compteurs, abonnés, plafonds, programmes, actualités) ; historiques
+  en lecture seule ; le solde d'un compteur ne se modifie jamais à la main. `/admin` reste
+  l'espace administrateur de l'application React.
+
+### Sauvegardes
+
+```bash
+.venv\Scripts\python manage.py backup_db            # base + pièces jointes, vérifiée, 14 conservées
+.venv\Scripts\python manage.py backup_db --list     # sauvegardes et contrôle d'intégrité
+.venv\Scripts\python manage.py restore_db --from var\backups\vse-AAAAMMJJ-HHMMSS            # contrôle seulement
+.venv\Scripts\python manage.py restore_db --from var\backups\vse-AAAAMMJJ-HHMMSS --confirm  # restaure
+.venv\Scripts\python manage.py purge_sessions [--dry-run]   # sessions de connexion expirées
+```
+
+Chaque sauvegarde (`backend/var/backups/vse-…`, ou `BACKUP_DIR`) contient la base (copie
+SQLite cohérente prise à chaud, ou `pg_dump` en production), les pièces jointes et un
+`manifest.json` (empreintes SHA-256, nombre de lignes par table, dernière migration). Une
+sauvegarde altérée est refusée. `restore_db --confirm` sauvegarde d'abord l'état actuel ;
+arrêter le serveur et le simulateur pendant la restauration.
+
+* **Développement (Windows)** : Planificateur de tâches, tâche quotidienne :
+  `schtasks /Create /SC DAILY /ST 02:00 /TN "VSE sauvegarde" /TR "C:\chemin\backend\.venv\Scripts\python.exe C:\chemin\backend\manage.py backup_db"`
+* **Production** : le service `backup` de docker-compose sauvegarde chaque jour (volume
+  `backups`) et purge les sessions expirées. Copier ce volume hors du serveur.
 
 ## Mise en production
 
@@ -109,7 +152,8 @@ L'état détaillé des fonctionnalités est décrit dans `IMPLEMENTATION_STATUS.
    clés PawaPay / Flutterwave / Twilio / WhatsApp / Gmail). Créer un `.env` à la racine avec
    `POSTGRES_PASSWORD=…`.
 2. `docker compose up -d --build` : application, PostgreSQL 16, Redis 7 et balayage des
-   alertes de crédit toutes les 5 minutes. Placer un reverse-proxy TLS devant le port 8000.
+   alertes de crédit toutes les 5 minutes, sauvegarde quotidienne vérifiée. Placer un
+   reverse-proxy TLS devant le port 8000.
 3. **Supprimer les comptes de démonstration** (leurs codes secrets sont publics) :
    `docker compose exec app python manage.py purge_demo --confirm`.
 4. Créer l'administrateur : `docker compose exec app python manage.py createsuperuser`.

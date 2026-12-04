@@ -1,11 +1,10 @@
-import uuid
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 
 from django.utils import timezone
 from rest_framework import serializers
 
-from .models import NewsArticle, Recharge, Telemetry
+from .models import EnergyPlan, NewsArticle
 from .notifications import to_e164
 
 
@@ -49,17 +48,8 @@ class TelemetryPayloadSerializer(serializers.Serializer):
             raise serializers.ValidationError(f"Message trop ancien (plus de {minutes} minutes).")
         if attrs["device_timestamp"] > now + timedelta(minutes=5):
             raise serializers.ValidationError("Message daté dans le futur.")
-        if attrs["relay_status"] is False and attrs["balance_kwh"] > 0 and attrs["device_status"] == "ONLINE":
-            # Un relais coupé avec un solde positif est plausible (isolement manuel) : on ne rejette pas,
-            # mais on garde la trace dans le journal de rejet côté vue.
-            pass
+        # Relais coupé avec un solde positif : plausible (isolement demandé par l'abonné), accepté.
         return attrs
-
-
-class TelemetrySerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Telemetry
-        fields = "__all__"
 
 
 SECRET_FIELD_ERRORS = {"required": "Le code secret est requis.", "blank": "Le code secret est requis."}
@@ -294,18 +284,31 @@ class SubscriberProfileSerializer(serializers.Serializer):
         return _check_phone(value)
 
     def validate_phone(self, value):
-        if value and not to_e164(value):
-            raise serializers.ValidationError("Numéro invalide : utilisez le format 0993 456 789 ou +243 993 456 789.")
-        return value
+        return _check_phone(value)
+
+    def validate(self, attrs):
+        # Le numéro principal reçoit les alertes : il ne peut pas être effacé.
+        if "phone" in attrs and not attrs["phone"]:
+            raise serializers.ValidationError({"phone": "Le numéro WhatsApp du 1er responsable est requis."})
+        phone, phone_2 = attrs.get("phone"), attrs.get("phone_2")
+        if phone and phone_2 and to_e164(phone) == to_e164(phone_2):
+            raise serializers.ValidationError({"phone_2": "Les deux responsables doivent avoir des numéros différents."})
+        return attrs
 
 
 class TokenRefreshSerializer(serializers.Serializer):
     refresh_token = serializers.CharField(max_length=512, required=False, allow_blank=True, default="")
 
 
+# Plafonds d'une transaction (montant d'une vente revendeur, d'un paiement, d'un token).
+MAX_AMOUNT_CDF = Decimal("5000000")
+MAX_TOKEN_KWH = MAX_AMOUNT_CDF / Decimal("2500")  # 2 000 kWh, au tarif de 2 500 CDF/kWh
+
+
 class ManualTokenIssueSerializer(serializers.Serializer):
     meter_id = serializers.CharField(max_length=64)
-    energy_kwh = serializers.DecimalField(max_digits=14, decimal_places=3, min_value=Decimal("0.001"))
+    energy_kwh = serializers.DecimalField(max_digits=14, decimal_places=3, min_value=Decimal("0.001"), max_value=MAX_TOKEN_KWH,
+                                          error_messages={"max_value": f"Un token ne peut pas dépasser {MAX_TOKEN_KWH:.0f} kWh."})
 
 
 class ManualTokenApplySerializer(serializers.Serializer):
@@ -316,7 +319,9 @@ class PaymentInitiateSerializer(serializers.Serializer):
     provider = serializers.ChoiceField(choices=["pawapay", "flutterwave"])
     # Achat validé par le code secret de l'abonné (cahier des charges §3.2), vérifié côté serveur.
     secret_code = login_secret_field()
-    amount_cdf = serializers.DecimalField(max_digits=14, decimal_places=0, min_value=Decimal("100"))
+    amount_cdf = serializers.DecimalField(max_digits=14, decimal_places=0, min_value=Decimal("100"), max_value=MAX_AMOUNT_CDF,
+                                          error_messages={"min_value": "Montant minimum : 100 CDF.",
+                                                          "max_value": "Montant maximum : 5 000 000 CDF par paiement."})
     # Pour PawaPay (mobile money) : numéro de téléphone de l'abonné + réseau choisi (Airtel/Orange/Vodacom).
     phone_number = serializers.CharField(max_length=24, required=False, allow_blank=True)
     network = serializers.ChoiceField(
@@ -348,3 +353,123 @@ class NewsArticleSerializer(serializers.ModelSerializer):
         model = NewsArticle
         fields = ["id", "title", "summary", "body", "category", "territory", "image_url", "source_url", "is_published", "published_at", "created_at", "updated_at"]
         read_only_fields = ["id", "created_at", "updated_at"]
+
+
+class AssistantQuestionSerializer(serializers.Serializer):
+    question = serializers.CharField(min_length=2, max_length=1000, trim_whitespace=True, error_messages={
+        "required": "Veuillez préciser votre question.", "blank": "Veuillez préciser votre question.",
+        "min_length": "Veuillez préciser votre question.",
+        "max_length": "Question trop longue (1 000 caractères au maximum).",
+    })
+
+
+def percentage_field(default=None):
+    extra = {"default": default} if default is not None else {}
+    return serializers.IntegerField(min_value=1, max_value=100, required=False, **extra, error_messages={
+        "invalid": "Seuil d'avertissement invalide (pourcentage de 1 à 100).",
+        # Messages des validateurs Django, formatés avec « % » : le signe pourcent est doublé.
+        "min_value": "Seuil d'avertissement hors limites (1 à 100 %%).",
+        "max_value": "Seuil d'avertissement hors limites (1 à 100 %%).",
+    })
+
+
+def kwh_field(label: str):
+    return serializers.DecimalField(max_digits=12, decimal_places=3, min_value=Decimal("0.001"), max_value=Decimal("100000"),
+                                    error_messages={
+                                        "required": f"{label} requis.", "null": f"{label} requis.",
+                                        "invalid": f"{label} invalide : indiquez un nombre de kWh.",
+                                        "min_value": f"{label} hors limites (0–100 000 kWh).",
+                                        "max_value": f"{label} hors limites (0–100 000 kWh).",
+                                        "max_decimal_places": f"{label} : 3 décimales au plus.",
+                                        "max_digits": f"{label} hors limites (0–100 000 kWh).",
+                                    })
+
+
+class BudgetSerializer(serializers.Serializer):
+    limit_kwh = kwh_field("Plafond")
+    warning_percentage = percentage_field()
+
+
+HOUR_ERRORS = {"invalid": "Précisez l'heure de début et l'heure de fin (0 à 23).",
+               "min_value": "Les heures doivent être comprises entre 0 et 23.",
+               "max_value": "Les heures doivent être comprises entre 0 et 23."}
+
+
+class EnergyPlanSerializer(serializers.Serializer):
+    """Programme d'énergie : « je veux utiliser X kWh » aujourd'hui ou sur une plage horaire.
+
+    Utilisé en création et en modification partielle (``partial=True`` +
+    ``instance``) : les valeurs absentes sont reprises du programme existant
+    avant de contrôler la cohérence de la plage horaire.
+    """
+
+    mode = serializers.ChoiceField(choices=[EnergyPlan.MODE_DAILY, EnergyPlan.MODE_WINDOW], required=False,
+                                   error_messages={"invalid_choice": "Mode invalide (DAILY ou WINDOW)."})
+    target_kwh = kwh_field("Objectif")
+    warning_percentage = percentage_field()
+    start_hour = serializers.IntegerField(min_value=0, max_value=23, required=False, allow_null=True, error_messages=HOUR_ERRORS)
+    end_hour = serializers.IntegerField(min_value=0, max_value=23, required=False, allow_null=True, error_messages=HOUR_ERRORS)
+    is_active = serializers.BooleanField(required=False, error_messages={"invalid": "Valeur attendue : vrai ou faux."})
+
+    def to_internal_value(self, data):
+        if hasattr(data, "get") and isinstance(data.get("mode"), str):
+            data = {**data, "mode": data["mode"].upper()}
+        return super().to_internal_value(data)
+
+    def validate(self, attrs):
+        plan = self.instance
+        mode = attrs.get("mode") or (plan.mode if plan else EnergyPlan.MODE_DAILY)
+        attrs["mode"] = mode
+        if mode != EnergyPlan.MODE_WINDOW:
+            attrs["start_hour"] = attrs["end_hour"] = None
+            return attrs
+        start = attrs.get("start_hour", plan.start_hour if plan else None)
+        end = attrs.get("end_hour", plan.end_hour if plan else None)
+        if start is None or end is None:
+            raise serializers.ValidationError({"start_hour": HOUR_ERRORS["invalid"]})
+        if start >= end:
+            raise serializers.ValidationError({"start_hour": "L'heure de début doit précéder l'heure de fin "
+                                                             "(une plage par jour, sans chevaucher minuit)."})
+        attrs["start_hour"], attrs["end_hour"] = start, end
+        return attrs
+
+
+MAX_RANGE_DAYS = 92
+
+
+class ConsumptionQuerySerializer(serializers.Serializer):
+    """Paramètres de ``/api/consumption/`` : période prédéfinie ou dates AAAA-MM-JJ."""
+
+    PERIODS = {"24h": "24h", "24": "24h", "7j": "7j", "7": "7j", "30j": "30j", "30": "30j", "custom": "custom"}
+
+    period = serializers.CharField(required=False, default="24h")
+    date_from = serializers.DateField(required=False, input_formats=["%Y-%m-%d"],
+                                      error_messages={"invalid": "Dates attendues au format AAAA-MM-JJ (paramètres « from » et « to »)."})
+    date_to = serializers.DateField(required=False, input_formats=["%Y-%m-%d"],
+                                    error_messages={"invalid": "Dates attendues au format AAAA-MM-JJ (paramètres « from » et « to »)."})
+
+    def to_internal_value(self, data):
+        data = {key: value for key, value in {
+            "period": (data.get("period") or "24h").strip().lower(),
+            "date_from": (data.get("from") or "").strip() or None,
+            "date_to": (data.get("to") or "").strip() or None,
+        }.items() if value is not None}
+        return super().to_internal_value(data)
+
+    def validate_period(self, value):
+        if value not in self.PERIODS:
+            raise serializers.ValidationError("Période inconnue (valeurs : 24h, 7j, 30j, custom).")
+        return self.PERIODS[value]
+
+    def validate(self, attrs):
+        if attrs["period"] != "custom":
+            return attrs
+        start: date | None = attrs.get("date_from")
+        end: date | None = attrs.get("date_to")
+        if start is None or end is None:
+            raise serializers.ValidationError("Dates attendues au format AAAA-MM-JJ (paramètres « from » et « to »).")
+        if end < start:
+            raise serializers.ValidationError("La date de fin doit suivre la date de début.")
+        if (end - start).days + 1 > MAX_RANGE_DAYS:
+            raise serializers.ValidationError(f"Période limitée à {MAX_RANGE_DAYS} jours.")
+        return attrs
