@@ -26,12 +26,13 @@ import os
 import re
 import smtplib
 import socket
-import threading
+from concurrent.futures import ThreadPoolExecutor
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
+from django import db
 from django.conf import settings
 from django.core.mail import EmailMessage
 from django.core.mail.message import make_msgid
@@ -365,12 +366,29 @@ def notify_reseller(reseller, subject: str, body: str, purpose: str = "REVENDEUR
     return _deliver_all(targets, statuses, subject, body, purpose=purpose, reseller=reseller)
 
 
+# Envois en tâche de fond : un réservoir BORNÉ de fils (et non un fil par envoi) pour
+# qu'un afflux de ventes ou d'alertes ne crée pas des centaines de fils ; les envois en
+# trop attendent leur tour dans la file. Taille réglable (VIRUNGA_BACKGROUND_WORKERS).
+_BACKGROUND = ThreadPoolExecutor(max_workers=int(os.getenv("VIRUNGA_BACKGROUND_WORKERS", "4")),
+                                 thread_name_prefix="vse-envoi")
+
+
+def _background_task(function, args, kwargs) -> None:
+    try:
+        function(*args, **kwargs)
+    except Exception:  # l'erreur est journalisée : rien ne remonte vers la réponse déjà envoyée
+        logger.exception("Tâche de fond en échec : %s", getattr(function, "__name__", function))
+    finally:
+        # Chaque fil a sa propre connexion à la base : la rendre une fois la tâche finie.
+        db.connection.close()
+
+
 def run_in_background(function, *args, **kwargs) -> None:
     """Les prestataires peuvent être lents : jamais dans le chemin de la réponse HTTP."""
     if settings.TESTING:
         function(*args, **kwargs)
         return
-    threading.Thread(target=function, args=args, kwargs=kwargs, daemon=True).start()
+    _BACKGROUND.submit(_background_task, function, args, kwargs)
 
 
 def alert_message(meter, alert) -> tuple[str, str]:

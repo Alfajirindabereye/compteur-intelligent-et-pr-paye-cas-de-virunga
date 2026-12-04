@@ -36,6 +36,7 @@ import { useLocale } from "@/i18n/I18nContext";
 import { Brand, ThemeToggle } from "@/components/vse/Brand";
 import { hasSessionHint } from "@/lib/djangoEnergy";
 import { LanguageSwitch } from "@/components/vse/LanguageSwitch";
+import { AuthShowcase } from "@/components/vse/AuthShowcase";
 import {
   FormField,
   PLACE_SUGGESTIONS,
@@ -160,82 +161,89 @@ function TopBar({ children }: { children?: ReactNode }) {
 function ResellerPublic({ onSession }: { onSession: () => Promise<void> }) {
   const [mode, setMode] = useState<"login" | "register">("login");
   return (
-    <div className="min-h-screen overflow-x-clip bg-background text-foreground">
-      <TopBar>
-        <a href="/" className="hidden min-h-9 items-center rounded-full px-3 text-sm font-semibold text-muted-foreground hover:text-foreground sm:inline-flex">
-          {t("Espace abonné")}
-        </a>
-      </TopBar>
-      <main className="mx-auto grid max-w-7xl gap-10 px-4 py-8 sm:px-6 lg:grid-cols-[1fr_minmax(0,560px)] lg:gap-14 lg:px-8 lg:py-14">
-        <section className="flex flex-col justify-center">
-          <p className="inline-flex w-fit items-center gap-2 rounded-full border border-brand-blue/30 bg-brand-blue-wash px-3 py-1 text-xs font-bold uppercase tracking-[.14em] text-brand-blue-ink">
-            <Store className="h-3.5 w-3.5" />
-            {t("Réseau de revendeurs agréés")}
-          </p>
-          <h1 className="mt-5 max-w-xl text-4xl font-black leading-[1.02] tracking-[-.04em] sm:text-5xl lg:text-6xl">
-            {t("Vendez l'énergie Virunga dans votre quartier.")}
-          </h1>
-          <p className="mt-5 max-w-xl text-base leading-7 text-muted-foreground">
-            {t("Votre boutique devient un point de recharge : le client donne le code de son compteur, vous encaissez, et le token signé arrive aussitôt sur son téléphone.")}
-          </p>
-          <div className="mt-8 grid max-w-xl gap-3 sm:grid-cols-3">
-            {[
-              [Zap, t("Token instantané"), t("Signé par Virunga, impossible à falsifier.")],
-              [MessageCircle, t("Envoi WhatsApp"), t("Le foyer reçoit le token directement.")],
-              [Gauge, t("Ventes suivies"), t("Chiffre du jour et historique en direct.")],
-            ].map(([Icon, title, text]) => {
-              const I = Icon as typeof Zap;
-              return (
-                <div key={title as string} className="rounded-2xl border border-border bg-card p-4">
-                  <I className="h-5 w-5 text-brand-blue-ink" />
-                  <p className="mt-3 text-sm font-bold">{title as string}</p>
-                  <p className="mt-1 text-xs leading-5 text-muted-foreground">{text as string}</p>
-                </div>
-              );
-            })}
-          </div>
-          <ol className="mt-8 max-w-xl space-y-3">
-            {[
-              [t("Inscrivez-vous"), t("Identité, document de commerce et emplacement de votre point de vente.")],
-              [t("Vérification"), t("Virunga contrôle votre document (RCCM, patente…) et votre emplacement.")],
-              [t("Vendez"), t("Dès l'agrément, émettez des tokens pour vos clients.")],
-            ].map(([title, text], index) => (
-              <li key={title} className="flex gap-3">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-blue text-sm font-black text-white">{index + 1}</span>
-                <p className="text-sm leading-6">
-                  <span className="font-bold">{title}</span> — <span className="text-muted-foreground">{text}</span>
-                </p>
-              </li>
-            ))}
-          </ol>
-        </section>
+    <div className="min-h-screen overflow-x-clip bg-background text-foreground lg:grid lg:grid-cols-[minmax(0,1.08fr)_minmax(0,1fr)]">
+      {/* Vitrine : fixe à gauche sur grand écran, le formulaire défile à droite. */}
+      <aside className="hidden lg:sticky lg:top-0 lg:block lg:h-screen">
+        <AuthShowcase variant="reseller" />
+      </aside>
 
-        <section aria-label={t("Accès revendeur")} className="rounded-3xl border border-border bg-card p-5 shadow-xl sm:p-7">
-          <div role="tablist" aria-label={t("Accès revendeur")} className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
-            {([["login", t("Se connecter")], ["register", t("Devenir revendeur")]] as const).map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                role="tab"
-                aria-selected={mode === value}
-                onClick={() => setMode(value)}
-                className={`min-h-11 rounded-lg px-3 text-sm font-bold transition-colors focus-visible:outline-2 focus-visible:outline-brand-blue ${
-                  mode === value ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
+      <div className="vse-auth-paper flex min-h-screen flex-col">
+        <header className="flex items-center justify-between gap-3 px-4 py-4 sm:px-8 lg:px-12">
+          <a href="/revendeur" className="min-w-0 lg:invisible">
+            <Brand subtitle={t("ESPACE REVENDEUR")} />
+          </a>
+          <div className="flex shrink-0 items-center gap-2">
+            <a href="/" className="hidden min-h-9 items-center rounded-full px-3 text-sm font-semibold text-muted-foreground hover:text-foreground sm:inline-flex">
+              {t("Espace abonné")}
+            </a>
+            <LanguageSwitch />
+            <ThemeToggle />
           </div>
-          <div className="mt-6">
-            {mode === "login" ? (
-              <ResellerLogin onSession={onSession} goRegister={() => setMode("register")} />
-            ) : (
-              <ResellerRegister onSession={onSession} />
-            )}
+        </header>
+
+        {/* Petit écran : la vitrine devient un bandeau. */}
+        <div className="px-4 sm:px-8 lg:hidden">
+          <div className="relative isolate overflow-hidden rounded-3xl bg-[#060c1a] p-6 text-white">
+            <img src="/img/pylones-champs.jpg" alt="" aria-hidden className="absolute inset-0 -z-20 h-full w-full object-cover opacity-60" />
+            <div aria-hidden className="vse-auth-veil absolute inset-0 -z-10" />
+            <p className="text-[11px] font-bold uppercase tracking-[.18em] text-sky-100">{t("Réseau de revendeurs agréés")}</p>
+            <h1 className="vse-auth-title mt-2 text-3xl font-black leading-[1.05] tracking-[-.04em]">{t("Votre boutique devient un point d'énergie.")}</h1>
+            <p className="mt-2 text-sm leading-6 text-white/70">{t("Tokens signés, livrés sur WhatsApp, ventes suivies en direct.")}</p>
           </div>
-        </section>
-      </main>
+        </div>
+
+        <main className="flex flex-1 justify-center px-4 py-8 sm:px-8 lg:items-center lg:px-12 lg:py-10">
+          <section aria-label={t("Accès revendeur")} className="vse-auth-in w-full max-w-[480px]">
+            <div
+              role="tablist"
+              aria-label={t("Accès revendeur")}
+              data-active={mode === "login" ? "0" : "1"}
+              className="vse-auth-tabs grid grid-cols-2 rounded-2xl border border-border bg-muted/70 p-1"
+            >
+              {([["login", t("Se connecter")], ["register", t("Devenir revendeur")]] as const).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === value}
+                  onClick={() => setMode(value)}
+                  className={`min-h-11 rounded-xl px-3 text-sm font-bold transition-colors focus-visible:outline-2 focus-visible:outline-brand-blue ${
+                    mode === value ? "text-foreground" : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="mt-8">
+              {mode === "login" ? (
+                <ResellerLogin onSession={onSession} goRegister={() => setMode("register")} />
+              ) : (
+                <ResellerRegister onSession={onSession} />
+              )}
+            </div>
+
+            <ol className="mt-10 grid grid-cols-3 gap-3 border-t border-border pt-6">
+              {[
+                [t("Inscrivez-vous"), t("Identité, commerce, emplacement.")],
+                [t("Vérification"), t("Virunga contrôle votre dossier.")],
+                [t("Vendez"), t("Tokens émis dès l'agrément.")],
+              ].map(([title, text], index) => (
+                <li key={title}>
+                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-brand-blue/10 text-xs font-black text-brand-blue-ink">{index + 1}</span>
+                  <p className="mt-2 text-xs font-bold">{title}</p>
+                  <p className="mt-0.5 text-[11px] leading-4 text-muted-foreground">{text}</p>
+                </li>
+              ))}
+            </ol>
+          </section>
+        </main>
+
+        <footer className="flex flex-wrap items-center justify-between gap-2 px-4 pb-6 text-[11px] text-muted-foreground sm:px-8 lg:px-12">
+          <span className="inline-flex items-center gap-1.5"><LockKeyhole className="h-3.5 w-3.5" />{t("Connexion chiffrée · code secret jamais stocké en clair")}</span>
+          <span>© 2026 Virunga Smart Energy</span>
+        </footer>
+      </div>
     </div>
   );
 }
@@ -287,15 +295,18 @@ function ResellerLogin({ onSession, goRegister }: { onSession: () => Promise<voi
 
   return (
     <form noValidate onSubmit={submit} className="space-y-4">
-      <div>
-        <h2 className="text-2xl font-black tracking-tight">{remembered ? t("Bon retour !") : t("Connexion revendeur")}</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
+      <div className="mb-2">
+        <span className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-blue to-brand-navy text-white shadow-lg shadow-brand-blue/25">
+          <Store className="h-6 w-6" />
+        </span>
+        <h2 className="text-3xl font-black tracking-[-.035em] sm:text-[2.1rem]">{remembered ? t("Bon retour !") : t("Connexion revendeur")}</h2>
+        <p className="mt-2 text-sm leading-6 text-muted-foreground">
           {remembered ? t("Saisissez simplement votre code secret.") : t("Votre nom, votre prénom et votre code secret suffisent.")}
         </p>
       </div>
       {remembered ? (
         <div className="flex items-center gap-3 rounded-2xl border border-border bg-muted/40 p-3">
-          <span aria-hidden className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand-blue text-base font-black text-white">
+          <span aria-hidden className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-brand-blue to-brand-navy text-base font-black text-white ring-4 ring-brand-blue/15">
             {(remembered.firstName[0] ?? "").toUpperCase()}
             {(remembered.lastName[0] ?? "").toUpperCase()}
           </span>
@@ -331,9 +342,10 @@ function ResellerLogin({ onSession, goRegister }: { onSession: () => Promise<voi
       <SecretCodeInput id={`${uid}-secret`} label={t("Code secret")} value={secret} onChange={setSecret} error={errors.secret} mode="login" />
       <RememberCheckbox id={`${uid}-remember`} checked={remember} onChange={setRemember} />
       <ServerAlert message={serverError} />
-      <Button type="submit" disabled={busy} className="h-12 w-full rounded-xl bg-brand-blue text-base font-bold">
+      <Button type="submit" disabled={busy} className="vse-auth-cta group h-13 min-h-12 w-full rounded-2xl text-base font-bold">
         {busy ? <Loader2 className="mr-2 h-5 w-5 animate-spin" /> : <KeyRound className="mr-2 h-5 w-5" />}
         {busy ? t("Vérification…") : t("Se connecter")}
+        {!busy && <ArrowRight className="ml-2 h-5 w-5 transition-transform group-hover:translate-x-0.5" />}
       </Button>
       <p className="text-center text-xs text-muted-foreground">
         {t("Pas encore revendeur ?")}{" "}
@@ -602,8 +614,8 @@ function ResellerRegister({ onSession }: { onSession: () => Promise<void> }) {
   return (
     <form ref={formRef} noValidate onSubmit={submit} className="space-y-5">
       <div>
-        <h2 className="text-2xl font-black tracking-tight">{t("Devenir revendeur")}</h2>
-        <p className="mt-1 text-sm text-muted-foreground">{t("Votre dossier est vérifié par Virunga avant la première vente.")}</p>
+        <h2 className="text-3xl font-black tracking-[-.035em]">{t("Devenir revendeur")}</h2>
+        <p className="mt-2 text-sm leading-6 text-muted-foreground">{t("Votre dossier est vérifié par Virunga avant la première vente.")}</p>
       </div>
       <StepIndicator steps={steps} current={step} />
       <datalist id={`${uid}-places`}>
@@ -751,12 +763,12 @@ function ResellerRegister({ onSession }: { onSession: () => Promise<void> }) {
       <ServerAlert message={serverError} />
       <div className="flex gap-2">
         {step > 0 && (
-          <Button type="button" variant="outline" onClick={() => setStep(step - 1)} className="h-12 rounded-xl px-4">
+          <Button type="button" variant="outline" onClick={() => setStep(step - 1)} className="min-h-12 rounded-2xl px-4">
             <ArrowLeft className="h-5 w-5" />
             <span className="sr-only sm:not-sr-only sm:ml-1">{t("Retour")}</span>
           </Button>
         )}
-        <Button type="submit" disabled={busy} className="h-12 flex-1 rounded-xl bg-brand-blue text-base font-bold">
+        <Button type="submit" disabled={busy} className="vse-auth-cta min-h-12 flex-1 rounded-2xl text-base font-bold">
           {busy && <Loader2 className="mr-2 h-5 w-5 animate-spin" />}
           {busy ? t("Envoi du dossier…") : step < 3 ? t("Continuer") : t("Envoyer mon dossier")}
           {!busy && step < 3 && <ArrowRight className="ml-2 h-5 w-5" />}
@@ -803,14 +815,20 @@ function StatusBanner({ data }: { data: ResellerDashboard }) {
   );
 }
 
-function Kpi({ icon, label, value, sub }: { icon: ReactNode; label: string; value: string; sub?: string }) {
+function Kpi({ icon, label, value, sub, tone = "blue" }: { icon: ReactNode; label: string; value: string; sub?: string; tone?: "blue" | "amber" | "emerald" | "violet" }) {
+  const tones = {
+    blue: "bg-brand-blue/10 text-brand-blue-ink",
+    amber: "bg-amber-500/10 text-amber-700 dark:text-amber-400",
+    emerald: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
+    violet: "bg-violet-500/10 text-violet-700 dark:text-violet-400",
+  } as const;
   return (
-    <div className="rounded-2xl border border-border bg-card p-4 sm:p-5">
-      <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-        {icon}
-        {label}
+    <div className="group rounded-3xl border border-border bg-card p-4 shadow-sm transition-shadow hover:shadow-md sm:p-5">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{label}</p>
+        <span className={`flex h-9 w-9 items-center justify-center rounded-xl ${tones[tone]}`}>{icon}</span>
       </div>
-      <p className="mt-2 text-2xl font-black tracking-tight sm:text-3xl">{value}</p>
+      <p className="mt-3 text-2xl font-black tracking-[-.03em] tabular-nums sm:text-3xl">{value}</p>
       {sub && <p className="mt-1 text-xs text-muted-foreground">{sub}</p>}
     </div>
   );
@@ -839,12 +857,15 @@ function ResellerHome({
   const { reseller, stats } = data;
   const [sales, setSales] = useState<ResellerSale[]>([]);
   const [salesError, setSalesError] = useState("");
+  const [salesPage, setSalesPage] = useState<{ page: number; hasNext: boolean; count: number }>({ page: 1, hasNext: false, count: 0 });
+  const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
   const loadSales = useCallback(async () => {
     try {
-      const result = await getResellerSales();
+      const result = await getResellerSales(1);
       setSales(result.sales);
+      setSalesPage({ page: 1, hasNext: Boolean(result.pagination?.has_next), count: result.pagination?.count ?? result.sales.length });
       setSalesError("");
     } catch (error) {
       setSalesError(error instanceof Error ? error.message : t("Historique indisponible."));
@@ -862,6 +883,21 @@ function ResellerHome({
     return () => window.clearInterval(timer);
   }, [reseller.status, reload]);
 
+  // Ventes plus anciennes : page suivante ajoutée à la liste (l'API ne renvoie jamais tout l'historique).
+  const loadMoreSales = async () => {
+    setLoadingMore(true);
+    try {
+      const next = salesPage.page + 1;
+      const result = await getResellerSales(next);
+      setSales(current => [...current, ...result.sales.filter(sale => !current.some(item => item.id === sale.id))]);
+      setSalesPage({ page: next, hasNext: Boolean(result.pagination?.has_next), count: result.pagination?.count ?? salesPage.count });
+    } catch (error) {
+      setSalesError(error instanceof Error ? error.message : t("Historique indisponible."));
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
   const refresh = async () => {
     setRefreshing(true);
     try {
@@ -872,7 +908,7 @@ function ResellerHome({
   };
 
   return (
-    <div className="min-h-screen overflow-x-clip bg-muted/30 text-foreground">
+    <div className="vse-auth-paper min-h-screen overflow-x-clip text-foreground">
       <TopBar>
         <Button variant="ghost" size="sm" onClick={() => void signOut()} className="min-h-9 rounded-full">
           <LogOut className="h-4 w-4 sm:mr-1.5" />
@@ -880,32 +916,44 @@ function ResellerHome({
         </Button>
       </TopBar>
       <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div className="min-w-0">
-            <p className="text-sm text-muted-foreground">{t("Bonjour")} {reseller.first_name} 👋</p>
-            <h1 className="truncate text-3xl font-black tracking-tight sm:text-4xl">{reseller.business_name}</h1>
-            <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-              <span className="rounded-full bg-card px-2.5 py-0.5 font-mono text-xs font-bold text-foreground ring-1 ring-border">{reseller.reseller_code}</span>
-              <span className="inline-flex items-center gap-1"><MapPin className="h-3.5 w-3.5" />{reseller.shop_address || reseller.shop_city}</span>
-              {reseller.is_demo && <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-bold text-amber-700 dark:text-amber-400">DEMO</span>}
-            </p>
+        <div className="relative isolate overflow-hidden rounded-[2rem] bg-[#060c1a] px-5 py-6 text-white shadow-xl sm:px-8 sm:py-8">
+          <img src="/img/pylones-champs.jpg" alt="" aria-hidden className="absolute inset-0 -z-20 h-full w-full object-cover opacity-45" />
+          <div aria-hidden className="vse-auth-veil absolute inset-0 -z-10" />
+          <div aria-hidden className="vse-auth-glow vse-auth-glow--blue -right-10 -top-16 -z-10 h-56 w-56" />
+          <div className="flex flex-wrap items-end justify-between gap-5">
+            <div className="min-w-0">
+              <p className="text-sm text-white/70">{t("Bonjour")} {reseller.first_name} 👋</p>
+              <h1 className="mt-1 truncate text-3xl font-black tracking-[-.04em] sm:text-5xl">{reseller.business_name}</h1>
+              <p className="mt-3 flex flex-wrap items-center gap-2 text-sm text-white/75">
+                <span className="rounded-full bg-white/10 px-2.5 py-0.5 font-mono text-xs font-bold text-white ring-1 ring-white/20">{reseller.reseller_code}</span>
+                <span className="inline-flex items-center gap-1"><MapPin className="h-3.5 w-3.5" />{reseller.shop_address || reseller.shop_city}</span>
+                {reseller.is_demo && <span className="rounded-full bg-amber-400/20 px-2 py-0.5 text-xs font-bold text-amber-200">DEMO</span>}
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              <div className="vse-auth-glass hidden rounded-2xl px-4 py-3 sm:block">
+                <p className="text-[11px] font-semibold uppercase tracking-[.16em] text-white/60">{t("Aujourd'hui")}</p>
+                <p className="text-xl font-black tabular-nums">{formatCdf(stats.today_amount_cdf)}</p>
+              </div>
+              <Button variant="outline" onClick={() => void refresh()} disabled={refreshing}
+                className="rounded-full border-white/25 bg-white/10 text-white hover:bg-white/20 hover:text-white">
+                <RefreshCw className={`mr-2 h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
+                {t("Actualiser")}
+              </Button>
+            </div>
           </div>
-          <Button variant="outline" onClick={() => void refresh()} disabled={refreshing} className="rounded-full">
-            <RefreshCw className={`mr-2 h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
-            {t("Actualiser")}
-          </Button>
         </div>
 
         <StatusBanner data={data} />
 
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Kpi icon={<ReceiptText className="h-4 w-4" />} label={t("Ventes du jour")} value={nf(stats.today_count)} sub={formatCdf(stats.today_amount_cdf)} />
-          <Kpi icon={<Wallet className="h-4 w-4" />} label={t("Total encaissé")} value={nf(stats.total_amount_cdf)} sub={`CDF · ${nf(stats.total_count)} ${t("ventes")}`} />
-          <Kpi icon={<Zap className="h-4 w-4" />} label={t("Énergie vendue")} value={nf(stats.total_energy_kwh, 1)} sub="kWh" />
-          <Kpi icon={<Users className="h-4 w-4" />} label={t("Clients servis")} value={nf(stats.customers)} sub={t("compteurs distincts")} />
+          <Kpi tone="blue" icon={<ReceiptText className="h-4 w-4" />} label={t("Ventes du jour")} value={nf(stats.today_count)} sub={formatCdf(stats.today_amount_cdf)} />
+          <Kpi tone="emerald" icon={<Wallet className="h-4 w-4" />} label={t("Total encaissé")} value={nf(stats.total_amount_cdf)} sub={`CDF · ${nf(stats.total_count)} ${t("ventes")}`} />
+          <Kpi tone="amber" icon={<Zap className="h-4 w-4" />} label={t("Énergie vendue")} value={nf(stats.total_energy_kwh, 1)} sub="kWh" />
+          <Kpi tone="violet" icon={<Users className="h-4 w-4" />} label={t("Clients servis")} value={nf(stats.customers)} sub={t("compteurs distincts")} />
         </div>
 
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
           <SellPanel
             data={data}
             onSold={(result, nextStats) => {
@@ -916,7 +964,8 @@ function ResellerHome({
           <ShopCard data={data} />
         </div>
 
-        <SalesHistory sales={sales} error={salesError} />
+        <SalesHistory sales={sales} error={salesError} total={salesPage.count}
+          onMore={salesPage.hasNext ? () => void loadMoreSales() : undefined} loadingMore={loadingMore} />
       </main>
     </div>
   );
@@ -1007,8 +1056,8 @@ function SellPanel({
     : "";
 
   return (
-    <section aria-labelledby={`${uid}-title`} className="relative overflow-hidden rounded-3xl border border-border bg-card shadow-sm">
-      <div className="border-b border-border bg-gradient-to-br from-brand-blue to-brand-navy px-5 py-5 text-white sm:px-6">
+    <section aria-labelledby={`${uid}-title`} className="relative overflow-hidden rounded-[1.75rem] border border-border bg-card shadow-sm">
+      <div className="vse-auth-shine border-b border-border bg-gradient-to-br from-[#2f6fc0] via-[#1f4f8f] to-[#142f57] px-5 py-5 text-white sm:px-6">
         <h2 id={`${uid}-title`} className="flex items-center gap-2 text-xl font-black tracking-tight">
           <Zap className="h-5 w-5" />
           {t("Vendre du crédit")}
@@ -1127,7 +1176,7 @@ function SellPanel({
                   <input type="checkbox" checked={sendWhatsapp} onChange={event => setSendWhatsapp(event.target.checked)} className="h-5 w-5 accent-brand-blue" />
                   {t("Envoyer aussi le token aux responsables du foyer")}
                 </label>
-                <Button type="submit" disabled={busy === "sell"} className="h-12 w-full rounded-xl bg-brand-blue text-base font-bold">
+                <Button type="submit" disabled={busy === "sell"} className="vse-auth-cta h-12 w-full rounded-2xl text-base font-bold">
                   {busy === "sell" ? <Loader2 className="mr-2 h-5 w-5 animate-spin" /> : <ShieldCheck className="mr-2 h-5 w-5" />}
                   {t("Émettre le token")}
                 </Button>
@@ -1192,13 +1241,15 @@ function ShopCard({ data }: { data: ResellerDashboard }) {
   );
 }
 
-function SalesHistory({ sales, error }: { sales: ResellerSale[]; error: string }) {
+function SalesHistory({ sales, error, total, onMore, loadingMore }: {
+  sales: ResellerSale[]; error: string; total: number; onMore?: () => void; loadingMore?: boolean;
+}) {
   const [copiedId, setCopiedId] = useState<number | null>(null);
   return (
     <section className="rounded-3xl border border-border bg-card shadow-sm">
       <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-4 sm:px-6">
         <h2 className="flex items-center gap-2 text-lg font-black"><ReceiptText className="h-5 w-5 text-brand-blue-ink" />{t("Historique des ventes")}</h2>
-        <span className="text-xs text-muted-foreground">{t("{n} dernières", { n: sales.length })}</span>
+        <span className="text-xs text-muted-foreground">{t("{n} sur {total}", { n: sales.length, total: Math.max(total, sales.length) })}</span>
       </div>
       {error ? (
         <p className="p-6 text-sm text-red-600">{error}</p>
@@ -1239,6 +1290,14 @@ function SalesHistory({ sales, error }: { sales: ResellerSale[]; error: string }
             </li>
           ))}
         </ul>
+      )}
+      {onMore && !error && (
+        <div className="border-t border-border p-4 text-center">
+          <Button type="button" variant="outline" onClick={onMore} disabled={loadingMore} className="rounded-full px-6">
+            {loadingMore && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            {t("Voir les ventes plus anciennes")}
+          </Button>
+        </div>
       )}
     </section>
   );

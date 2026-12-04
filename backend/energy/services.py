@@ -20,9 +20,10 @@ from decimal import Decimal
 from django.conf import settings
 from django.core.cache import cache
 from django.db import transaction
-from django.db.models import Max, Q
+from django.db.models import Count, F, Max, Min, Q
 from django.utils import timezone
 
+from .consumption import hourly_readings
 from .models import Alert, EnergyPlan, ManualToken, Meter, Recharge, RelayCommand
 
 # ---------------------------------------------------------------------------
@@ -36,7 +37,13 @@ OVERVOLTAGE_V = 253.0
 UNDERVOLTAGE_V = 207.0
 SURCONSOMMATION_W = 5000.0
 LOW_BALANCE_KWH = Decimal("5")
-HEARTBEAT_TIMEOUT = timedelta(minutes=2)
+# Compteur déclaré hors ligne après ce silence (défaut 2 min pour un envoi toutes les 5 s ;
+# à adapter à l'intervalle réel du firmware : au moins 3 intervalles d'envoi).
+HEARTBEAT_TIMEOUT = timedelta(seconds=int(os.getenv("VIRUNGA_HEARTBEAT_TIMEOUT_SECONDS", "120")))
+# Commande de relais transmise au moins COMMAND_MAX_DELIVERIES fois depuis COMMAND_TIMEOUT
+# sans être exécutée : échec (relais bloqué, firmware défaillant) et alerte.
+COMMAND_TIMEOUT = timedelta(minutes=5)
+COMMAND_MAX_DELIVERIES = 3
 STALE_WINDOW = timedelta(minutes=10)
 FUTURE_WINDOW = timedelta(minutes=5)
 ALERT_DEDUP_WINDOW = timedelta(minutes=15)
@@ -240,11 +247,12 @@ def complete_pending_recharge(recharge: Recharge, applied_at=None) -> Recharge:
 # Détection d'anomalies (système automatique du prompt)
 # ---------------------------------------------------------------------------
 def _consumption_last_24h(meter: Meter) -> Decimal:
+    # Agrégat SQL (index compteur + applied_at) : jamais les milliers de relevés en mémoire.
     since = timezone.now() - timedelta(hours=24)
-    rows = list(meter.telemetry.filter(applied_at__gte=since).order_by("applied_at").values_list("energy_kwh", flat=True))
-    if not rows:
+    span = meter.telemetry.filter(applied_at__gte=since).aggregate(low=Min("energy_kwh"), high=Max("energy_kwh"))
+    if span["low"] is None:
         return Decimal("0")
-    return Decimal(str(max(rows))) - Decimal(str(min(rows)))
+    return Decimal(str(span["high"])) - Decimal(str(span["low"]))
 
 
 def credit_status(meter: Meter) -> dict:
@@ -377,24 +385,92 @@ HEARTBEAT_SWEEP_INTERVAL = 15  # secondes
 
 
 def check_heartbeats(force: bool = False) -> list[Meter]:
-    """Marque OFFLINE les compteurs sans télémétrie depuis HEARTBEAT_TIMEOUT.
+    """Marque OFFLINE les compteurs sans télémétrie acceptée depuis HEARTBEAT_TIMEOUT.
 
-    Appelée à chaque télémétrie et à chaque lecture du tableau de bord, elle
-    parcourait TOUTE la table des compteurs plusieurs fois par seconde. Le
-    balayage est désormais fait au plus une fois toutes les 15 s (verrou en
-    cache), ce qui reste très inférieur au délai de perte (2 min).
+    Fondé sur ``last_seen_at`` (seule la télémétrie le modifie). Appelée à chaque
+    télémétrie, à chaque lecture du tableau de bord (au plus une fois toutes les 15 s,
+    verrou en cache) et par ``manage.py alert_sweep`` (force=True) : la détection
+    fonctionne donc même quand plus AUCUN compteur n'émet et que personne n'est connecté.
     """
     if not force and not cache.add("heartbeat-sweep", 1, HEARTBEAT_SWEEP_INTERVAL):
         return []
-    threshold = timezone.now() - HEARTBEAT_TIMEOUT
-    stale = list(Meter.objects.filter(device_status="ONLINE", updated_at__lt=threshold))
+    now = timezone.now()
+    threshold = now - HEARTBEAT_TIMEOUT
+    stale = list(Meter.objects.filter(device_status="ONLINE").filter(
+        Q(last_seen_at__lt=threshold) | Q(last_seen_at__isnull=True)))
     for meter in stale:
-        Meter.objects.filter(pk=meter.pk).update(device_status="OFFLINE", updated_at=timezone.now())
-        has_open = meter.alerts.filter(kind="PERTE_COMMUNICATION", acknowledged_at__isnull=True).exists()
-        if not has_open:
+        # update() ciblé : ne réécrit ni le solde ni le relais d'un compteur en cours de modification.
+        Meter.objects.filter(pk=meter.pk, device_status="ONLINE").update(device_status="OFFLINE")
+        if not meter.alerts.filter(kind="PERTE_COMMUNICATION", acknowledged_at__isnull=True).exists():
+            since = timezone.localtime(meter.last_seen_at).strftime("%d/%m %H:%M") if meter.last_seen_at else "inconnu"
             Alert.objects.create(meter=meter, kind="PERTE_COMMUNICATION", severity="CRITICAL",
-                                 message="Absence de heartbeat : communication perdue avec le compteur.")
+                                 message=f"Communication perdue avec le compteur (dernier contact : {since}).")
     return stale
+
+
+def record_contact(meter: Meter, now=None) -> Alert | None:
+    """Télémétrie acceptée : battement de cœur, et fin de coupure si le compteur était muet.
+
+    À appeler dans la transaction, compteur verrouillé. L'alerte de perte encore ouverte
+    est close et une alerte d'information indique la durée de la coupure.
+    """
+    now = now or timezone.now()
+    previous = meter.last_seen_at
+    was_offline = meter.device_status == "OFFLINE"
+    meter.last_seen_at = now
+    Meter.objects.filter(pk=meter.pk).update(last_seen_at=now)
+    # Le compteur parle : toute alerte de perte encore ouverte est périmée, même si le statut
+    # était déjà repassé ONLINE entre-temps (sinon l'alerte « injoignable » restait affichée
+    # indéfiniment à côté d'un compteur en ligne).
+    open_losses = meter.alerts.filter(kind="PERTE_COMMUNICATION", acknowledged_at__isnull=True)
+    closed = open_losses.update(acknowledged_at=now)
+    # L'avis « rétablie » ne suit qu'une VRAIE coupure (compteur marqué hors ligne) ; une
+    # alerte simplement périmée est close sans bruit.
+    if not (closed and was_offline):
+        return None
+    minutes = int((now - previous).total_seconds() // 60) if previous else None
+    duration = ("" if minutes is None else " après moins d'une minute de silence" if minutes < 1
+                else f" après {minutes} min de silence")
+    return Alert.objects.create(meter=meter, kind="COMMUNICATION_RETABLIE", severity="INFO",
+                                message=f"Communication rétablie avec le compteur{duration}.")
+
+
+def settle_relay_command(meter: Meter, reported_relay: str, command_acks=(), now=None) -> tuple[RelayCommand | None, Alert | None]:
+    """Suit la commande de relais en attente d'après la mesure du compteur.
+
+    - accusée par son identifiant (``command_acks``) ou relais déjà dans l'état demandé
+      (firmware sans accusé) : APPLIED ;
+    - transmise au moins COMMAND_MAX_DELIVERIES fois depuis plus de COMMAND_TIMEOUT
+      alors que le compteur communique : FAILED + alerte (le compteur ne l'exécute pas).
+    Rend (commande encore en attente, alerte d'échec éventuelle).
+    """
+    now = now or timezone.now()
+    command = meter.relay_commands.filter(status=RelayCommand.PENDING).first()
+    if command is None:
+        return None, None
+    acked = {str(ack) for ack in command_acks or ()}
+    if str(command.id) in acked or command.requested_state == reported_relay:
+        command.status = RelayCommand.APPLIED
+        command.acknowledged_at = now
+        command.save(update_fields=["status", "acknowledged_at"])
+        return None, None
+    if (command.sent_at and command.delivery_count >= COMMAND_MAX_DELIVERIES
+            and now - command.sent_at >= COMMAND_TIMEOUT):
+        command.status = RelayCommand.FAILED
+        command.save(update_fields=["status"])
+        state = "rétablissement" if command.requested_state == RelayCommand.ON else "coupure"
+        alert = Alert.objects.create(
+            meter=meter, kind="COMMANDE_NON_EXECUTEE", severity="WARNING",
+            message=f"Le compteur n'a pas exécuté la demande de {state} ({command.delivery_count} transmissions). "
+                    "Vérifiez le relais ou réessayez.")
+        return None, alert
+    return command, None
+
+
+def mark_command_sent(command: RelayCommand, now=None) -> None:
+    """La commande part dans la réponse au compteur : horodatage du 1er envoi, compteur d'envois."""
+    RelayCommand.objects.filter(pk=command.pk).update(
+        sent_at=command.sent_at or (now or timezone.now()), delivery_count=F("delivery_count") + 1)
 
 
 # ---------------------------------------------------------------------------
@@ -428,17 +504,15 @@ def consumption_between(meter: Meter, start, end=None) -> float:
         end = timezone.now()
     if end <= start:
         return 0.0
-    baseline = meter.telemetry.filter(applied_at__lt=start).order_by("-applied_at").first()
-    rows = [
-        float(value)
-        for value in meter.telemetry.filter(applied_at__gte=start, applied_at__lte=end)
-        .order_by("applied_at")
-        .values_list("energy_kwh", flat=True)
-    ]
-    if not rows:
+    baseline = (meter.telemetry.filter(applied_at__lt=start).order_by("-applied_at")
+                .values_list("energy_kwh", flat=True).first())
+    # Agrégat SQL : énergie cumulée croissante, premier relevé = minimum, dernier = maximum.
+    span = meter.telemetry.filter(applied_at__gte=start, applied_at__lte=end).aggregate(
+        low=Min("energy_kwh"), high=Max("energy_kwh"))
+    if span["high"] is None:
         return 0.0
-    start_energy = float(baseline.energy_kwh) if baseline else rows[0]
-    return max(rows[-1] - start_energy, 0.0)
+    start_energy = float(baseline) if baseline is not None else float(span["low"])
+    return max(float(span["high"]) - start_energy, 0.0)
 
 
 def energy_plan_period(plan: EnergyPlan, now=None) -> tuple:
@@ -732,19 +806,18 @@ def _situation_line(meter: Meter) -> str:
 def _average_daily_kwh(meter: Meter, days: int = 7):
     """Consommation moyenne par jour sur la fenêtre (None si trop peu de relevés)."""
     since = timezone.now() - timedelta(days=days)
-    rows = [
-        float(value)
-        for value in meter.telemetry.filter(applied_at__gte=since).order_by("applied_at").values_list("energy_kwh", flat=True)
-    ]
-    if len(rows) < 2:
+    # Énergie cumulée (croissante) : dernier − premier relevé = maximum − minimum.
+    span = meter.telemetry.filter(applied_at__gte=since).aggregate(count=Count("id"), low=Min("energy_kwh"), high=Max("energy_kwh"))
+    if span["count"] < 2:
         return None
-    return round(max(rows[-1] - rows[0], 0.0) / days, 3)
+    return round(max(float(span["high"]) - float(span["low"]), 0.0) / days, 3)
 
 
 def _peak_hour(meter: Meter, days: int = 7):
     """Heure locale du pic de consommation (None si l'historique est insuffisant)."""
     since = timezone.now() - timedelta(days=days)
-    rows = list(meter.telemetry.filter(applied_at__gte=since).order_by("applied_at").values_list("applied_at", "energy_kwh"))
+    # Résumé horaire calculé en base : même somme des écarts par heure (énergie cumulée).
+    rows = hourly_readings(meter.telemetry.filter(applied_at__gte=since))
     if len(rows) < 2:
         return None
     per_hour = {}

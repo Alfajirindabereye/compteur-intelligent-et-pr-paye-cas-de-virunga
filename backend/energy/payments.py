@@ -161,6 +161,17 @@ def pawapay_configured() -> bool:
     return bool(_pawapay_token())
 
 
+PAWAPAY_CUSTOMER_MESSAGE = "VSE recharge"
+
+
+def pawapay_failure(body) -> str:
+    """Motif d'un refus PawaPay (« CODE : message »), pour le journal du serveur."""
+    reason = body.get("failureReason") if isinstance(body, dict) else None
+    if not isinstance(reason, dict):
+        return ""
+    return f"{reason.get('failureCode', '')} : {reason.get('failureMessage', '')}".strip(" :")
+
+
 def flutterwave_secret() -> str:
     return os.getenv("FLUTTERWAVE_SECRET_KEY", "")
 
@@ -178,7 +189,10 @@ def request_pawapay_deposit(reference: str, amount_cdf, phone: str, network: str
             "amount": str(amount_cdf),
             "currency": "CDF",
             "payer": {"type": "MMO", "accountDetails": {"phoneNumber": phone, "provider": network}},
-            "statementDescription": "Virunga Smart Energy - recharge",
+            # V2 : « customerMessage » (4 à 22 caractères, lettres, chiffres, espaces), affiché
+            # à l'abonné sur son téléphone. « statementDescription » (V1) est refusé :
+            # REJECTED / UNSUPPORTED_PARAMETER.
+            "customerMessage": PAWAPAY_CUSTOMER_MESSAGE,
         },
     )
 

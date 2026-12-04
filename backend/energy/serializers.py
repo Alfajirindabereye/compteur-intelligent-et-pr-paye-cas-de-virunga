@@ -32,6 +32,9 @@ class TelemetryPayloadSerializer(serializers.Serializer):
     # Optionnel : identifiants des recharges que le compteur a déjà intégrées à son solde
     # local (accusé de réception des crédits reçus dans une réponse précédente).
     credit_acks = serializers.ListField(child=serializers.IntegerField(min_value=1), required=False, max_length=50)
+    # Optionnel : identifiants des commandes de relais exécutées (accusé de réception des
+    # commandes reçues dans « relay_command »). Sans accusé, l'état du relais fait foi.
+    command_acks = serializers.ListField(child=serializers.CharField(max_length=40), required=False, max_length=20)
 
     def validate(self, attrs):
         # Cohérence physique : P <= V x I (tolérance 15 % pour facteur de puissance)

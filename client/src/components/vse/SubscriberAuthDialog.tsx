@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { ArrowLeft, ArrowRight, KeyRound, Loader2, LockKeyhole, ShieldCheck, UserRound } from "lucide-react";
 
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { AuthShowcase } from "@/components/vse/AuthShowcase";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { t } from "@/i18n";
@@ -330,11 +331,16 @@ export function SubscriberAuthDialog({
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="max-h-[94vh] w-[calc(100%-1.5rem)] gap-0 overflow-y-auto rounded-2xl border-border p-0 shadow-2xl sm:max-w-[520px]">
-        {brand && <div className="bg-gradient-to-br from-slate-950 to-brand-blue-ink/30 px-6 py-4">{brand}</div>}
-        <div className="px-5 pb-6 pt-5 sm:px-6">
+      <DialogContent className="vse-auth-dialog max-h-[94vh] w-[calc(100%-1.5rem)] gap-0 overflow-hidden rounded-[1.75rem] border-border p-0 shadow-2xl sm:max-w-[540px] lg:grid lg:max-w-[1040px] lg:grid-cols-[minmax(0,1fr)_540px]">
+        {/* Grand écran : vitrine à gauche. Petit écran : simple bandeau de marque. */}
+        <div className="hidden lg:block lg:max-h-[94vh]">
+          <AuthShowcase variant="subscriber" compact />
+        </div>
+        <div className="vse-auth-paper max-h-[94vh] overflow-y-auto">
+        {brand && <div className="relative overflow-hidden bg-[#060c1a] px-6 py-4 lg:hidden"><div aria-hidden className="vse-auth-veil absolute inset-0" /><div className="relative">{brand}</div></div>}
+        <div className="px-5 pb-6 pt-5 sm:px-8 sm:pt-8">
           <DialogHeader className="gap-1 text-left">
-            <DialogTitle className="text-2xl font-black tracking-tight">
+            <DialogTitle className="text-3xl font-black tracking-[-.035em]">
               {mode === "login"
                 ? showRememberedCard
                   ? t("Bon retour !")
@@ -350,7 +356,7 @@ export function SubscriberAuthDialog({
             </DialogDescription>
           </DialogHeader>
 
-          <div role="tablist" aria-label={t("Espace Abonné")} className="mt-5 grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
+          <div role="tablist" aria-label={t("Espace Abonné")} data-active={mode === "login" ? "0" : "1"} className="vse-auth-tabs mt-6 grid grid-cols-2 rounded-2xl border border-border bg-muted/70 p-1">
             {([["login", t("Se connecter")], ["register", t("Créer mon compte")]] as const).map(([value, label]) => (
               <button
                 key={value}
@@ -360,8 +366,8 @@ export function SubscriberAuthDialog({
                 aria-selected={mode === value}
                 aria-controls={`${uid}-panel`}
                 onClick={() => switchMode(value)}
-                className={`min-h-11 rounded-lg px-3 text-sm font-bold transition-colors focus-visible:outline-2 focus-visible:outline-brand-blue ${
-                  mode === value ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+                className={`min-h-11 rounded-xl px-3 text-sm font-bold transition-colors focus-visible:outline-2 focus-visible:outline-brand-blue ${
+                  mode === value ? "text-foreground" : "text-muted-foreground hover:text-foreground"
                 }`}
               >
                 {label}
@@ -392,7 +398,7 @@ export function SubscriberAuthDialog({
               <>
                 {showRememberedCard ? (
                   <div className="flex items-center gap-3 rounded-2xl border border-border bg-muted/40 p-3">
-                    <span aria-hidden className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand-blue text-base font-black text-white">
+                    <span aria-hidden className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-brand-blue to-brand-navy text-base font-black text-white ring-4 ring-brand-blue/15">
                       {(remembered.firstName[0] ?? "").toUpperCase()}
                       {(remembered.lastName[0] ?? "").toUpperCase()}
                     </span>
@@ -547,12 +553,12 @@ export function SubscriberAuthDialog({
 
             <div className="flex gap-2">
               {mode === "register" && step > 0 && (
-                <Button type="button" variant="outline" onClick={() => setStep(current => current - 1)} className="h-12 rounded-xl px-4">
+                <Button type="button" variant="outline" onClick={() => setStep(current => current - 1)} className="min-h-12 rounded-2xl px-4">
                   <ArrowLeft className="h-5 w-5" />
                   <span className="sr-only sm:not-sr-only sm:ml-1">{t("Retour")}</span>
                 </Button>
               )}
-              <Button type="submit" disabled={submitting || Boolean(lockedUntil)} className="h-12 flex-1 rounded-xl bg-brand-blue text-base font-bold hover:brightness-95">
+              <Button type="submit" disabled={submitting || Boolean(lockedUntil)} className="vse-auth-cta min-h-12 flex-1 rounded-2xl text-base font-bold">
                 {submitting ? (
                   <Loader2 className="mr-2 h-5 w-5 animate-spin" />
                 ) : mode === "login" ? (
@@ -581,6 +587,7 @@ export function SubscriberAuthDialog({
               )}
             </p>
           </form>
+        </div>
         </div>
       </DialogContent>
     </Dialog>

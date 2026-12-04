@@ -368,3 +368,25 @@ lecture du code (création d'un compte administrateur temporaire refusée).
 - Production : API en JSON seulement, documentation fermée par défaut, chemins des fichiers source retirés du build.
 - Clé HMAC des compteurs jamais réaffichée dans /gestion/.
 - Tests : backend 216/216 (dont `tests_hardening.py`), frontend 69/69, tsc propre, OpenAPI sans avertissement.
+
+## Audit communication IoT (4 décembre 2026) — vérifié
+
+- Battement de cœur sur `last_seen_at` (télémétrie seule), détection hors ligne sans trafic (`alert_sweep`), retour en ligne signalé avec la durée.
+- Accusés des commandes par identifiant, suivi des transmissions, échec + alerte après 3 envois / 5 min.
+- Heure serveur dans chaque réponse ; recalage d'horloge et ré-horodatage vérifiés en direct (simulateur décalé de 30 min : mesures conservées).
+- Mesure en retard sans effet sur l'état courant ; clé propre par compteur (`provision_meter_key`, avertissement W001).
+- PawaPay v2 : `customerMessage` au lieu de `statementDescription` (refus UNSUPPORTED_PARAMETER) ; paiement sandbox de bout en bout vérifié (COMPLETED → recharge appliquée → crédit livré au compteur).
+- Tests : backend 227/227 (dont `tests_iot.py`).
+
+## Paiement : deux prestataires (4 décembre 2026)
+
+- Mobile money : PawaPay (Airtel, Orange, Vodacom M-Pesa), vérifié en sandbox de bout en bout.
+- Carte Visa / Mastercard : Flutterwave (PawaPay ne propose pas de carte). Clé actuelle refusée (401 « Invalid authorization key ») : à remplacer par une clé de test valide.
+
+## Audit performance (4 décembre 2026) — vérifié
+
+- Séries de consommation agrégées en base (≤ 2 relevés/heure) ; budget, programmes d'énergie et conseils en agrégats SQL. Tableau de bord 808 → ≈ 100 ms, consommation 30 j 544 → ≈ 70 ms (base de démo ≈ 42 000 relevés).
+- Nombre de requêtes du tableau de bord indépendant du volume (test).
+- Pagination validée (`page`, `page_size` ≤ 200) : ventes revendeur (« Voir les ventes plus anciennes »), journal des envois, avis, revendeurs (tri en base), actualités.
+- Envois aux prestataires dans un réservoir borné de fils ; WhatsApp au client d'une vente sorti du chemin de la réponse.
+- Tests : `tests_performance.py` (8) ; backend 235/235.

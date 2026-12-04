@@ -249,8 +249,13 @@ export async function lookupMeter(meterCode: string) {
   );
 }
 
-export async function getResellerSales() {
-  return parseJson<{ sales: ResellerSale[] }>(await resellerFetch("/api/reseller/sales/"));
+/** Pagination commune des listes de l'API (``pagination`` dans la réponse). */
+export type PageInfo = { page: number; page_size: number; count: number; pages: number; has_next: boolean; has_previous: boolean };
+
+export async function getResellerSales(page = 1) {
+  return parseJson<{ sales: ResellerSale[]; pagination?: PageInfo }>(
+    await resellerFetch(`/api/reseller/sales/?page=${page}`)
+  );
 }
 
 export async function sellCredit(input: {

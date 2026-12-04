@@ -169,10 +169,8 @@ function SidebarBrand({ onClose }: { onClose?: () => void }) {
         className="h-10 w-10 shrink-0 rounded-lg object-contain"
       />
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-black tracking-[.16em] text-white">
-          VIRUNGA SMART
-        </p>
-        <p className="text-[10px] tracking-[.14em] text-slate-400">{t("COMPTEUR INTELLIGENT")}</p>
+        <p className="text-[15px] font-black leading-4 tracking-[.22em] text-white">VIRUNGA</p>
+        <p className="mt-1 text-[10px] font-bold leading-3 tracking-[.24em] text-sky-300">SMART ENERGY</p>
       </div>
       {onClose && (
         <button

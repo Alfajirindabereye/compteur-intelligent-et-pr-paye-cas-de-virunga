@@ -92,7 +92,7 @@ pnpm check && pnpm test                                                    # typ
 
 ## Limites connues
 
-* Paiements : intégrations écrites d'après la documentation PawaPay et Flutterwave, jamais exercées avec de vraies clés sandbox.
+* Paiements : mobile money PawaPay (Airtel, Orange, Vodacom M-Pesa) vérifié de bout en bout en sandbox le 4 décembre 2026 ; carte bancaire par Flutterwave (PawaPay ne gère pas les cartes), à vérifier avec une clé de test valide.
 * Notifications : les envois Gmail, Twilio et Meta sont écrits d'après leur documentation et testés avec des réponses simulées ; aucun message réel n'a été envoyé faute d'identifiants. Le bouton « Envoyer un message d'essai » du tableau de bord rapporte le résultat réel de chaque canal.
 * Le journal des envois est en base (`NotificationLog`, consultable dans `/api/admin/notifications/` et `/gestion/`).
 * Un firmware de compteur réel doit mémoriser les identifiants de crédit déjà appliqués et les accuser (`credit_acks`), comme le fait le simulateur ; aucun compteur physique n'a été testé.
@@ -101,6 +101,41 @@ pnpm check && pnpm test                                                    # typ
 
 L'état détaillé des fonctionnalités est décrit dans `IMPLEMENTATION_STATUS.md`.
 
+
+## Performance
+
+* **Séries de consommation agrégées par la base** (`consumption.hourly_readings`) : au plus 2 relevés
+  par heure (premier et dernier, l'énergie étant cumulée) au lieu de toutes les mesures. 30 jours
+  de mesures toutes les 5 s (≈ 500 000 lignes) deviennent ≈ 1 440 lignes, avec un résultat
+  identique (test `tests_performance`). Les budgets, programmes d'énergie et conseils utilisent
+  des agrégats SQL (`MIN`/`MAX`/`COUNT`) plutôt que des listes en mémoire.
+* **Nombre de requêtes constant** : le tableau de bord fait le même nombre de requêtes SQL quel
+  que soit le volume de télémétrie (test dédié) ; index composites (compteur, date) en place.
+* **Pagination** des listes qui grandissent sans limite : `?page=` et `?page_size=` (200 au plus)
+  sur les ventes du revendeur, le journal des envois, les avis et les revendeurs (bloc
+  `pagination` dans la réponse) ; actualités au format DRF `{count, next, previous, results}`.
+* **Tâches longues hors de la réponse** : envois e-mail / SMS / WhatsApp dans un réservoir borné
+  de fils (`VIRUNGA_BACKGROUND_WORKERS`, 4 par défaut) ; balayage des alertes, sauvegardes et purge
+  des sessions en commandes planifiées (`alert_sweep`, `backup_db`, `purge_sessions`).
+* Mesures sur la base de démonstration (≈ 42 000 relevés, SQLite) : tableau de bord 808 → ≈ 100 ms,
+  consommation 30 jours 544 → ≈ 70 ms, autres routes < 10 ms.
+
+## Communication des compteurs (IoT)
+
+* **Fiable** : HTTPS + signature HMAC-SHA256 des octets exacts, `message_id` unique (un
+  rejeu est refusé, 409), une mesure arrivée en retard est gardée sans écraser l'état courant.
+* **Identification** : `manage.py provision_meter_key --meter <id>` donne à un compteur sa
+  propre clé (à programmer dans son firmware) ; la clé commune est alors refusée pour lui.
+* **Coupure GSM** : mesures écrites en mémoire non volatile avant l'envoi, renvoyées par lots
+  (≤ 200) au retour du réseau, reprise à intervalles croissants ; crédits renvoyés tant que
+  le compteur ne les a pas accusés (`credit_acks`).
+* **Accusés des commandes** : chaque commande de relais a un identifiant, accusé par le
+  compteur (`command_acks`) ; transmise 3 fois sans effet pendant 5 min → échec + alerte.
+* **Synchronisation** : chaque réponse donne l'heure du serveur (`server_time`) ; une horloge
+  dérivée est recalée et les mesures en attente ré-horodatées au lieu d'être perdues.
+* **Hors ligne** : sans télémétrie depuis 2 min (`VIRUNGA_HEARTBEAT_TIMEOUT_SECONDS`), le
+  compteur passe HORS LIGNE avec une alerte, même sans aucun trafic (`alert_sweep`) ; son
+  retour ferme l'alerte et indique la durée de la coupure.
 
 ## Base de données
 

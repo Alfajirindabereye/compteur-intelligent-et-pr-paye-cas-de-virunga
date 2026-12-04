@@ -867,7 +867,7 @@ class EnergyApiIntegrationTests(TestCase):
         published = NewsArticle.objects.create(title="Extension réseau", summary="Information publiée", category="Projet", territory="Rutshuru", is_published=True, published_at=timezone.now())
         public_news = self.client.get("/api/news/")
         self.assertEqual(public_news.status_code, 200)
-        self.assertEqual([article["id"] for article in public_news.data], [published.id])
+        self.assertEqual([article["id"] for article in public_news.data["results"]], [published.id])
         self.client.force_authenticate(self.user)
         forbidden = self.client.post("/api/news/", {"title": "Sans droit", "summary": "Test", "category": "Projet", "territory": "Goma"}, format="json")
         self.assertEqual(forbidden.status_code, 403)

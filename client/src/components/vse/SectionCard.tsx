@@ -100,12 +100,12 @@ export function KpiCard({
   return (
     <div
       className={cn(
-        "vse-card group rounded-xl border border-border bg-card p-4 shadow-sm hover:border-slate-300",
+        "vse-card group flex flex-col rounded-xl border border-border bg-card p-4 shadow-sm hover:border-slate-300",
         className
       )}
     >
       <div className="flex items-start justify-between gap-3">
-        <p className="text-[10px] font-semibold uppercase tracking-[.14em] text-muted-foreground">
+        <p className="truncate text-[10px] font-semibold uppercase tracking-[.14em] text-muted-foreground" title={label}>
           {label}
         </p>
         {icon && (
@@ -122,10 +122,8 @@ export function KpiCard({
           </span>
         )}
       </p>
-      <div className="mt-3 flex items-end justify-between gap-2">
-        <p className="text-[11px] leading-4 text-muted-foreground">{sub}</p>
-        {sparkline}
-      </div>
+      <p className="mt-1 text-[11px] leading-4 text-muted-foreground">{sub}</p>
+      {sparkline && <div className="mt-3 -mx-1">{sparkline}</div>}
     </div>
   );
 }

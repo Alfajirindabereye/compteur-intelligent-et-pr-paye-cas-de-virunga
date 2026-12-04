@@ -27,6 +27,7 @@ from rest_framework.views import APIView
 
 from .accounts import require_subscriber_meter
 from .models import Broadcast, Sector
+from .pagination import paginate
 from .permissions import IsAdministrator, IsSubscriber
 from .services import deepseek_chat
 
@@ -171,9 +172,9 @@ class AdminBroadcastListView(APIView):
     permission_classes = [IsAdministrator]
 
     def get(self, request):
-        items = Broadcast.objects.select_related("sector")[:50]
+        items, page = paginate(request, Broadcast.objects.select_related("sector").order_by("-created_at", "-id"), default_size=50)
         sectors = [{"id": s.id, "name": s.name, "territory": s.territory} for s in Sector.objects.order_by("name")]
-        return Response({"broadcasts": [broadcast_payload(i) for i in items], "sectors": sectors})
+        return Response({"broadcasts": [broadcast_payload(i) for i in items], "sectors": sectors, "pagination": page})
 
     def post(self, request):
         serializer = BroadcastDraftSerializer(data=request.data)

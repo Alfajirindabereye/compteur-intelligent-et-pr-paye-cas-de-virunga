@@ -266,7 +266,7 @@ describe("public and subscriber UI", () => {
     mocks.refreshSubscriberSession.mockResolvedValue({ accessToken: "refreshed-token", subscriber: { firstName: "Amani", lastName: "Kambale", meterId: "VSF-000001" } });
     render(<Home />);
 
-    const label = await screen.findByText("Coût estimé aujourd'hui");
+    const label = await screen.findByText("Coût du jour");
     // 4,9 kWh consommés × (18 420 FC / 18,42 kWh = 1 000 FC/kWh) = 4 900 FC — et non le solde
     expect(label.closest("div")?.parentElement).toHaveTextContent(/4\s900\s*FC/);
   });

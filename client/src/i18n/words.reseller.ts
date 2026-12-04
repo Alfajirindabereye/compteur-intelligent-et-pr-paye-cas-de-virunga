@@ -182,4 +182,22 @@ export const WORDS_RESELLER: Record<string, [string, string]> = {
   "Agréé — vente autorisée": ["Approved — selling allowed", "Ameidhinishwa — mauzo yanaruhusiwa"],
   Suspendu: ["Suspended", "Amesimamishwa"],
   Refusé: ["Rejected", "Amekataliwa"],
+  // --- Page de connexion (refonte) ---
+  "Votre boutique devient un point d'énergie.": ["Your shop becomes an energy point.", "Duka lako linakuwa kituo cha nishati."],
+  "Le client donne le code de son compteur, vous encaissez, le token signé arrive aussitôt sur son téléphone.": [
+    "The customer gives their meter code, you collect the payment, and the signed token reaches their phone instantly.",
+    "Mteja anatoa namba ya mita yake, unapokea malipo, na tokeni iliyosainiwa inafika kwenye simu yake mara moja.",
+  ],
+  "Tokens signés, livrés sur WhatsApp, ventes suivies en direct.": ["Signed tokens, delivered on WhatsApp, sales tracked live.", "Tokeni zilizosainiwa, zinatumwa WhatsApp, mauzo yanafuatiliwa moja kwa moja."],
+  "Identité, commerce, emplacement.": ["Identity, business, location.", "Utambulisho, biashara, mahali."],
+  "Virunga contrôle votre dossier.": ["Virunga reviews your file.", "Virunga inakagua faili lako."],
+  "Tokens émis dès l'agrément.": ["Tokens issued once approved.", "Tokeni zinatolewa baada ya kuidhinishwa."],
+  "Connexion chiffrée · code secret jamais stocké en clair": ["Encrypted sign-in · secret code never stored in plain text", "Kuingia kwa usimbaji fiche · nambari ya siri haihifadhiwi wazi"],
+  "Vente réussie": ["Sale completed", "Mauzo yamefanikiwa"],
+  "Envoyé sur WhatsApp au foyer": ["Sent to the household on WhatsApp", "Imetumwa kwa kaya kupitia WhatsApp"],
+  "Tokens signés, infalsifiables": ["Signed, tamper-proof tokens", "Tokeni zilizosainiwa, haziwezi kughushiwa"],
+  "Livraison WhatsApp": ["WhatsApp delivery", "Uwasilishaji kwa WhatsApp"],
+  "Dossier vérifié par Virunga": ["File verified by Virunga", "Faili limethibitishwa na Virunga"],
+  "{n} sur {total}": ["{n} of {total}", "{n} kati ya {total}"],
+  "Voir les ventes plus anciennes": ["Show older sales", "Onyesha mauzo ya zamani"],
 };

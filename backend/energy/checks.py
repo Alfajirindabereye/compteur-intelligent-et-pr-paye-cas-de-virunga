@@ -1,6 +1,7 @@
 """Contrôle de mise en production : aucun compte de démonstration ne doit subsister."""
 
 from django.core.checks import Error, Tags, register
+from django.core.checks import Warning as CheckWarning
 from django.db import DatabaseError
 
 
@@ -46,3 +47,21 @@ def https_and_secrets(app_configs, **kwargs):
     if iot and len(iot) < 32:
         errors.append(Error("VIRUNGA_IOT_HMAC_SECRET est trop courte (32 caractères minimum).", id="energy.E004"))
     return errors
+
+
+@register(Tags.security, deploy=True)
+def meters_have_own_key(app_configs, **kwargs):
+    """Chaque compteur réel doit avoir sa propre clé (sinon un boîtier peut usurper les autres)."""
+    from energy.models import Meter
+
+    try:
+        shared = list(Meter.objects.filter(hmac_secret="", is_demo=False).values_list("meter_id", flat=True)[:5])
+    except DatabaseError:
+        return []
+    if not shared:
+        return []
+    return [CheckWarning(
+        f"Compteur(s) sans clé propre, signant avec la clé commune : {', '.join(shared)}…",
+        hint="python manage.py provision_meter_key --meter <id> puis programmer la clé dans le firmware.",
+        id="energy.W001",
+    )]

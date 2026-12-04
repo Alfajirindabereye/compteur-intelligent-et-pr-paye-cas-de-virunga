@@ -41,13 +41,16 @@ class Meter(models.Model):
     # Clé HMAC propre au boîtier (vide = clé globale VIRUNGA_IOT_HMAC_SECRET) : un
     # compteur compromis ne peut alors plus signer au nom des autres.
     hmac_secret = models.CharField(max_length=128, blank=True, default="")
-    # Sert aussi de battement de cœur : mis à jour à chaque télémétrie (check_heartbeats).
     updated_at = models.DateTimeField(auto_now=True)
+    # Battement de cœur : heure SERVEUR de la dernière télémétrie acceptée, et rien d'autre
+    # (updated_at change aussi lors d'une recharge ou d'une commande : un compteur muet
+    # paraissait alors en ligne). Base de la détection hors ligne (check_heartbeats).
+    last_seen_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         indexes = [
-            # Balayage des compteurs muets : device_status = ONLINE et updated_at ancien.
-            models.Index(fields=["device_status", "updated_at"], name="meter_heartbeat_idx"),
+            # Balayage des compteurs muets : device_status = ONLINE et last_seen_at ancien.
+            models.Index(fields=["device_status", "last_seen_at"], name="meter_last_seen_idx"),
         ]
         constraints = [
             # Un compte abonné (meter-<id>) ne possède qu'un compteur : sinon
@@ -316,10 +319,11 @@ class Alert(models.Model):
 
 
 class RelayCommand(models.Model):
-    PENDING = "PENDING"
-    APPLIED = "APPLIED"
-    SUPERSEDED = "SUPERSEDED"
-    STATUS_CHOICES = [(PENDING, PENDING), (APPLIED, APPLIED), (SUPERSEDED, SUPERSEDED)]
+    PENDING = "PENDING"        # en attente d'exécution par le compteur
+    APPLIED = "APPLIED"        # exécutée : accusée par le compteur (command_acks) ou relais constaté
+    SUPERSEDED = "SUPERSEDED"  # remplacée par une commande plus récente de l'abonné
+    FAILED = "FAILED"          # transmise plusieurs fois, jamais exécutée (relais en panne ?)
+    STATUS_CHOICES = [(PENDING, PENDING), (APPLIED, APPLIED), (SUPERSEDED, SUPERSEDED), (FAILED, FAILED)]
     ON = "ON"
     OFF = "OFF"
     STATE_CHOICES = [(ON, ON), (OFF, OFF)]
@@ -330,13 +334,16 @@ class RelayCommand(models.Model):
     requested_by = models.CharField(max_length=128)
     created_at = models.DateTimeField(auto_now_add=True)
     acknowledged_at = models.DateTimeField(null=True, blank=True)
+    # Transmission au compteur : première réponse qui la contenait, et nombre de transmissions.
+    sent_at = models.DateTimeField(null=True, blank=True)
+    delivery_count = models.PositiveIntegerField(default=0)
 
     class Meta:
         ordering = ["-created_at", "-id"]
         indexes = [models.Index(fields=["meter", "status"], name="relay_meter_status_idx")]
         constraints = [
             models.CheckConstraint(condition=in_choices("requested_state", ["ON", "OFF"]), name="relay_state_valid"),
-            models.CheckConstraint(condition=in_choices("status", ["PENDING", "APPLIED", "SUPERSEDED"]), name="relay_status_valid"),
+            models.CheckConstraint(condition=in_choices("status", ["PENDING", "APPLIED", "SUPERSEDED", "FAILED"]), name="relay_status_valid"),
             # Une seule commande en attente par compteur (la nouvelle remplace l'ancienne).
             models.UniqueConstraint(fields=["meter"], condition=Q(status="PENDING"), name="uniq_relay_pending_per_meter"),
         ]

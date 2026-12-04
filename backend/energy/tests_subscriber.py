@@ -277,5 +277,5 @@ class CreditAlertSweepTests(TestCase):
         out = StringIO()
         call_command("alert_sweep", stdout=out)
         payload = json.loads(out.getvalue().strip())
-        self.assertEqual(sorted(payload), ["alerts_created", "at", "checked", "notified"])
+        self.assertEqual(sorted(payload), ["alerts_created", "at", "checked", "meters_gone_offline", "notified"])
         self.assertEqual(payload["checked"], Meter.objects.count())

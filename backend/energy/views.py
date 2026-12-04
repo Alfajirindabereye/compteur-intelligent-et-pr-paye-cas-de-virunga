@@ -41,10 +41,12 @@ from .accounts import (
     verify_secret,
 )
 from .broadcasts import visible_broadcasts
-from .consumption import daily_consumption_breakdown, daily_series, hourly_series, local_day_start, weekly_consumption_breakdown
-from .ingestion import apply_live_state, device_reply, store_reading
+from .consumption import (daily_consumption_breakdown, daily_series, hourly_readings, hourly_series, local_day_start,
+                          weekly_consumption_breakdown)
+from .ingestion import apply_live_state, device_reply, is_newest, store_reading
 from .models import Alert, BudgetSetting, EnergyPlan, Meter, NewsArticle, PaymentEvent, Recharge, RelayCommand, Sector, Subscriber
 from .notifications import dispatch_alerts, notification_channels, send_notification, to_e164
+from .pagination import StandardPagination
 from .permissions import IsAdministrator, IsSubscriber
 from .security import ADMIN_LOCK_SECONDS, admin_lock_remaining
 from .serializers import (
@@ -77,6 +79,7 @@ from .services import (
     assistant_system_prompt,
     check_heartbeats,
     complete_pending_recharge,
+    record_contact,
     connected_devices,
     credit_status,
     deepseek_chat,
@@ -180,16 +183,31 @@ class TelemetryIngestView(APIView):
 
         serializer = TelemetryPayloadSerializer(data=request.data)
         if not serializer.is_valid():
-            return Response({"accepted": False, "errors": serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
+            # server_time : un compteur à l'horloge dérivée (message « trop ancien » ou « dans le
+            # futur ») se recale et renvoie ses mesures au lieu de les perdre.
+            return Response({"accepted": False, "errors": serializer.errors, "server_time": timezone.now().isoformat()},
+                            status=status.HTTP_400_BAD_REQUEST)
 
         payload = serializer.validated_data
         reported_relay = RelayCommand.ON if payload["relay_status"] else RelayCommand.OFF
         try:
             with transaction.atomic():
                 meter = Meter.objects.select_for_update().get(meter_id=payload["meter_id"])
+                last_known = meter.telemetry.order_by("-applied_at").values_list("applied_at", flat=True).first()
                 # Unicité du message_id : le champ est unique en base (rejet 409).
                 telemetry = store_reading(meter, payload)
-                credits, pending_command, new_alerts = apply_live_state(meter, payload, payload.get("credit_acks") or [])
+                recovered = record_contact(meter)
+                if is_newest(meter, payload, last_known):
+                    credits, pending_command, new_alerts = apply_live_state(
+                        meter, payload, payload.get("credit_acks") or [], payload.get("command_acks") or [])
+                else:
+                    # Mesure arrivée en retard (réseau lent, réessai) : gardée dans l'historique,
+                    # mais elle ne remplace pas l'état courant, plus récent.
+                    credits = pending_credits(meter, payload.get("credit_acks") or [])
+                    pending_command, new_alerts, reported_relay = (
+                        meter.relay_commands.filter(status=RelayCommand.PENDING).first(), [], None)
+                if recovered is not None:
+                    new_alerts = [*new_alerts, recovered]
         except Meter.DoesNotExist:
             return Response({"accepted": False, "error": "Compteur inconnu."}, status=status.HTTP_404_NOT_FOUND)
         except IntegrityError:
@@ -236,7 +254,8 @@ class TelemetryBatchIngestView(APIView):
         records = data.get("records")
         if not meter_id or not isinstance(records, list) or not 1 <= len(records) <= BATCH_MAX_RECORDS:
             return Response(
-                {"accepted": False, "error": f"Lot attendu : meter_id et 1 à {BATCH_MAX_RECORDS} mesures (records)."},
+                {"accepted": False, "error": f"Lot attendu : meter_id et 1 à {BATCH_MAX_RECORDS} mesures (records).",
+                 "server_time": timezone.now().isoformat()},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -267,18 +286,22 @@ class TelemetryBatchIngestView(APIView):
                     except IntegrityError:
                         results[index] = {"index": index, "status": "duplicate"}
                 acked = sorted({ack for _, payload in valid for ack in payload.get("credit_acks") or []})
+                command_acks = sorted({str(ack) for _, payload in valid for ack in payload.get("command_acks") or []})
+                recovered = record_contact(meter) if valid else None
                 newest = stored[-1] if stored else None
-                if newest and (last_known is None or newest["device_timestamp"] > last_known):
+                if newest and is_newest(meter, newest, last_known):
                     live = newest
-                    credits, pending_command, new_alerts = apply_live_state(meter, newest, acked)
+                    credits, pending_command, new_alerts = apply_live_state(meter, newest, acked, command_acks)
                 else:
                     credits = pending_credits(meter, acked)
+                if recovered is not None:
+                    new_alerts = [*new_alerts, recovered]
         except Meter.DoesNotExist:
             return Response({"accepted": False, "error": "Compteur inconnu."}, status=status.HTTP_404_NOT_FOUND)
         except OperationalError:
             return Response({"accepted": False, "error": "Base temporairement verrouillée, réessayez."}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
 
-        if stored:
+        if stored or recovered is not None:
             check_heartbeats()
             notify_telemetry_refresh(meter)
             dispatch_alerts(meter, new_alerts)
@@ -627,7 +650,8 @@ class PaymentInitiateView(APIView):
         deposit_status = str(body.get("status") or "") if isinstance(body, dict) else ""
         # Le dépôt est accepté pour traitement : l'abonné autorise ensuite sur SON téléphone (USSD).
         if deposit_status.upper() not in ("ACCEPTED", "SUBMITTED", "COMPLETED"):
-            logger.warning("Dépôt PawaPay %s refusé (HTTP %s, statut %r)", recharge.provider_reference, status_code, deposit_status)
+            logger.warning("Dépôt PawaPay %s refusé (HTTP %s, statut %r) %s", recharge.provider_reference, status_code,
+                           deposit_status, payments.pawapay_failure(body))
             # Refusé d'emblée : la recharge ne doit pas rester indéfiniment en attente.
             return self._fail(recharge, "Le dépôt n'a pas été accepté par PawaPay. Aucun paiement n'a été débité.",
                               status.HTTP_502_BAD_GATEWAY)
@@ -636,6 +660,7 @@ class PaymentInitiateView(APIView):
             "status": deposit_status, "accepted": True,
             "detail": "Demande de dépôt mobile money envoyée. Autorisez le paiement sur VOTRE téléphone (prompt USSD de l'opérateur).",
         }, status=status.HTTP_202_ACCEPTED)
+
 
     def _flutterwave(self, request, meter, data) -> Response:
         if not payments.flutterwave_secret():
@@ -1053,7 +1078,7 @@ class DashboardViewSet(viewsets.ViewSet):
         # L'énergie est CUMULÉE : la consommation d'une heure = différence d'énergie
         # cumulée entre la fin de l'heure et la fin de l'heure précédente.
         since = timezone.now() - timedelta(hours=24)
-        telemetry_rows = list(meter.telemetry.filter(applied_at__gte=since).order_by("applied_at"))
+        telemetry_rows = hourly_readings(meter.telemetry.filter(applied_at__gte=since))
         recharges_24h = meter.recharges.filter(status=Recharge.STATUS_APPLIED, applied_at__gte=since)
         # Même calcul que /api/consumption/?period=24h (une seule implémentation, heure locale).
         consumption = hourly_series(telemetry_rows, recharges_24h, start=since)
@@ -1062,7 +1087,7 @@ class DashboardViewSet(viewsets.ViewSet):
         # hebdomadaire (7 jours calendaires), calculées depuis les télémétries
         # persistées — jamais de valeur inventée.
         consumption_daily = daily_consumption_breakdown(consumption)
-        week_rows = list(meter.telemetry.filter(applied_at__gte=timezone.now() - timedelta(days=7)).order_by("applied_at"))
+        week_rows = hourly_readings(meter.telemetry.filter(applied_at__gte=timezone.now() - timedelta(days=7)))
         consumption_weekly = weekly_consumption_breakdown(week_rows)
 
         budget = getattr(meter, "budget", None)
@@ -1217,7 +1242,7 @@ class ConsumptionView(APIView):
 
         if period == "24h":
             since = timezone.now() - timedelta(hours=24)
-            rows = list(meter.telemetry.filter(applied_at__gte=since).order_by("applied_at"))
+            rows = hourly_readings(meter.telemetry.filter(applied_at__gte=since))
             recharges = meter.recharges.filter(status=Recharge.STATUS_APPLIED, applied_at__gte=since)
             points = hourly_series(rows, recharges, start=since)
             start = end = today
@@ -1232,8 +1257,8 @@ class ConsumptionView(APIView):
                 label = f"{days} derniers jours"
             # Bornes en date-heure (jours locaux) et non « applied_at__date » : une fonction
             # appliquée à la colonne empêchait l'index (compteur, applied_at) de servir.
-            rows = list(meter.telemetry.filter(applied_at__gte=local_day_start(start),
-                                               applied_at__lt=local_day_start(end + timedelta(days=1))).order_by("applied_at"))
+            rows = hourly_readings(meter.telemetry.filter(applied_at__gte=local_day_start(start),
+                                                          applied_at__lt=local_day_start(end + timedelta(days=1))))
             points = daily_series(rows, start, end, weekday_labels=(end - start).days <= 6)
             granularity = "day"
 
@@ -1292,6 +1317,7 @@ class NewsViewSet(viewsets.ModelViewSet):
     """Actualités : lecture publique des articles publiés, écriture réservée aux administrateurs."""
 
     serializer_class = NewsArticleSerializer
+    pagination_class = StandardPagination
 
     def get_permissions(self):
         if self.action in ("list", "retrieve"):

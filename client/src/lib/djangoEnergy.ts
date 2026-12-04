@@ -77,7 +77,7 @@ export type DjangoSnapshot = {
   relay_command?: {
     id: number;
     desired_state: "ON" | "OFF";
-    status: "PENDING" | "APPLIED" | "SUPERSEDED";
+    status: "PENDING" | "APPLIED" | "SUPERSEDED" | "FAILED";
   } | null;
 };
 

@@ -816,6 +816,137 @@ function niceCeil(value: number): number {
   const n = d <= 1 ? 1 : d <= 2 ? 2 : d <= 5 ? 5 : 10;
   return n * p;
 }
+/**
+ * Bandeau « Mon compteur » : solde, autonomie, état du courant et de la liaison, et les
+ * deux gestes les plus fréquents (recharger, couper / rétablir). C'est l'information
+ * n° 1 d'un compteur prépayé : elle ouvre le tableau de bord.
+ */
+function MeterStatusHero({
+  className = "",
+  balanceKwh,
+  balanceCdf,
+  balanceUsd,
+  creditPercent,
+  daysLeft,
+  avgDaily,
+  relayOn,
+  online,
+  lastSeen,
+  signal,
+  low,
+  onRecharge,
+  onRelay,
+}: {
+  className?: string;
+  balanceKwh: number;
+  balanceCdf: number;
+  balanceUsd: number;
+  creditPercent: number;
+  daysLeft: number | null;
+  avgDaily: number;
+  relayOn: boolean;
+  online: boolean;
+  lastSeen: string;
+  signal: number;
+  low: boolean;
+  onRecharge: () => void;
+  onRelay: () => void;
+}) {
+  const percent = Math.max(0, Math.min(100, creditPercent));
+  const barTone = percent <= 15 || low ? "bg-amber-400" : "bg-sky-300";
+  // Autonomie : au rythme instantané si du courant passe, sinon à la moyenne de la semaine.
+  const autonomy =
+    daysLeft !== null && Number.isFinite(daysLeft)
+      ? daysLeft
+      : avgDaily > 0
+        ? balanceKwh / avgDaily
+        : null;
+  const autonomyText =
+    autonomy === null
+      ? t("Autonomie indisponible (pas encore de consommation mesurée)")
+      : autonomy < 1
+        ? t("≈ {h} h d'autonomie", { h: format(autonomy * 24, 0) })
+        : t("≈ {d} jours d'autonomie", { d: format(autonomy, autonomy < 10 ? 1 : 0) });
+  return (
+    <section
+      aria-label={t("Mon compteur")}
+      className={`relative isolate overflow-hidden rounded-2xl bg-[#0b1630] text-white shadow-lg ${className}`}
+    >
+      <div aria-hidden className="absolute inset-0 -z-10 bg-[radial-gradient(90%_120%_at_0%_0%,rgba(47,111,192,.55),transparent_60%),radial-gradient(60%_90%_at_100%_100%,rgba(217,154,43,.18),transparent_70%)]" />
+      <div className="grid gap-6 p-5 sm:p-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_auto] lg:items-center lg:gap-8">
+        {/* Solde */}
+        <div className="min-w-0">
+          <p className="text-[11px] font-semibold uppercase tracking-[.18em] text-sky-200/80">{t("Solde disponible")}</p>
+          <p className="mt-1 flex items-baseline gap-2">
+            <span className="text-4xl font-black tracking-[-.03em] tabular-nums sm:text-5xl">{format(balanceKwh)}</span>
+            <span className="text-lg font-semibold text-white/70">kWh</span>
+          </p>
+          <p className="mt-1 text-sm text-white/65 tabular-nums">
+            ≈ {Math.round(balanceCdf).toLocaleString(intlLocale())} FC · {format(balanceUsd)} US$
+          </p>
+          <div className="mt-4 max-w-md">
+            <div className="flex items-center justify-between text-[11px] text-white/70">
+              <span>{t("Niveau de crédit")}</span>
+              <span className="font-semibold tabular-nums text-white">{percent} %</span>
+            </div>
+            <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-label={t("Niveau de crédit")}>
+              <div className={`h-full rounded-full ${barTone} transition-[width] duration-700`} style={{ width: `${percent}%` }} />
+            </div>
+            <p className="mt-2 text-xs text-white/70">{autonomyText}</p>
+          </div>
+        </div>
+
+        {/* État */}
+        <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-1 lg:gap-2.5">
+          <div className="rounded-xl bg-white/[.06] px-3.5 py-2.5 ring-1 ring-white/10">
+            <dt className="text-[10px] font-semibold uppercase tracking-[.16em] text-white/55">{t("Courant")}</dt>
+            <dd className="mt-0.5 flex items-center gap-2 text-sm font-semibold">
+              <span className={`h-2 w-2 rounded-full ${relayOn ? "bg-emerald-400" : "bg-red-400"}`} />
+              {relayOn ? t("Fourni") : t("Coupé")}
+            </dd>
+          </div>
+          <div className="rounded-xl bg-white/[.06] px-3.5 py-2.5 ring-1 ring-white/10">
+            <dt className="text-[10px] font-semibold uppercase tracking-[.16em] text-white/55">{t("Compteur")}</dt>
+            <dd className="mt-0.5 flex items-center gap-2 text-sm font-semibold">
+              <span className={`h-2 w-2 rounded-full ${online ? "bg-emerald-400" : "bg-slate-400"}`} />
+              {online ? t("En ligne") : t("Hors ligne")}
+              <span className="truncate text-xs font-normal text-white/55">· {lastSeen}</span>
+            </dd>
+          </div>
+          <div className="rounded-xl bg-white/[.06] px-3.5 py-2.5 ring-1 ring-white/10">
+            <dt className="text-[10px] font-semibold uppercase tracking-[.16em] text-white/55">{t("Signal GSM")}</dt>
+            <dd className="mt-0.5 flex items-center gap-2 text-sm font-semibold tabular-nums">
+              <Signal className="h-4 w-4 text-sky-300" />
+              {signal} %
+            </dd>
+          </div>
+        </dl>
+
+        {/* Gestes */}
+        <div className="flex flex-col gap-2 sm:flex-row lg:flex-col">
+          <Button type="button" onClick={onRecharge}
+            className="h-11 rounded-xl bg-white px-5 font-bold text-[#0b1630] hover:bg-sky-50">
+            <Zap className="mr-2 h-4 w-4" />
+            {t("Recharger")}
+          </Button>
+          <Button type="button" variant="outline" onClick={onRelay}
+            className="h-11 rounded-xl border-white/25 bg-white/5 px-5 font-semibold text-white hover:bg-white/15 hover:text-white">
+            <Power className="mr-2 h-4 w-4" />
+            {relayOn ? t("Couper le courant") : t("Rétablir le courant")}
+          </Button>
+        </div>
+      </div>
+      {!relayOn && (
+        <p className="border-t border-white/10 bg-red-500/10 px-5 py-2.5 text-xs text-red-100 sm:px-6">
+          {balanceKwh <= 0
+            ? t("Courant coupé : le crédit est épuisé. Rechargez pour le rétablir automatiquement.")
+            : t("Courant coupé à votre demande : la consommation est nulle et votre solde est préservé.")}
+        </p>
+      )}
+    </section>
+  );
+}
+
 function Sparkline({
   values,
   stroke,
@@ -838,7 +969,7 @@ function Sparkline({
   return (
     <svg
       viewBox={`0 0 ${w} ${h}`}
-      className="h-8 w-28 opacity-90"
+      className="h-8 w-full opacity-90"
       preserveAspectRatio="none"
       aria-hidden="true"
     >
@@ -2148,10 +2279,10 @@ function Dashboard({
       spark: null,
     },
     {
-      label: "Coût estimé aujourd'hui",
+      label: "Coût du jour",
       value: Math.round(daily * cdfPerKwh).toLocaleString(intlLocale()),
       unit: "FC",
-      sub: "Basé sur votre tarif",
+      sub: "Estimé selon votre tarif",
       icon: CircleDollarSign,
       spark: spark(data.consumption_weekly),
     },
@@ -2363,20 +2494,37 @@ function Dashboard({
               ))}
             </div>
           )}
+          {/* Mon compteur : l'essentiel d'un compteur prépayé, en un coup d'œil */}
+          <MeterStatusHero
+            className={viewCls("kpis")}
+            balanceKwh={data.balance.kwh ?? 0}
+            balanceCdf={data.balance.cdf ?? 0}
+            balanceUsd={data.balance.usd ?? 0}
+            creditPercent={Math.round(balanceRatio * 100)}
+            daysLeft={relayOn && Number(telemetry.power) > 0 ? daysLeft : null}
+            avgDaily={avgDaily}
+            relayOn={relayOn}
+            online={online}
+            lastSeen={lastSeen}
+            signal={signal}
+            low={balanceIsLow}
+            onRecharge={() => setView("recharges")}
+            onRelay={() => setView("temps-reel", "panel-compteur")}
+          />
           {/* Indicateurs clés */}
           <div
             id="blk-kpis"
-            className={`grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 ${viewCls("kpis")}`}
+            className={`grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 xl:grid-cols-5 ${viewCls("kpis")}`}
           >
             {kpis.map(kpi => {
               const Icon = kpi.icon;
               return (
                 <KpiCard
                   key={kpi.label}
-                  label={kpi.label}
+                  label={t(kpi.label)}
                   value={kpi.value}
                   unit={kpi.unit}
-                  sub={kpi.sub}
+                  sub={t(kpi.sub)}
                   icon={<Icon className="h-3.5 w-3.5" />}
                   sparkline={
                     kpi.spark ? (

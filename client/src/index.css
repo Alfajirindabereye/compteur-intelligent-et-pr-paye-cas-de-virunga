@@ -409,3 +409,127 @@ button:not(:disabled):not(.vse-subnav-item):active,
 [role="button"]:not([aria-disabled="true"]):not(.vse-subnav-item):active {
   transform: scale(0.985);
 }
+
+/* ===========================================================================
+   Pages de connexion (abonné et revendeur) : vitrine immersive + formulaire.
+   Photo réelle sous un voile nuit, halos lumineux lents, carte « verre »
+   flottante, entrée en cascade. Tout est décoratif : coupé si l'utilisateur
+   demande moins d'animations.
+   =========================================================================== */
+.vse-auth-veil {
+  background:
+    radial-gradient(120% 80% at 0% 0%, rgb(40 91 156 / 0.55), transparent 60%),
+    linear-gradient(180deg, rgb(6 12 26 / 0.55) 0%, rgb(6 12 26 / 0.82) 55%, rgb(4 8 18 / 0.96) 100%);
+}
+.vse-auth-glow {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(70px);
+  opacity: 0.55;
+  animation: vse-auth-drift 18s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+.vse-auth-glow--blue { background: #2f6fc0; }
+.vse-auth-glow--amber { background: #d99a2b; animation-duration: 23s; animation-delay: -6s; opacity: 0.35; }
+@keyframes vse-auth-drift {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  100% { transform: translate3d(8%, -10%, 0) scale(1.15); }
+}
+.vse-auth-grid {
+  background-image:
+    linear-gradient(rgb(255 255 255 / 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(255 255 255 / 0.05) 1px, transparent 1px);
+  background-size: 44px 44px;
+  mask-image: radial-gradient(ellipse at 30% 40%, black 10%, transparent 70%);
+}
+.vse-auth-glass {
+  background: linear-gradient(145deg, rgb(255 255 255 / 0.14), rgb(255 255 255 / 0.04));
+  border: 1px solid rgb(255 255 255 / 0.16);
+  box-shadow: 0 30px 60px -20px rgb(0 0 0 / 0.6), inset 0 1px 0 rgb(255 255 255 / 0.18);
+  backdrop-filter: blur(18px) saturate(140%);
+}
+.vse-auth-float { animation: vse-auth-float 7s ease-in-out infinite; }
+@keyframes vse-auth-float {
+  0%, 100% { transform: translateY(0) rotate(-1.2deg); }
+  50% { transform: translateY(-10px) rotate(0.4deg); }
+}
+.vse-auth-title {
+  background: linear-gradient(100deg, #ffffff 30%, #9cc3f2 70%, #f3c46d 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.vse-auth-shine {
+  position: relative;
+  overflow: hidden;
+}
+.vse-auth-shine::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 35%, rgb(255 255 255 / 0.28) 50%, transparent 65%);
+  transform: translateX(-120%);
+  animation: vse-auth-shine 5.5s ease-in-out infinite;
+}
+@keyframes vse-auth-shine {
+  0%, 60% { transform: translateX(-120%); }
+  100% { transform: translateX(120%); }
+}
+.vse-auth-pulse { animation: vse-auth-pulse 2.2s ease-out infinite; }
+@keyframes vse-auth-pulse {
+  0% { box-shadow: 0 0 0 0 rgb(52 211 153 / 0.6); }
+  100% { box-shadow: 0 0 0 10px rgb(52 211 153 / 0); }
+}
+.vse-auth-in > * { animation: vse-auth-in 0.7s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.vse-auth-in > *:nth-child(2) { animation-delay: 70ms; }
+.vse-auth-in > *:nth-child(3) { animation-delay: 140ms; }
+.vse-auth-in > *:nth-child(4) { animation-delay: 210ms; }
+.vse-auth-in > *:nth-child(5) { animation-delay: 280ms; }
+.vse-auth-in > *:nth-child(n + 6) { animation-delay: 350ms; }
+@keyframes vse-auth-in {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: none; }
+}
+/* Fond du côté formulaire : papier très légèrement teinté, halo discret. */
+.vse-auth-paper {
+  background:
+    radial-gradient(60% 40% at 100% 0%, rgb(40 91 156 / 0.08), transparent 70%),
+    radial-gradient(50% 35% at 0% 100%, rgb(217 154 43 / 0.06), transparent 70%),
+    var(--background);
+}
+/* Bouton principal : dégradé profond, reflet au survol. */
+.vse-auth-cta {
+  background: linear-gradient(135deg, #2f6fc0 0%, #1f4f8f 55%, #142f57 100%);
+  box-shadow: 0 12px 28px -12px rgb(31 79 143 / 0.75), inset 0 1px 0 rgb(255 255 255 / 0.2);
+  color: #fff;
+}
+.vse-auth-cta:hover:not(:disabled) { filter: brightness(1.08); box-shadow: 0 16px 32px -12px rgb(31 79 143 / 0.9), inset 0 1px 0 rgb(255 255 255 / 0.25); }
+/* Sélecteur à pastille glissante (Se connecter / Créer un compte). */
+.vse-auth-tabs { position: relative; }
+.vse-auth-tabs::before {
+  content: "";
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc(50% - 4px);
+  border-radius: 0.75rem;
+  background: var(--card);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 6px 16px -8px rgb(15 23 42 / 0.25);
+  transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.vse-auth-tabs[data-active="1"]::before { transform: translateX(100%); }
+.vse-auth-tabs > button { position: relative; z-index: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .vse-auth-glow, .vse-auth-float, .vse-auth-shine::after, .vse-auth-pulse, .vse-auth-in > * { animation: none !important; }
+  .vse-auth-tabs::before { transition: none; }
+}
+/* Fenêtre de connexion abonné : la croix reste lisible sur le bandeau sombre (petit écran). */
+@media (max-width: 1023px) {
+  .vse-auth-dialog > [data-slot="dialog-close"] {
+    color: #fff !important;
+    background: rgb(255 255 255 / 0.14) !important;
+    opacity: 1;
+    border-radius: 9999px;
+  }
+}

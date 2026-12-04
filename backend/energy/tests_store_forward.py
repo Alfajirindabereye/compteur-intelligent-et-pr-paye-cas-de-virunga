@@ -141,7 +141,8 @@ class FlashQueueTests(TestCase):
             eeprom = DeviceState(Path(folder) / "m.state.json")
             self.assertIsNone(eeprom.load())
             eeprom.save({"energy_kwh": 1.5, "balance_kwh": 7.25, "relay_status": False, "applied_credits": {4, 2}, "voltage": 220})
-            self.assertEqual(eeprom.load(), {"energy_kwh": 1.5, "balance_kwh": 7.25, "relay_status": False, "applied_credits": {2, 4}})
+            self.assertEqual(eeprom.load(), {"energy_kwh": 1.5, "balance_kwh": 7.25, "relay_status": False, "applied_credits": {2, 4},
+                                        "clock_offset": 0.0, "executed_commands": []})
 
 
 class ForwarderTests(TestCase):

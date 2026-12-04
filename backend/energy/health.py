@@ -13,6 +13,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from .pagination import paginate
 from .permissions import IsAdministrator
 
 VERSION = "1.0.0"
@@ -51,6 +52,7 @@ class AdminNotificationLogView(APIView):
         status_filter = request.query_params.get("status", "").upper()
         if status_filter in (NotificationLog.STATUS_SENT, NotificationLog.STATUS_FAILED):
             logs = logs.filter(status=status_filter)
+        page_rows, page = paginate(request, logs.order_by("-created_at", "-id"), default_size=100)
         since = timezone.now() - timedelta(days=1)
         last_day = NotificationLog.objects.filter(created_at__gte=since)
         return Response({
@@ -62,5 +64,6 @@ class AdminNotificationLogView(APIView):
                 "provider_message_id": log.provider_message_id, "error": log.error, "attempts": log.attempts,
                 "delivery_status": log.delivery_status, "delivery_error": log.delivery_error,
                 "meter": log.meter_id, "reseller": log.reseller.business_name if log.reseller_id else "",
-            } for log in logs[:100]],
+            } for log in page_rows],
+            "pagination": page,
         })

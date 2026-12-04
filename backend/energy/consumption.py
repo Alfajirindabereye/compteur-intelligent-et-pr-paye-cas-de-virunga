@@ -5,8 +5,60 @@ d'énergie cumulée. Aucune valeur n'est inventée : une période sans relevé v
 (``no_data``) et un trou entre deux relevés est réparti et marqué ``estimated``.
 """
 from datetime import date, datetime, time, timedelta
+from typing import NamedTuple
 
+from django.db import connection
+from django.db.models import Max, Min
+from django.db.models.functions import Substr, TruncHour
 from django.utils import timezone
+
+
+class Reading(NamedTuple):
+    """Relevé réduit à ce qu'utilisent les séries (même attributs que ``Telemetry``)."""
+
+    applied_at: datetime
+    energy_kwh: float
+
+
+def _hour_bucket():
+    """Expression « heure locale du relevé » pour le regroupement.
+
+    PostgreSQL : ``date_trunc`` natif. SQLite (développement) : ``TruncHour`` y appelle une
+    fonction Python POUR CHAQUE LIGNE ; quand le fuseau est décalé d'un nombre entier
+    d'heures (Goma : UTC+2, sans heure d'été), l'heure locale et l'heure UTC délimitent les
+    mêmes tranches, donc on regroupe sur le texte stocké « AAAA-MM-JJ HH » (UTC), sans appel
+    Python. Seuls les regroupements en dépendent, jamais les valeurs renvoyées.
+    """
+    offset = timezone.localtime().utcoffset()
+    if connection.vendor == "sqlite" and offset is not None and offset.total_seconds() % 3600 == 0:
+        return Substr("applied_at", 1, 13)
+    return TruncHour("applied_at", tzinfo=timezone.get_current_timezone())
+
+
+def hourly_readings(telemetry_queryset) -> list[Reading]:
+    """Résumé horaire calculé PAR LA BASE : au plus 2 relevés par heure.
+
+    L'énergie du compteur est cumulée (croissante) : dans une heure, le premier relevé
+    porte l'énergie minimale et le dernier l'énergie maximale. Les séries horaires,
+    journalières et hebdomadaires ne lisent que ces deux valeurs par heure : le résultat
+    est identique à celui obtenu avec tous les relevés, mais 30 jours de mesures toutes
+    les 5 s (≈ 500 000 lignes) deviennent ≈ 1 440 lignes, agrégées via l'index
+    (compteur, applied_at) au lieu d'être chargées en mémoire.
+    """
+    buckets = (
+        telemetry_queryset.order_by()
+        .annotate(bucket=_hour_bucket())
+        .values("bucket")
+        .annotate(first_at=Min("applied_at"), last_at=Max("applied_at"),
+                  low=Min("energy_kwh"), high=Max("energy_kwh"))
+        .order_by("bucket")
+    )
+    readings: list[Reading] = []
+    for row in buckets:
+        readings.append(Reading(row["first_at"], float(row["low"])))
+        if row["last_at"] != row["first_at"]:
+            readings.append(Reading(row["last_at"], float(row["high"])))
+    return readings
 
 
 def local_day_start(day: date) -> datetime:

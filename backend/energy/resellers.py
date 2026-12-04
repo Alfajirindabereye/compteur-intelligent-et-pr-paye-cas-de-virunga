@@ -18,7 +18,7 @@ from datetime import timedelta
 from decimal import ROUND_DOWN, Decimal
 
 from django.db import IntegrityError, transaction
-from django.db.models import Count, Sum
+from django.db.models import Case, Count, IntegerField, Sum, Value, When
 from django.db.models.functions import TruncDate
 from django.http import FileResponse
 from django.utils import timezone
@@ -46,8 +46,9 @@ from .accounts import (
     set_secret,
 )
 from .models import Meter, Reseller, ResellerSale, Subscriber
+from .pagination import paginate
 from .permissions import IsAdministrator, IsReseller
-from .notifications import contact_phones, notify_reseller, run_in_background, send_notification, send_whatsapp_to, to_e164
+from .notifications import configured_channels, contact_phones, notify_reseller, run_in_background, send_notification, send_whatsapp_to, to_e164
 from .serializers import (
     NamedLoginSerializer,
     ResellerRegisterSerializer,
@@ -355,8 +356,9 @@ class ResellerSalesView(APIView):
 
     def get(self, request):
         reseller = require_reseller(request)
-        sales = reseller.sales.select_related("meter", "manual_token", "meter__subscriber_account")[:100]
-        return Response({"sales": [sale_payload(sale, with_token=True) for sale in sales]})
+        sales, page = paginate(request, reseller.sales.select_related("meter", "manual_token", "meter__subscriber_account")
+                               .order_by("-created_at", "-id"), default_size=50)
+        return Response({"sales": [sale_payload(sale, with_token=True) for sale in sales], "pagination": page})
 
     def post(self, request):
         reseller = require_reseller(request)
@@ -391,8 +393,14 @@ class ResellerSalesView(APIView):
                 run_in_background(send_notification, meter, subject, body, purpose="TOKEN")
                 delivery["household"] = "queued"
             if sale.customer_phone and sale.customer_phone not in contact_phones(meter):
-                delivery["customer"] = send_whatsapp_to(sale.customer_phone, body, purpose="TOKEN",
-                                                        meter=meter, reseller=reseller)
+                # En tâche de fond aussi : le revendeur voit son token tout de suite, même si
+                # WhatsApp est lent (l'issue de l'envoi est tracée dans le journal des envois).
+                if configured_channels()["whatsapp"]:
+                    run_in_background(send_whatsapp_to, sale.customer_phone, body, purpose="TOKEN",
+                                      meter=meter, reseller=reseller)
+                    delivery["customer"] = "queued"
+                else:
+                    delivery["customer"] = "not_configured"
         sale.refresh_from_db()
         return Response({**sale_payload(sale, with_token=True), "delivery": delivery,
                          "stats": reseller_stats(reseller)}, status=status.HTTP_201_CREATED)
@@ -418,12 +426,13 @@ class AdminResellerListView(APIView):
     permission_classes = [IsAdministrator]
 
     def get(self, request):
-        resellers = sorted(
-            Reseller.objects.annotate(sales_count=Count("sales"), sales_amount=Sum("sales__amount_cdf")),
-            # Dossiers à vérifier en premier, puis les plus récents.
-            key=lambda item: (item.status != Reseller.STATUS_PENDING, -item.created_at.timestamp()),
-        )
-        return Response({"resellers": [
+        # Dossiers à vérifier en premier, puis les plus récents : tri et agrégats faits par la base.
+        queryset = (Reseller.objects.annotate(sales_count=Count("sales"), sales_amount=Sum("sales__amount_cdf"),
+                                              pending_first=Case(When(status=Reseller.STATUS_PENDING, then=Value(0)),
+                                                                 default=Value(1), output_field=IntegerField()))
+                    .order_by("pending_first", "-created_at", "-id"))
+        resellers, page = paginate(request, queryset, default_size=50)
+        return Response({"pagination": page, "resellers": [
             {**reseller_payload(reseller), "id_number": reseller.id_number,
              "sales_count": reseller.sales_count, "sales_amount_cdf": int(reseller.sales_amount or 0),
              "reviewed_by": reseller.reviewed_by}

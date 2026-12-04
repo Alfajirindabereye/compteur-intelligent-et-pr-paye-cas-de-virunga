@@ -39,6 +39,9 @@ def op(tag, summary, request=None, responses=JSON, **extra):
 SIGNATURE_HEADER = OpenApiParameter("X-Virunga-Signature", str, OpenApiParameter.HEADER, required=True,
                                     description="HMAC-SHA256 (hexadécimal) des octets bruts du corps, clé du compteur.")
 
+PAGE = [OpenApiParameter("page", int, description="Page demandée (1 par défaut)."),
+        OpenApiParameter("page_size", int, description="Lignes par page (200 au plus).")]
+
 PLAN_ID = OpenApiParameter("id", int, OpenApiParameter.PATH, description="Identifiant du programme d'énergie.")
 
 DOCUMENTATION = {
@@ -96,20 +99,21 @@ DOCUMENTATION = {
     # Revendeur
     resellers.ResellerMeView: {"get": op(RESELLER, "Profil et statistiques du revendeur")},
     resellers.ResellerMeterLookupView: {"get": op(RESELLER, "Vérifier un code compteur avant la vente")},
-    resellers.ResellerSalesView: {"get": op(RESELLER, "Historique des ventes"),
+    resellers.ResellerSalesView: {"get": op(RESELLER, "Historique des ventes (paginé)", parameters=PAGE),
                                   "post": op(RESELLER, "Vendre du crédit (émet un token signé)", s.ResellerSaleSerializer)},
     # Administration
     views.AdminOverviewView: {"get": op(ADMIN, "Supervision du réseau")},
     views.ManualTokenIssueView: {"post": op(ADMIN, "Émettre un token de recharge", s.ManualTokenIssueSerializer)},
-    resellers.AdminResellerListView: {"get": op(ADMIN, "Revendeurs et dossiers à vérifier")},
+    resellers.AdminResellerListView: {"get": op(ADMIN, "Revendeurs et dossiers à vérifier (paginé)", parameters=PAGE)},
     resellers.AdminResellerReviewView: {"post": op(ADMIN, "Agréer, suspendre ou refuser un revendeur", s.ResellerReviewSerializer)},
     resellers.AdminResellerFileView: {"get": op(ADMIN, "Pièce jointe d'un revendeur", responses={200: OpenApiTypes.BINARY})},
-    broadcasts.AdminBroadcastListView: {"get": op(ADMIN, "Avis d'exploitation"),
+    broadcasts.AdminBroadcastListView: {"get": op(ADMIN, "Avis d'exploitation (paginé)", parameters=PAGE),
                                         "post": op(ADMIN, "Rédiger un avis (brouillon IA)", broadcasts.BroadcastDraftSerializer)},
     broadcasts.AdminBroadcastDetailView: {"patch": op(ADMIN, "Corriger un brouillon", broadcasts.BroadcastEditSerializer),
                                           "delete": op(ADMIN, "Supprimer un brouillon", responses={204: None})},
     broadcasts.AdminBroadcastActionView: {"post": op(ADMIN, "Publier ou archiver un avis", broadcasts.BroadcastActionSerializer)},
-    health.AdminNotificationLogView: {"get": op(ADMIN, "Journal des notifications envoyées")},
+    health.AdminNotificationLogView: {"get": op(ADMIN, "Journal des notifications envoyées (paginé)", parameters=[
+        *PAGE, OpenApiParameter("status", str, enum=["SENT", "FAILED"], description="Filtrer par résultat.")])},
     # Système
     health.HealthView: {"get": op(SYSTEM, "État de l'application et de la base", auth=[])},
 }

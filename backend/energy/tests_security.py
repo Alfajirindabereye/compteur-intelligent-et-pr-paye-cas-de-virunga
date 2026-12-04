@@ -52,10 +52,10 @@ class SecurityBaseTest(TestCase):
 class PaymentPinTests(SecurityBaseTest):
     def initiate(self, pin):
         return self.client.post("/api/payments/initiate/",
-                                {"provider": "flutterwave", "amount_cdf": 5000, "secret_code": pin}, format="json")
+                                {"provider": "pawapay", "amount_cdf": 5000, "phone_number": "0993456789", "network": "ORANGE_COD", "secret_code": pin}, format="json")
 
     def test_payment_requires_a_pin(self):
-        response = self.client.post("/api/payments/initiate/", {"provider": "flutterwave", "amount_cdf": 5000}, format="json")
+        response = self.client.post("/api/payments/initiate/", {"provider": "pawapay", "amount_cdf": 5000, "phone_number": "0993456789", "network": "ORANGE_COD"}, format="json")
         self.assertEqual(response.status_code, 400)
         self.assertIn("secret_code", response.data)
 
@@ -66,9 +66,9 @@ class PaymentPinTests(SecurityBaseTest):
         self.assertFalse(Recharge.objects.filter(meter=self.meter).exists())
 
     def test_correct_pin_reaches_the_provider_step(self):
-        with patch.dict(os.environ, {"FLUTTERWAVE_SECRET_KEY": ""}, clear=False):
+        with patch.dict(os.environ, {"PAWAPAY_API_TOKEN": "", "PAWAPAY_SANDBOX_TOKEN": ""}, clear=False):
             response = self.initiate(TEST_PIN)
-        # Sans clé Flutterwave : 503 explicite (jamais de succès simulé), mais le PIN est passé.
+        # Sans clé PawaPay : 503 explicite (jamais de succès simulé), mais le PIN est passé.
         self.assertEqual(response.status_code, 503)
         # Prestataire indisponible : aucune recharge « fantôme » n'est créée.
         self.assertFalse(Recharge.objects.filter(meter=self.meter).exists())
@@ -164,9 +164,11 @@ async def sync_to_async_notify(meter):
 
 class HeartbeatSweepTests(SecurityBaseTest):
     def test_sweep_runs_at_most_once_per_interval_unless_forced(self):
-        Meter.objects.filter(pk=self.meter.pk).update(updated_at=timezone.now() - timedelta(minutes=5))
+        # Battement de cœur = dernière télémétrie reçue (last_seen_at), pas updated_at.
+        Meter.objects.update(last_seen_at=timezone.now())
+        Meter.objects.filter(pk=self.meter.pk).update(last_seen_at=timezone.now() - timedelta(minutes=5))
         cache.set("heartbeat-sweep", 1, 15)  # un balayage vient d'avoir lieu
         self.assertEqual(check_heartbeats(), [])
         self.assertEqual(Meter.objects.get(pk=self.meter.pk).device_status, "ONLINE")
-        self.assertEqual(len(check_heartbeats(force=True)), 1)
+        self.assertEqual([meter.pk for meter in check_heartbeats(force=True)], [self.meter.pk])
         self.assertEqual(Meter.objects.get(pk=self.meter.pk).device_status, "OFFLINE")

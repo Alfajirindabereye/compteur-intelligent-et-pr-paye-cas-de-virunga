@@ -95,12 +95,12 @@ def seed_demo_history(meter: Meter, hours: int = 168) -> int:
     return len(rows)
 
 
-def build_payload(meter_id: str, state: dict) -> dict:
-    """Construit un payload conforme au contrat de télémétrie du prompt."""
+def build_payload(meter_id: str, state: dict, now=None) -> dict:
+    """Construit un payload conforme au contrat de télémétrie (``now`` : horloge du compteur)."""
     payload = {
         "message_id": str(uuid.uuid4()),
         "meter_id": meter_id,
-        "device_timestamp": timezone.now().isoformat(),
+        "device_timestamp": (now or timezone.now()).isoformat(),
         "voltage": round(state["voltage"], 2),
         "current": round(state["current"], 3),
         "power": round(state["power"], 1),
@@ -114,6 +114,9 @@ def build_payload(meter_id: str, state: dict) -> dict:
     # Accusé de réception des crédits déjà intégrés au solde local.
     if state.get("applied_credits"):
         payload["credit_acks"] = sorted(state["applied_credits"])
+    # Accusé de réception des commandes de relais exécutées (identifiants reçus du serveur).
+    if state.get("executed_commands"):
+        payload["command_acks"] = list(state["executed_commands"])
     return payload
 
 
@@ -135,6 +138,9 @@ class Command(BaseCommand):
         parser.add_argument("--outage-start", type=float, default=0.0,
                             help="Démonstration : coupure réseau simulée N secondes après le démarrage (0 = aucune).")
         parser.add_argument("--outage-duration", type=float, default=60.0, help="Durée de la coupure simulée (secondes).")
+        parser.add_argument("--clock-skew", type=float, default=0.0,
+                            help="Démonstration : horloge du compteur décalée de N secondes (ex. -1800). Elle se recale "
+                                 "sur l'heure du serveur dès la première réponse.")
 
     def handle(self, *args, **options):
         meter_id = options["meter"]
@@ -144,18 +150,15 @@ class Command(BaseCommand):
         endpoint = f"{base_url}/api/iot/telemetry"
         initial_balance = options["initial_balance"]
 
-        if not os.getenv("VIRUNGA_IOT_HMAC_SECRET"):
-            self.stderr.write(self.style.ERROR("VIRUNGA_IOT_HMAC_SECRET n'est pas défini : le backend rejettera les payloads."))
-            return
-
         # Le compteur simulé est créé (ou réactivé) avec is_demo=True, identifiable.
         sector, _ = Sector.objects.get_or_create(name="Goma — Démonstration", defaults={"territory": "Goma"})
         existing = Meter.objects.filter(pk=meter_id).first()
         meter, created = Meter.objects.update_or_create(
             meter_id=meter_id,
+            # device_status n'est pas forcé ici : c'est la première télémétrie acceptée qui
+            # remet le compteur en ligne (battement de cœur réel).
             defaults={
                 "sector": sector,
-                "device_status": "ONLINE",
                 "is_demo": True,
                 "firmware_version": FIRMWARE_VERSION,
                 "subscriber_first_name": "Ndabereye",
@@ -163,6 +166,10 @@ class Command(BaseCommand):
                 "balance_kwh": float(existing.balance_kwh) if existing and existing.balance_kwh > 0 else initial_balance,
             },
         )
+        if not meter_secret(meter):
+            self.stderr.write(self.style.ERROR("Aucune clé HMAC (ni clé propre du compteur, ni VIRUNGA_IOT_HMAC_SECRET) : "
+                                               "le backend rejettera les payloads."))
+            return
         self.stdout.write(self.style.SUCCESS(f"[SIMULATEUR DEMO] Compteur {meter_id} {'créé' if created else 'existant'} (is_demo=True) — envoi vers {endpoint} toutes les {interval}s"))
 
         if not options["no_seed_history"]:
@@ -203,8 +210,23 @@ class Command(BaseCommand):
                 # Crédits intégrés au solde local et pas encore confirmés par le backend.
                 "applied_credits": set(),
             }
+        state.setdefault("clock_offset", 0.0)
+        state.setdefault("executed_commands", [])
         state.update({"voltage": 220.4, "current": 2.31, "power": 508.2, "signal_strength": 76})
         eeprom.save(state)
+        skew = timedelta(seconds=options["clock_skew"])
+
+        def device_now():
+            # Horloge du boîtier : heure réelle + dérive simulée + correction apprise du serveur.
+            return timezone.now() + skew + timedelta(seconds=state["clock_offset"])
+
+        def on_server_time(server_time) -> float:
+            delta = (server_time - device_now()).total_seconds()
+            if abs(delta) < 2:  # écart négligeable (temps de transmission)
+                return 0.0
+            state["clock_offset"] += delta
+            self.stderr.write(self.style.WARNING(f"[HORLOGE] Recalée sur le serveur : {delta:+.0f} s."))
+            return delta
 
         started = time.monotonic()
         outage_start, outage_end = options["outage_start"], options["outage_start"] + options["outage_duration"]
@@ -227,13 +249,19 @@ class Command(BaseCommand):
                 with urllib.request.urlopen(request, timeout=10) as response:
                     return response.status, json.loads(response.read().decode("utf-8"))
             except urllib.error.HTTPError as exc:
-                detail = exc.read().decode("utf-8", "replace")[:200]
-                raise TransportError(f"HTTP {exc.code} {detail}", status=exc.code, retry=classify_http_error(exc.code)) from exc
+                text = exc.read().decode("utf-8", "replace")
+                try:
+                    body = json.loads(text)
+                except ValueError:
+                    body = {}
+                raise TransportError(f"HTTP {exc.code} {text[:200]}", status=exc.code, retry=classify_http_error(exc.code),
+                                     body=body if isinstance(body, dict) else {}) from exc
             except (urllib.error.URLError, TimeoutError, ConnectionError, OSError, ValueError) as exc:
                 raise TransportError(str(getattr(exc, "reason", exc))) from exc
 
         forwarder = Forwarder(queue, send, meter_id, base_delay=interval,
-                              log=lambda message: self.stderr.write(self.style.WARNING(f"[BUFFER] {message}")))
+                              log=lambda message: self.stderr.write(self.style.WARNING(f"[BUFFER] {message}")),
+                              on_server_time=on_server_time)
 
         def apply_reply(body: dict) -> str:
             # Le compteur applique ce que le backend lui renvoie : crédit des recharges et ordre
@@ -248,9 +276,15 @@ class Command(BaseCommand):
                     state["balance_kwh"] += float(credit["energy_kwh"])
                     line += f" credit=+{credit['energy_kwh']} kWh (recharge {credit['id']})"
             state["applied_credits"] &= listed  # les autres sont confirmés
-            if body.get("relay_command"):
-                state["relay_status"] = body["relay_command"].get("desired_state") == "ON"
-                line += f" relay_command={body['relay_command']}"
+            command = body.get("relay_command")
+            if command:
+                state["relay_status"] = command.get("desired_state") == "ON"
+                command_id = str(command.get("command_id") or "")
+                # Commande de l'abonné exécutée : accusée par son identifiant dans les mesures suivantes
+                # (les 5 dernières suffisent : le serveur ignore un accusé déjà traité).
+                if command_id and not command_id.startswith("auto-") and command_id not in state["executed_commands"]:
+                    state["executed_commands"] = (state["executed_commands"] + [command_id])[-5:]
+                line += f" relay_command={command}"
             return line
 
         measured = 0
@@ -281,13 +315,13 @@ class Command(BaseCommand):
 
                 # Écriture en mémoire non volatile AVANT l'envoi : rien n'est perdu si le
                 # réseau ou l'alimentation tombe pendant la transmission.
-                queue.append(build_payload(meter_id, state))
+                queue.append(build_payload(meter_id, state, device_now()))
                 if network_down() and not was_down:
                     self.stderr.write(self.style.WARNING("[DEMO] Coupure réseau simulée : les mesures sont stockées en flash."))
                 was_down = network_down()
 
                 if forwarder.ready(time.monotonic()):
-                    replies = forwarder.flush(time.monotonic(), timezone.now())
+                    replies = forwarder.flush(time.monotonic(), device_now())
                     if replies is not None:
                         line = "".join(apply_reply(body) for body in replies)
                         last = replies[-1] if replies else {}

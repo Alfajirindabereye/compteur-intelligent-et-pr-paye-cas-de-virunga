@@ -94,4 +94,16 @@ export const WORDS_AUTH: Record<string, [string, string]> = {
   "Jeton accepté : +{kwh} kWh. Nouveau solde : {bal} kWh.": ["Token accepted: +{kwh} kWh. New balance: {bal} kWh.", "Tokeni imekubaliwa: +{kwh} kWh. Salio jipya: {bal} kWh."],
   "Jeton invalide.": ["Invalid token.", "Tokeni si sahihi."],
   "Paiement refusé par le réseau.": ["Payment declined by the network.", "Malipo yamekataliwa na mtandao."],
+  // --- Vitrine de connexion abonné ---
+  "Votre énergie, en direct, dans votre main.": ["Your energy, live, in your hand.", "Nishati yako, moja kwa moja, mkononi mwako."],
+  "Solde, consommation et recharge depuis votre téléphone, sans file d'attente ni code à recopier.": [
+    "Balance, consumption and top-up from your phone, with no queue and no code to copy.",
+    "Salio, matumizi na kuongeza salio kutoka kwa simu yako, bila foleni wala namba ya kunakili.",
+  ],
+  "Solde du compteur": ["Meter balance", "Salio la mita"],
+  "≈ 9 jours au rythme actuel": ["≈ 9 days at the current rate", "≈ siku 9 kwa kasi ya sasa"],
+  "Courant rétabli": ["Power restored", "Umeme umerudi"],
+  "Mobile money ou carte": ["Mobile money or card", "Pesa ya simu au kadi"],
+  "Code secret personnel": ["Personal secret code", "Nambari ya siri binafsi"],
+  "Crédit livré en moins d'une minute": ["Credit delivered in under a minute", "Salio linafika chini ya dakika moja"],
 };

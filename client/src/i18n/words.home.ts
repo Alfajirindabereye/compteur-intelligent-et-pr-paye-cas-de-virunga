@@ -518,4 +518,17 @@ export const WORDS_HOME: Record<string, [string, string]> = {
   "Connexion au serveur interrompue : dernières données reçues affichées. Nouvel essai automatique…": ["Connection to the server lost: showing the last data received. Retrying automatically…", "Muunganisho na seva umekatika: data ya mwisho iliyopokelewa inaonyeshwa. Inajaribu tena…"],
   "Des techniciens au plus près du réseau.": ["Technicians close to the network.", "Mafundi karibu na mtandao."],
   "Installation, contrôle et maintenance des lignes de distribution au service des communautés.": ["Installation, inspection and maintenance of distribution lines serving communities.", "Ufungaji, ukaguzi na matengenezo ya njia za usambazaji kwa ajili ya jamii."],
+  // --- Bandeau « Mon compteur » ---
+  "Solde disponible": ["Available balance", "Salio lililopo"],
+  "Signal GSM": ["GSM signal", "Mawimbi ya GSM"],
+  Fourni: ["On", "Unapatikana"],
+  Coupé: ["Off", "Umekatwa"],
+  "Couper le courant": ["Switch power off", "Kata umeme"],
+  "≈ {d} jours d'autonomie": ["≈ {d} days left", "≈ siku {d} zilizobaki"],
+  "≈ {h} h d'autonomie": ["≈ {h} h left", "≈ saa {h} zilizobaki"],
+  "Autonomie indisponible (pas encore de consommation mesurée)": ["Time left unavailable (no consumption measured yet)", "Muda uliobaki haupatikani (bado hakuna matumizi yaliyopimwa)"],
+  "Courant coupé : le crédit est épuisé. Rechargez pour le rétablir automatiquement.": ["Power off: credit is used up. Top up to restore it automatically.", "Umeme umekatwa: salio limeisha. Ongeza salio ili urudi moja kwa moja."],
+  "Courant coupé à votre demande : la consommation est nulle et votre solde est préservé.": ["Power switched off at your request: no consumption, your balance is kept.", "Umeme umekatwa kwa ombi lako: hakuna matumizi, salio lako limehifadhiwa."],
+  "Coût du jour": ["Today's cost", "Gharama ya leo"],
+  "Estimé selon votre tarif": ["Estimated from your tariff", "Imekadiriwa kwa bei yako"],
 };
