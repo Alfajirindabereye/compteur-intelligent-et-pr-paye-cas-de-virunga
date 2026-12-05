@@ -5,7 +5,7 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 CORRECTIF. Chaque version publiée porte une étiquette Git `vX.Y.Z` ; la version courante est
 dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles sont égales).
 
-## [Non publié]
+## [1.1.1] — 2026-12-05
 
 ### Vérifié
 - **PostgreSQL** (18.4, instance d'essai) : les 298 tests backend, puis la répétition de
@@ -22,6 +22,12 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
   `select_for_update` sur la jointure externe du secteur facultatif ; verrou limité à l'avis.
 - Inscription d'un abonné : le verrou ne bloque plus la ligne du secteur.
 - Deux tests supposaient SQLite (nom du fichier de sauvegarde, contrôle E005).
+- Procédure de retour arrière (`docs/EXPLOITATION.md`) : la commande qui trouve la dernière
+  migration d'une version ne fonctionnait pas sur une étiquette annotée, et l'exemple
+  indiquait 0022 au lieu de 0025 pour `v1.1.0` (trois migrations de trop auraient été défaites).
+
+Aucune migration ni variable d'environnement nouvelle : mise à jour depuis 1.1.0 sans
+opération sur la base.
 
 ## [1.1.0] — 2026-12-04
 
