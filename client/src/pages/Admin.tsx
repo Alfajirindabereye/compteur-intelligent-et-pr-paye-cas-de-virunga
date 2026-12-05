@@ -19,6 +19,7 @@ import { AdminBroadcasts } from "@/components/vse/AdminBroadcasts";
 import { AdminNotifications } from "@/components/vse/AdminNotifications";
 import { AdminResellers } from "@/components/vse/AdminResellers";
 import { useLocale } from "@/i18n/I18nContext";
+import { groupKeypadCode } from "@/lib/keypadCode";
 
 function AdminLogin({ onLogin }: { onLogin: (token: string) => void }) {
   const [username, setUsername] = useState("");
@@ -160,9 +161,9 @@ function TokenIssuer({ token }: { token: string }) {
         {error && <p role="alert" className="mt-3 text-xs text-destructive">{error}</p>}
         {issued && (
           <div className="mt-4 rounded-xl border border-brand-blue-ink/40 bg-card p-3">
-            <p className="text-xs font-semibold text-foreground">{t("Token à transmettre à l’abonné (utilisable une seule fois) :")}</p>
-            <p className="mt-2 break-all font-mono text-xs text-foreground">
-              {issued}
+            <p className="text-xs font-semibold text-foreground">{t("Code à transmettre à l’abonné, à taper au clavier du compteur (une seule fois) :")}</p>
+            <p className="mt-2 break-all font-mono text-base font-bold tracking-wider text-foreground">
+              {groupKeypadCode(issued)}
             </p>
           </div>
         )}

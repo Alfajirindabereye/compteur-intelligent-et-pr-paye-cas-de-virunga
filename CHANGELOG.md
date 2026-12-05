@@ -1,0 +1,59 @@
+# Historique des versions
+
+Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
+[SemVer](https://semver.org/lang/fr/) : MAJEUR (incompatible) · MINEUR (fonction ajoutée) ·
+CORRECTIF. Chaque version publiée porte une étiquette Git `vX.Y.Z` ; la version courante est
+dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles sont égales).
+
+## [1.1.0] — 2026-12-04
+
+### Ajouté
+- **Communication IoT fiable** : battement de cœur (`last_seen_at`), détection hors ligne sans
+  trafic, suivi des commandes de relais (accusés par identifiant, échec après 3 envois),
+  recalage d'horloge du compteur, clé HMAC propre à chaque compteur (`provision_meter_key`).
+- **Paiements** : PawaPay v2 pour le mobile money (Airtel, Orange, M-Pesa), Flutterwave
+  pour la carte bancaire, vérification serveur à serveur avant tout crédit.
+- **Interface** : page d'accueil refaite (fonctionnement, paiements, aperçu du tableau de
+  bord, revendeurs), connexion abonné et espace revendeur redessinés, bandeau « Mon compteur »
+  (solde, autonomie, état du courant, recharge en un geste).
+- **Performance** : séries de consommation agrégées par la base, pagination bornée des
+  listes, envois aux prestataires en arrière-plan.
+- **Hébergement** : reverse-proxy HTTPS Caddy (certificat Let's Encrypt automatique), port
+  applicatif fermé, journaux Docker bornés, Redis contrôlé par `/api/health/`, contrôles
+  `check --deploy` E005/E006/W002–W004, images versionnées (`VSE_VERSION`).
+- **Tests** : communication réelle compteur ↔ serveur par HTTP, parcours de paiement
+  complets, configuration de production, migrations réversibles ; lanceur par catégorie
+  `backend/run_tests.py`.
+- **Documentation** : dossier `docs/` (installation, exploitation, guide utilisateur,
+  secrets, architecture, tests) et ce fichier.
+
+- **Paiement en FC ou en US$**, au choix de l'abonné (mobile money dans la devise choisie ;
+  carte toujours débitée en US$). Limites de chaque réseau par devise vérifiées avant
+  l'appel à l'opérateur. Chaque recharge garde le montant **choisi** et le montant
+  **confirmé** par le prestataire (migration 0023), affichés dans l'historique et le reçu.
+- **Message « paiement reçu »** (e-mail, SMS, WhatsApp) après chaque paiement confirmé, avec
+  un **code de secours** lié à la recharge (migration 0024) : à saisir au clavier en cas de
+  coupure réseau ; un seul des deux chemins (automatique ou clavier) crédite le compteur.
+- Tests « montant choisi = montant demandé au prestataire = énergie créditée » (serveur et
+  interface), après le signalement d'une recharge de 5 000 FC créditée 8 kWh : PawaPay
+  confirme qu'un dépôt de 20 000 CDF avait été demandé ; aucun chemin du code ne modifie
+  le montant.
+
+### Corrigé
+- Le contrôle de santé Docker recevait 400 en production (hôte `127.0.0.1` refusé).
+- Une alerte « Compteur injoignable » périmée restait affichée à côté d'un compteur en ligne.
+- Paiement PawaPay refusé faute de `customerMessage` (API v2).
+
+## [1.0.0] — 2026-12-03
+
+Première version complète (commits `84ea3dc`, `346a11e`, `94f19ff`).
+
+### Ajouté
+- Espaces abonné, revendeur et administrateur ; comptes abonnés par code compteur + code
+  secret ; revendeurs vérifiés par l'administrateur.
+- Télémétrie signée HMAC, store & forward, crédits livrés « au moins une fois » avec accusés.
+- Alertes de crédit dégressives (15/10/5/3/1 %), notifications e-mail, SMS et WhatsApp.
+- Base de données contrainte (CHECK, UNIQUE partiels), sauvegardes vérifiées
+  (`backup_db` / `restore_db`).
+- Sécurité : clé des tokens séparée de la clé IoT, verrouillage après 5 erreurs, CSP stricte,
+  HTTPS obligatoire en production.

@@ -390,3 +390,23 @@ lecture du code (création d'un compte administrateur temporaire refusée).
 - Pagination validée (`page`, `page_size` ≤ 200) : ventes revendeur (« Voir les ventes plus anciennes »), journal des envois, avis, revendeurs (tri en base), actualités.
 - Envois aux prestataires dans un réservoir borné de fils ; WhatsApp au client d'une vente sorti du chemin de la réponse.
 - Tests : `tests_performance.py` (8) ; backend 235/235.
+
+## Audit tests, hébergement, maintenance et documentation (5 décembre 2026)
+
+- **Tests** : lanceur par catégorie `backend/run_tests.py`. Ajoutés : communication réelle
+  compteur ↔ serveur par HTTP (`tests_device_http`, simulateur contre `LiveServerTestCase` :
+  mesures signées, crédit livré une fois et accusé, ordre de relais exécuté, mauvaise clé
+  refusée sans perte), parcours de paiement carte et pannes réseau (`tests_payments`),
+  configuration de production (`tests_deployment`), version et migrations réversibles
+  (`tests_maintenance`), page d'accueil et bandeau « Mon compteur » (frontend).
+- **Hébergement** : bug corrigé — le contrôle de santé Docker recevait 400 en production
+  (hôte 127.0.0.1 refusé). Ajoutés : Caddy (HTTPS Let's Encrypt automatique), port 8000
+  non publié, domaine déclaré une fois (`VSE_DOMAIN`), journaux Docker bornés, Redis dans
+  `/api/health/`, contrôles `check --deploy` E005/E006/W002–W004, `.dockerignore` complété.
+  Non vérifié ici : un déploiement Docker réel (Docker absent du poste de développement) ;
+  le fichier compose est validé syntaxiquement.
+- **Maintenance** : version unique 1.1.0 (`energy/version.py` = `package.json`, testée),
+  `CHANGELOG.md`, procédures de mise à jour et de retour arrière (images étiquetées
+  `VSE_VERSION`, migrations défaites avant le retour), notes de travail archivées.
+- **Documentation** : `docs/` (installation, exploitation, guide utilisateur, accès et
+  secrets, architecture, tests), `.env.example` complété (`FLUTTERWAVE_CUSTOMER_EMAIL`).

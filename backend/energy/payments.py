@@ -13,6 +13,7 @@ import os
 import re
 import urllib.error
 import urllib.request
+from decimal import Decimal, InvalidOperation
 
 from .models import Recharge
 from .services import complete_pending_recharge, payment_covers_recharge
@@ -43,6 +44,64 @@ PAWAPAY_PROVIDER_LABELS = {
     "ORANGE_COD": "Orange",
     "VODACOM_MPESA_COD": "Vodacom",
 }
+# Limites de dépôt par réseau ET par devise, relevées le 5 décembre 2026 sur la configuration
+# active de PawaPay (GET /v2/active-conf?country=COD&operationType=DEPOSIT) :
+# (minimum, maximum, décimales autorisées). Un montant hors limites est refusé AVANT l'appel,
+# avec un message clair, au lieu d'un rejet de l'opérateur après coup.
+PAWAPAY_LIMITS = {
+    ("AIRTEL_COD", "CDF"): (Decimal("100"), Decimal("6250000"), 2),
+    ("AIRTEL_COD", "USD"): (Decimal("0.1"), Decimal("2500"), 2),
+    ("ORANGE_COD", "CDF"): (Decimal("10"), Decimal("1000000"), 2),
+    ("ORANGE_COD", "USD"): (Decimal("0.01"), Decimal("2500"), 2),
+    ("VODACOM_MPESA_COD", "CDF"): (Decimal("500"), Decimal("1000000"), 0),
+    ("VODACOM_MPESA_COD", "USD"): (Decimal("0.5"), Decimal("2500"), 2),
+}
+CURRENCY_LABELS = {"CDF": "FC", "USD": "US$"}
+
+
+def format_amount(amount, currency: str) -> str:
+    """Montant au format attendu par les prestataires : « 5000 » (FC entiers), « 2.50 » (US$)."""
+    value = Decimal(str(amount))
+    return f"{value:.0f}" if currency == "CDF" else f"{value:.2f}"
+
+
+def display_amount(amount, currency: str) -> str:
+    """Montant lisible pour l'abonné : « 5 000 FC », « 2,50 US$ »."""
+    value = Decimal(str(amount))
+    if currency == "CDF":
+        text = f"{value:,.0f}".replace(",", " ")
+    else:
+        text = f"{value:,.2f}".replace(",", " ").replace(".", ",")
+    return f"{text} {CURRENCY_LABELS.get(currency, currency)}"
+
+
+def pawapay_amount_problem(amount, currency: str, network: str) -> str:
+    """Motif de refus d'un montant pour ce réseau et cette devise, ou chaîne vide s'il convient."""
+    limits = PAWAPAY_LIMITS.get((network, currency))
+    if limits is None:
+        return "Ce réseau n'accepte pas cette devise."
+    low, high, decimals = limits
+    value = Decimal(str(amount))
+    label = PAWAPAY_PROVIDER_LABELS.get(network, network)
+    if value < low or value > high:
+        return (f"{label} accepte de {display_amount(low, currency)} à {display_amount(high, currency)} "
+                f"par paiement.")
+    if value != value.quantize(Decimal(1).scaleb(-decimals)):
+        return f"{label} n'accepte pas de centimes pour un paiement en {CURRENCY_LABELS[currency]}."
+    return ""
+
+
+def record_confirmed_amount(recharge: Recharge, amount, currency) -> None:
+    """Garde le montant et la devise CONFIRMÉS par le prestataire (même s'ils ne suffisent pas)."""
+    currency = str(currency or "").upper()
+    try:
+        value = Decimal(str(amount))
+    except (InvalidOperation, ValueError, TypeError):
+        return
+    if currency in CURRENCY_LABELS and value >= 0:
+        Recharge.objects.filter(pk=recharge.pk).update(paid_amount=value.quantize(Decimal("0.01")), paid_currency=currency)
+
+
 FLUTTERWAVE_CHECKOUT = "https://api.flutterwave.com/v3/payments"
 FLUTTERWAVE_VERIFY = "https://api.flutterwave.com/v3/transactions/{id}/verify"
 
@@ -147,7 +206,10 @@ def settle_pawapay_deposit(recharge: Recharge, data: dict) -> str:
     deposit_status = str(data.get("status") or "").upper()
     if deposit_status in ("COMPLETED", "SUCCESSFUL"):
         same_deposit = str(data.get("depositId") or recharge.provider_reference) == recharge.provider_reference
-        if not same_deposit or not payment_covers_recharge(recharge, data.get("amount") or data.get("depositedAmount"), data.get("currency")):
+        paid = data.get("amount") or data.get("depositedAmount")
+        if same_deposit:
+            record_confirmed_amount(recharge, paid, data.get("currency"))
+        if not same_deposit or not payment_covers_recharge(recharge, paid, data.get("currency")):
             return "MISMATCH"
         complete_pending_recharge(recharge)
         return "APPLIED"
@@ -176,7 +238,7 @@ def flutterwave_secret() -> str:
     return os.getenv("FLUTTERWAVE_SECRET_KEY", "")
 
 
-def request_pawapay_deposit(reference: str, amount_cdf, phone: str, network: str) -> tuple[int, dict]:
+def request_pawapay_deposit(reference: str, amount, currency: str, phone: str, network: str) -> tuple[int, dict]:
     """Demande de dépôt PawaPay V2 (POST /v2/deposits) : l'abonné autorise ensuite sur son téléphone.
 
     Contrat réel : payer.accountDetails.{phoneNumber, provider} (docs.pawapay.io/v2).
@@ -186,8 +248,8 @@ def request_pawapay_deposit(reference: str, amount_cdf, phone: str, network: str
         {"Authorization": f"Bearer {_pawapay_token()}"},
         {
             "depositId": reference,
-            "amount": str(amount_cdf),
-            "currency": "CDF",
+            "amount": format_amount(amount, currency),
+            "currency": currency,
             "payer": {"type": "MMO", "accountDetails": {"phoneNumber": phone, "provider": network}},
             # V2 : « customerMessage » (4 à 22 caractères, lettres, chiffres, espaces), affiché
             # à l'abonné sur son téléphone. « statementDescription » (V1) est refusé :
@@ -216,6 +278,8 @@ def verify_flutterwave_transaction(transaction_id: str) -> dict:
 
 def settle_flutterwave_transaction(recharge: Recharge, data: dict, tx_ref: str) -> bool:
     """Crédite la recharge si Flutterwave confirme le statut, la référence, le montant et la devise."""
+    if str(data.get("tx_ref", "")) == tx_ref:
+        record_confirmed_amount(recharge, data.get("amount"), data.get("currency"))
     verified = (
         str(data.get("status", "")).lower() == "successful"
         and str(data.get("tx_ref", "")) == tx_ref

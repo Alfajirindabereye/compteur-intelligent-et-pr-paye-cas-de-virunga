@@ -65,3 +65,38 @@ def meters_have_own_key(app_configs, **kwargs):
         hint="python manage.py provision_meter_key --meter <id> puis programmer la clé dans le firmware.",
         id="energy.W001",
     )]
+
+
+@register(Tags.compatibility, deploy=True)
+def production_infrastructure(app_configs, **kwargs):
+    """Hébergement : base PostgreSQL, Redis, domaine réel, origine HTTPS, prestataires en mode réel."""
+    import os
+
+    from django.conf import settings
+
+    if settings.DEBUG:
+        return []
+    problems = []
+    if settings.DATABASES["default"]["ENGINE"].endswith("sqlite3"):
+        problems.append(Error(
+            "La base de données est SQLite : réservée au développement (un seul écrivain, pas de sauvegarde à chaud).",
+            hint="Définir DATABASE_URL=postgres://… (docker-compose le fait pour vous).", id="energy.E005"))
+    if not os.getenv("REDIS_URL"):
+        problems.append(CheckWarning(
+            "REDIS_URL n'est pas défini : temps réel et limites d'essais ne fonctionnent que dans un seul processus.",
+            hint="REDIS_URL=redis://redis:6379/0 (service « redis » de docker-compose).", id="energy.W002"))
+    domains = [host for host in settings.ALLOWED_HOSTS if host not in ("127.0.0.1", "localhost", "*")]
+    if not domains:
+        problems.append(Error(
+            "Aucun nom de domaine dans DJANGO_ALLOWED_HOSTS : le site refusera les visiteurs.",
+            hint="VSE_DOMAIN=compteur.exemple.cd dans le fichier .env à la racine (docker-compose).", id="energy.E006"))
+    elif getattr(settings, "HTTPS", False) and not settings.CSRF_TRUSTED_ORIGINS:
+        problems.append(CheckWarning(
+            "DJANGO_CSRF_TRUSTED_ORIGINS est vide : la connexion au back-office /gestion/ sera refusée en HTTPS.",
+            hint=f"DJANGO_CSRF_TRUSTED_ORIGINS=https://{domains[0]}", id="energy.W003"))
+    if os.getenv("PAWAPAY_ENV", "sandbox") != "production" or os.getenv("FLUTTERWAVE_SECRET_KEY", "").startswith("FLWSECK_TEST"):
+        problems.append(CheckWarning(
+            "Paiements en mode test (bac à sable PawaPay et/ou clé Flutterwave de test) : aucun argent réel n'est encaissé.",
+            hint="PAWAPAY_ENV=production + jeton de production ; clé Flutterwave FLWSECK- (sans _TEST).", id="energy.W004"))
+    return problems
+

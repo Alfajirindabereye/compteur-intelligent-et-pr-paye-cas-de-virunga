@@ -15,7 +15,7 @@ import re
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta
-from decimal import Decimal
+from decimal import ROUND_DOWN, Decimal
 
 from django.conf import settings
 from django.core.cache import cache
@@ -23,6 +23,7 @@ from django.db import transaction
 from django.db.models import Count, F, Max, Min, Q
 from django.utils import timezone
 
+from . import keypad_token
 from .consumption import hourly_readings
 from .models import Alert, EnergyPlan, ManualToken, Meter, Recharge, RelayCommand
 
@@ -105,13 +106,21 @@ def _token_secret() -> str:
     return hmac.new(settings.SECRET_KEY.encode(), b"virunga-manual-token-v1", hashlib.sha256).hexdigest()
 
 
-def issue_manual_token(meter: Meter, energy_kwh) -> tuple[str, dict]:
-    """Émet un token signé HMAC-SHA256 lié au meter_id et à un numéro de séquence.
+def meter_token_key(meter: Meter) -> bytes:
+    """Clé des codes de recharge propre à CE compteur (installée dans son firmware)."""
+    return keypad_token.meter_key(_token_secret(), meter.meter_id)
 
+
+def issue_manual_token(meter: Meter, energy_kwh, recharge: Recharge | None = None) -> tuple[str, dict]:
+    """Émet un code de recharge de 20 chiffres, à saisir au clavier du compteur.
+
+    Le code porte la séquence et l'énergie, authentifiées et chiffrées avec la clé du
+    compteur (``keypad_token``) : le compteur le vérifie seul, sans réseau.
     Le compteur est verrouillé le temps de choisir la séquence : deux ventes simultanées
     pour le même compteur reçoivent des numéros distincts (sinon la seconde échouait sur
     la contrainte d'unicité compteur + séquence).
     """
+    energy_kwh = Decimal(str(energy_kwh)).quantize(Decimal("0.001"), rounding=ROUND_DOWN)
     with transaction.atomic():
         Meter.objects.select_for_update().filter(pk=meter.pk).first()
         last = meter.manual_tokens.order_by("-sequence").first()
@@ -123,18 +132,31 @@ def issue_manual_token(meter: Meter, energy_kwh) -> tuple[str, dict]:
             "sequence": sequence,
             "issued_at": issued_at.isoformat(),
         }
-        body = base64.urlsafe_b64encode(canonical_json(payload)).decode("ascii").rstrip("=")
-        signature = hmac.new(_token_secret().encode(), body.encode(), hashlib.sha256).hexdigest()
-        token = f"VSE.{body}.{signature}"
-        ManualToken.objects.create(meter=meter, token=token, sequence=sequence, energy_kwh=energy_kwh, issued_at=issued_at)
+        token = keypad_token.encode(meter_token_key(meter), sequence, energy_kwh)
+        ManualToken.objects.create(meter=meter, token=token, sequence=sequence, energy_kwh=energy_kwh, issued_at=issued_at,
+                                   recharge=recharge)
     return token, payload
 
 
-def parse_manual_token(token: str) -> tuple[dict | None, str | None]:
-    """Vérifie la signature HMAC d'un token saisi au clavier (simulation du compteur)."""
-    parts = str(token).strip().split(".")
+def parse_manual_token(token: str, meter: Meter | None = None) -> tuple[dict | None, str | None]:
+    """Vérifie un code saisi au clavier : (contenu, None) s'il est valide, sinon (None, motif).
+
+    Code de 20 chiffres : vérifié avec la clé du compteur ``meter`` (comme le ferait le
+    compteur lui-même). L'ancien format ``VSE.<contenu>.<signature>`` reste accepté pour les
+    tokens déjà vendus avant la version 1.1.0.
+    """
+    text = str(token).strip()
+    if keypad_token.looks_like_keypad_code(text):
+        if meter is None:
+            return None, "Compteur inconnu pour ce code."
+        try:
+            sequence, energy_kwh = keypad_token.decode(meter_token_key(meter), text)
+        except keypad_token.KeypadTokenError as error:
+            return None, str(error)
+        return {"meter_id": meter.meter_id, "sequence": sequence, "energy_kwh": float(energy_kwh)}, None
+    parts = text.split(".")
     if len(parts) != 3 or parts[0] != "VSE":
-        return None, "Format de token invalide (attendu VSE.<payload>.<signature>)."
+        return None, "Code de recharge invalide : saisissez les 20 chiffres reçus."
     body, signature = parts[1], parts[2]
     expected = hmac.new(_token_secret().encode(), body.encode(), hashlib.sha256).hexdigest()
     if not hmac.compare_digest(expected, signature):
@@ -228,6 +250,14 @@ def payment_covers_recharge(recharge: Recharge, amount, currency) -> bool:
 
 
 def complete_pending_recharge(recharge: Recharge, applied_at=None) -> Recharge:
+    """Crédite une recharge payée (une seule fois), émet son code de secours et prévient l'abonné.
+
+    Le crédit part automatiquement vers le compteur (réponse de télémétrie). Le code de
+    secours, lié à la recharge, permet de saisir le même crédit au clavier si le compteur
+    reste injoignable ; ``backup_token_problem`` garantit qu'un seul des deux chemins crédite.
+    """
+    from .notifications import dispatch_payment_receipt
+
     with transaction.atomic():
         recharge = Recharge.objects.select_for_update().get(pk=recharge.pk)
         if recharge.status != Recharge.STATUS_PENDING:
@@ -239,8 +269,21 @@ def complete_pending_recharge(recharge: Recharge, applied_at=None) -> Recharge:
         recharge.applied_at = applied_at or timezone.now()
         recharge.save(update_fields=["status", "applied_at"])
         apply_relay_rule(meter)
+        token, _ = issue_manual_token(meter, recharge.energy_kwh, recharge=recharge)
+        # Message envoyé seulement une fois le crédit ENREGISTRÉ (jamais pour un crédit annulé).
+        transaction.on_commit(lambda: dispatch_payment_receipt(recharge.pk, token))
     notify_telemetry_refresh(meter)
     return recharge
+
+
+def backup_token_problem(record: ManualToken) -> str:
+    """Refus d'un code de secours dont le crédit a déjà atteint le compteur, sinon chaîne vide."""
+    recharge = record.recharge
+    if recharge is not None and recharge.delivered_at is not None:
+        return ("Ce crédit a déjà été transmis automatiquement à votre compteur le "
+                f"{timezone.localtime(recharge.delivered_at):%d/%m/%Y à %H:%M} : le code de secours "
+                "n'est plus nécessaire. Aucun crédit ajouté.")
+    return ""
 
 
 # ---------------------------------------------------------------------------
@@ -657,6 +700,14 @@ def _pdf_escape(text: str) -> str:
     return text.encode("cp1252", errors="replace").decode("cp1252")
 
 
+def _receipt_amount(amount, currency: str) -> str:
+    """Montant pour le reçu PDF (police standard : « US$ » écrit « USD », espaces simples)."""
+    value = Decimal(str(amount))
+    if currency == "CDF":
+        return f"{value:,.0f}".replace(",", " ") + " FC"
+    return f"{value:,.2f}".replace(",", " ") + " USD"
+
+
 def generate_receipt_pdf(recharge: Recharge, meter: Meter, subscriber_name: str = "") -> bytes:
     """Génère un reçu PDF valide (structure PDF 1.4, police Helvetica)."""
     lines = [
@@ -668,6 +719,9 @@ def generate_receipt_pdf(recharge: Recharge, meter: Meter, subscriber_name: str 
         (f"Abonne : {subscriber_name or (meter.subscriber_first_name + ' ' + meter.subscriber_last_name).strip()}", 10, False),
         (f"Source : {recharge.source}", 10, False),
         (f"Energie : {recharge.energy_kwh} kWh", 10, False),
+        *([(f"Montant : {_receipt_amount(recharge.amount, recharge.currency)}", 10, False)] if recharge.amount is not None else []),
+        *([(f"Montant confirme par le prestataire : {_receipt_amount(recharge.paid_amount, recharge.paid_currency)}", 10, False)]
+          if recharge.paid_amount is not None else []),
         (f"Statut : {recharge.status}", 10, False),
         (f"Appliquee le (compteur) : {recharge.applied_at.strftime('%d/%m/%Y %H:%M:%S') if recharge.applied_at else '—'}", 10, False),
         (f"Synchronisee le (serveur) : {recharge.synced_at.strftime('%d/%m/%Y %H:%M:%S')}", 10, False),
@@ -721,7 +775,7 @@ def generate_receipt_pdf(recharge: Recharge, meter: Meter, subscriber_name: str 
 ASSISTANT_KNOWLEDGE = """REPÈRES SUR LE COMPTEUR PRÉPAYÉ (connaissances générales, valables pour tout abonné)
 - Principe : le crédit s'achète à l'avance en kWh ; le compteur décompte l'énergie réellement consommée ; à 0 kWh le relais coupe l'alimentation.
 - Tarif de la plateforme : 2 500 FC par kWh ; 1 USD = 2 500 FC (donc 1 kWh ≈ 1 USD).
-- Recharge : depuis l'espace abonné par mobile money (Airtel, Orange, Vodacom) ou par carte bancaire, avec reçu PDF ; ou par token d'un revendeur agréé (format VSE.…) à saisir dans l'espace abonné.
+- Recharge : depuis l'espace abonné par mobile money (Airtel, Orange, Vodacom) ou par carte bancaire, avec reçu PDF ; ou par code de recharge de 20 chiffres acheté chez un revendeur agréé, à taper au clavier du compteur (ou dans l'espace abonné, mode secours).
 - Suivi disponible : solde en kWh/FC/USD, durée restante estimée d'après la puissance instantanée, courbe et répartition de consommation, alertes de crédit dégressives (15/10/5/3/1 %), alertes techniques (surtension, sous-tension, surconsommation, perte de communication, solde bas, solde épuisé).
 - Outils de maîtrise : « Mode budget » (plafond de consommation) et « Programme d'énergie » (objectif du type « aujourd'hui je veux utiliser 10 kWh » ou « de 18 h à 22 h, 2 kWh »), suivis en temps réel avec alerte en cas de dépassement.
 - Le relais peut être coupé ou rétabli par l'abonné depuis l'espace abonné ; le rétablissement est refusé si le solde est nul.
@@ -953,7 +1007,7 @@ def assistant_answer(meter: Meter, question: str) -> str:
     if has("recharge", "paiement", "payer", "token", "revendeur", "acheter du crédit", "acheter du credit", "reçu", "recu", "facture"):
         last = meter.recharges.filter(status=Recharge.STATUS_APPLIED).order_by("-applied_at").first()
         base = ("Pour recharger : ouvrez « Recharges » et payez par mobile money (Airtel, Orange, Vodacom) ou par carte "
-                "bancaire — le crédit arrive en kWh, un reçu PDF est généré. Un token de revendeur agréé (format VSE.…) "
+                "bancaire — le crédit arrive en kWh, un reçu PDF est généré. Un code de revendeur agréé (20 chiffres) "
                 "se saisit au même endroit.")
         if not last:
             return f"{base}\n\nAucune recharge n'est encore enregistrée sur votre compteur."

@@ -139,7 +139,7 @@ class ResellerTests(TestCase):
                                                     "customer_phone": "0970 555 444"}, format="json")
         self.assertEqual(sale.status_code, 201, sale.data)
         self.assertEqual(sale.data["energy_kwh"], 2.0)  # 5000 CDF / 2500 CDF par kWh
-        self.assertTrue(sale.data["token"].startswith("VSE."))
+        self.assertRegex(sale.data["token"], r"^\d{20}$")
         self.assertEqual(sale.data["stats"]["today_count"], 1)
         self.assertEqual(sale.data["stats"]["today_amount_cdf"], 5000)
 

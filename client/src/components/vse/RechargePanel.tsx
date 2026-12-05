@@ -31,29 +31,35 @@ import {
   normalizeWhatsappNumber,
 } from "@/lib/meterValidation";
 import { SecretCodeInput } from "@/components/vse/AuthFields";
+import { formatKeypadInput, isCompleteKeypadCode } from "@/lib/keypadCode";
 
 /**
  * Recharge du compteur (achat direct, cahier des charges §3.2 et §6).
  *
  * Parcours en 3 étapes, une décision par écran :
- *   1. Montant (raccourcis + montant libre, équivalence kWh / US$ en direct) ;
+ *   1. Devise (FC ou US$, au choix de chacun) puis montant (raccourcis + montant libre,
+ *      équivalence kWh en direct) ;
  *   2. Moyen de paiement (Airtel Money, Orange Money, M-Pesa, carte bancaire) ;
  *   3. Récapitulatif + PIN, puis suivi du paiement jusqu'à l'injection du crédit.
  * Le jeton manuel n'est proposé qu'en MODE SECOURS (réseau indisponible).
  * Aucun succès n'est simulé : seul le serveur confirme le crédit.
  */
 
-const PRESETS = [2500, 5000, 10000, 20000, 50000];
-const MIN_CDF = 500;
-const MAX_CDF = 1_000_000;
+type Currency = "CDF" | "USD";
+// Montants rapides et bornes par devise : les bornes couvrent tous les réseaux (M-Pesa :
+// 500 FC ou 0,50 US$ minimum ; 1 000 000 FC ou 400 US$ au plus, soit le même plafond).
+const CURRENCIES: Record<Currency, { presets: number[]; initial: number; min: number; max: number; digits: number; symbol: string }> = {
+  CDF: { presets: [2500, 5000, 10000, 20000, 50000], initial: 10000, min: 500, max: 1_000_000, digits: 0, symbol: "FC" },
+  USD: { presets: [1, 2, 5, 10, 20], initial: 5, min: 0.5, max: 400, digits: 2, symbol: "US$" },
+};
 const PENDING_TIMEOUT_MS = 3 * 60 * 1000;
 const POLL_MS = 3000;
 
 type Method = "AIRTEL_COD" | "ORANGE_COD" | "VODACOM_MPESA_COD" | "CARD";
 const METHODS: { code: Method; label: string; detail: string; tone: string }[] = [
-  { code: "AIRTEL_COD", label: "Airtel Money", detail: "Mobile money · FC", tone: "bg-red-600" },
-  { code: "ORANGE_COD", label: "Orange Money", detail: "Mobile money · FC", tone: "bg-orange-500" },
-  { code: "VODACOM_MPESA_COD", label: "M-Pesa", detail: "Vodacom · FC", tone: "bg-emerald-600" },
+  { code: "AIRTEL_COD", label: "Airtel Money", detail: "Mobile money · FC ou US$", tone: "bg-red-600" },
+  { code: "ORANGE_COD", label: "Orange Money", detail: "Mobile money · FC ou US$", tone: "bg-orange-500" },
+  { code: "VODACOM_MPESA_COD", label: "M-Pesa", detail: "Vodacom · FC ou US$", tone: "bg-emerald-600" },
   { code: "CARD", label: "Carte bancaire", detail: "Visa / Mastercard · US$", tone: "bg-slate-800" },
 ];
 
@@ -63,6 +69,13 @@ type Phase =
   | { kind: "card"; link: string; reference: string }
   | { kind: "success"; rechargeId?: string; balanceKwh?: number; message?: string }
   | { kind: "failed"; message: string };
+
+/** Saisie libre : chiffres seuls en FC ; en US$, une virgule (ou un point) et 2 décimales. */
+function cleanAmount(raw: string, currency: Currency) {
+  if (currency === "CDF") return raw.replace(/\D/g, "").slice(0, 7);
+  const [whole, ...rest] = raw.replace(/\./g, ",").replace(/[^\d,]/g, "").split(",");
+  return rest.length ? `${whole.slice(0, 3)},${rest.join("").slice(0, 2)}` : whole.slice(0, 3);
+}
 
 const nf = (value: number, digits = 2) =>
   new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: digits }).format(value);
@@ -103,7 +116,8 @@ export function RechargePanel({
   const rateKwh = cdfPerKwh && cdfPerKwh > 0 ? cdfPerKwh : 2500;
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
-  const [amount, setAmount] = useState(10000);
+  const [currency, setCurrency] = useState<Currency>("CDF");
+  const [amount, setAmount] = useState(CURRENCIES.CDF.initial);
   const [customAmount, setCustomAmount] = useState("");
   const [method, setMethod] = useState<Method>("AIRTEL_COD");
   const [phone, setPhone] = useState("");
@@ -122,10 +136,23 @@ export function RechargePanel({
   const onDoneRef = useRef(onDone);
   onDoneRef.current = onDone;
 
-  const effectiveAmount = customAmount ? Number(customAmount) : amount;
-  const kwh = effectiveAmount / rateKwh;
-  const usd = effectiveAmount / rateUsd;
+  const unit = CURRENCIES[currency];
+  // Montant choisi, dans la devise choisie : c'est EXACTEMENT ce qui est envoyé au serveur.
+  const effectiveAmount = customAmount ? Number(customAmount.replace(",", ".")) : amount;
+  const amountCdf = currency === "CDF" ? effectiveAmount : effectiveAmount * rateUsd;
+  const kwh = amountCdf / rateKwh;
+  const usd = currency === "USD" ? effectiveAmount : amountCdf / rateUsd;
   const isCard = method === "CARD";
+  // La carte est toujours débitée en US$ ; le mobile money dans la devise choisie.
+  const chargedUsd = isCard || currency === "USD";
+  const money = (value: number, cur: Currency) => `${nf(value, CURRENCIES[cur].digits)} ${CURRENCIES[cur].symbol}`;
+  const charged = chargedUsd ? money(usd, "USD") : money(effectiveAmount, "CDF");
+  const chooseCurrency = (next: Currency) => {
+    setCurrency(next);
+    setAmount(CURRENCIES[next].initial);
+    setCustomAmount("");
+    setErrors({});
+  };
   const methodInfo = METHODS.find(item => item.code === method)!;
 
   // Horloge : compte à rebours du verrouillage et durée d'attente du paiement.
@@ -185,8 +212,8 @@ export function RechargePanel({
   }, [step, phase.kind]);
 
   const validateAmount = () => {
-    if (!Number.isFinite(effectiveAmount) || effectiveAmount < MIN_CDF || effectiveAmount > MAX_CDF) {
-      setErrors({ amount: t("Montant entre {min} et {max} FC.", { min: nf(MIN_CDF, 0), max: nf(MAX_CDF, 0) }) });
+    if (!Number.isFinite(effectiveAmount) || effectiveAmount < unit.min || effectiveAmount > unit.max) {
+      setErrors({ amount: t("Montant entre {min} et {max}.", { min: money(unit.min, currency), max: money(unit.max, currency) }) });
       return false;
     }
     setErrors({});
@@ -218,7 +245,7 @@ export function RechargePanel({
     setErrors({});
     try {
       if (isCard) {
-        const result = await initiatePayment(token, "flutterwave", effectiveAmount, { secretCode: pin });
+        const result = await initiatePayment(token, "flutterwave", effectiveAmount, currency, { secretCode: pin });
         if (result.link) {
           window.open(result.link, "_blank", "noopener");
           setPhase({ kind: "card", link: result.link, reference: result.tx_ref ?? "" });
@@ -226,7 +253,7 @@ export function RechargePanel({
           setPhase({ kind: "failed", message: result.detail || t("Page de paiement indisponible.") });
         }
       } else {
-        const result = await initiatePayment(token, "pawapay", effectiveAmount, {
+        const result = await initiatePayment(token, "pawapay", effectiveAmount, currency, {
           secretCode: pin,
           phoneNumber: phone.replace(/\D/g, ""),
           network: method,
@@ -276,16 +303,16 @@ export function RechargePanel({
   };
 
   const applyToken = async () => {
-    if (!token || !tokenValue.trim()) return;
+    if (!token || !isCompleteKeypadCode(tokenValue)) return;
     setTokenBusy(true);
     setTokenMessage(null);
     try {
       const result = await applyManualToken(token, tokenValue.trim());
-      setTokenMessage({ ok: true, text: t("Jeton accepté : +{kwh} kWh. Nouveau solde : {bal} kWh.", { kwh: nf(result.energy_kwh), bal: nf(result.balance_kwh) }) });
+      setTokenMessage({ ok: true, text: t("Code accepté : +{kwh} kWh. Nouveau solde : {bal} kWh.", { kwh: nf(result.energy_kwh), bal: nf(result.balance_kwh) }) });
       setTokenValue("");
       onDone();
     } catch (cause) {
-      setTokenMessage({ ok: false, text: cause instanceof Error ? cause.message : t("Jeton invalide.") });
+      setTokenMessage({ ok: false, text: cause instanceof Error ? cause.message : t("Code invalide.") });
     } finally {
       setTokenBusy(false);
     }
@@ -294,7 +321,7 @@ export function RechargePanel({
   const lockSeconds = lockedUntil ? Math.max(0, Math.ceil((lockedUntil - now) / 1000)) : 0;
   const summary = (
     <p className="text-sm text-muted-foreground">
-      ≈ <strong className="text-foreground">{nf(kwh)} kWh</strong> · {nf(usd)} US$
+      ≈ <strong className="text-foreground">{nf(kwh)} kWh</strong> · {currency === "CDF" ? money(usd, "USD") : money(amountCdf, "CDF")}
     </p>
   );
 
@@ -313,7 +340,7 @@ export function RechargePanel({
               <p className="mt-1 text-sm text-muted-foreground">
                 {phase.timedOut
                   ? t("Le réseau n'a pas encore confirmé. Si vous avez validé, le crédit arrivera automatiquement ; vous pouvez revérifier.")
-                  : t("{op} vous envoie une demande : saisissez votre code secret mobile money pour autoriser {amount} FC.", { op: methodInfo.label, amount: nf(effectiveAmount, 0) })}
+                  : t("{op} vous envoie une demande : saisissez votre code secret mobile money pour autoriser {amount}.", { op: methodInfo.label, amount: charged })}
               </p>
               <p className="mt-2 font-mono text-xs text-muted-foreground">
                 {t("Réf.")} {phase.depositId.slice(-8)} · {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, "0")}
@@ -361,7 +388,7 @@ export function RechargePanel({
           <div>
             <p className="text-xl font-black">{t("Recharge réussie")}</p>
             <p className="mt-1 text-sm text-muted-foreground">
-              +{nf(kwh)} kWh · {nf(effectiveAmount, 0)} FC
+              +{nf(kwh)} kWh · {charged}
               {phase.balanceKwh !== undefined && <> — {t("nouveau solde")} <strong className="text-foreground">{nf(phase.balanceKwh)} kWh</strong></>}
             </p>
             <p className="mt-1 text-xs text-muted-foreground">{t("Le compteur reçoit le crédit à sa prochaine transmission (moins d'une minute).")}</p>
@@ -418,25 +445,35 @@ export function RechargePanel({
           {step === 1 && (
             <fieldset className="mt-5">
               <legend className="text-sm font-semibold">{t("Combien voulez-vous recharger ?")}</legend>
+              <div role="radiogroup" aria-label={t("Devise du paiement")} className="mt-3 inline-flex rounded-xl border border-border bg-muted/50 p-1">
+                {(["CDF", "USD"] as Currency[]).map(code => (
+                  <button key={code} type="button" role="radio" aria-checked={currency === code} onClick={() => chooseCurrency(code)}
+                    className={`min-h-10 rounded-lg px-4 text-sm font-semibold transition ${currency === code ? "bg-card text-foreground shadow-sm ring-1 ring-brand-blue" : "text-muted-foreground hover:text-foreground"}`}>
+                    {code === "CDF" ? t("Francs (FC)") : t("Dollars (US$)")}
+                  </button>
+                ))}
+              </div>
               <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
-                {PRESETS.map(value => {
+                {unit.presets.map(value => {
                   const selected = !customAmount && amount === value;
                   return (
                     <label key={value} className={`flex min-h-16 cursor-pointer flex-col justify-center rounded-xl border px-3 py-2 transition ${selected ? "border-brand-blue bg-brand-blue/10 ring-1 ring-brand-blue" : "border-border hover:bg-muted"}`}>
                       <input type="radio" name={`${uid}-amount`} value={value} checked={selected}
                         onChange={() => { setAmount(value); setCustomAmount(""); setErrors({}); }} className="sr-only" />
-                      <span className="text-base font-bold">{nf(value, 0)} FC</span>
-                      <span className="text-xs text-muted-foreground">≈ {nf(value / rateKwh)} kWh · {nf(value / rateUsd)} US$</span>
+                      <span className="text-base font-bold">{money(value, currency)}</span>
+                      <span className="text-xs text-muted-foreground">
+                        ≈ {nf((currency === "CDF" ? value : value * rateUsd) / rateKwh)} kWh · {currency === "CDF" ? money(value / rateUsd, "USD") : money(value * rateUsd, "CDF")}
+                      </span>
                     </label>
                   );
                 })}
               </div>
               <div className="mt-3">
-                <Label htmlFor={`${uid}-custom`} className="text-sm">{t("Autre montant (FC)")}</Label>
-                <Input id={`${uid}-custom`} inputMode="numeric" value={customAmount}
-                  onChange={event => { setCustomAmount(event.target.value.replace(/\D/g, "").slice(0, 7)); setErrors({}); }}
+                <Label htmlFor={`${uid}-custom`} className="text-sm">{currency === "CDF" ? t("Autre montant (FC)") : t("Autre montant (US$)")}</Label>
+                <Input id={`${uid}-custom`} inputMode={currency === "CDF" ? "numeric" : "decimal"} value={customAmount}
+                  onChange={event => { setCustomAmount(cleanAmount(event.target.value, currency)); setErrors({}); }}
                   aria-invalid={Boolean(errors.amount)} aria-describedby={errors.amount ? `${uid}-amount-error` : undefined}
-                  className="mt-1.5 h-12 text-base" placeholder={t("Ex. 15 000")} />
+                  className="mt-1.5 h-12 text-base" placeholder={currency === "CDF" ? t("Ex. 15 000") : t("Ex. 7,50")} />
                 {errors.amount && <p id={`${uid}-amount-error`} className="mt-1.5 text-xs font-medium text-red-600">{errors.amount}</p>}
               </div>
               <div className="mt-4 flex items-center justify-between gap-3">
@@ -494,7 +531,7 @@ export function RechargePanel({
             <form noValidate onSubmit={event => { event.preventDefault(); void pay(); }} className="mt-5 space-y-4">
               <dl className="divide-y divide-border rounded-xl border border-border text-sm">
                 {[
-                  [t("Montant"), isCard ? `${nf(usd)} US$ (${nf(effectiveAmount, 0)} FC)` : `${nf(effectiveAmount, 0)} FC`],
+                  [t("Montant"), isCard && currency === "CDF" ? `${charged} (${money(effectiveAmount, "CDF")})` : charged],
                   [t("Énergie créditée"), `≈ ${nf(kwh)} kWh`],
                   [t("Moyen de paiement"), isCard ? methodInfo.label : `${methodInfo.label} · ${phone}`],
                   [t("Destination"), t("Mon compteur")],
@@ -522,7 +559,7 @@ export function RechargePanel({
                 <Button type="button" variant="ghost" onClick={() => setStep(2)} className="min-h-11"><ArrowLeft className="mr-1 h-4 w-4" />{t("Retour")}</Button>
                 <Button type="submit" disabled={busy || Boolean(lockedUntil)} className="min-h-12 flex-1 bg-brand-blue text-base font-bold sm:flex-none sm:px-8">
                   {busy ? <Loader2 className="mr-2 h-5 w-5 animate-spin" /> : <ShieldCheck className="mr-2 h-5 w-5" />}
-                  {busy ? t("Envoi…") : isCard ? t("Payer {v} US$", { v: nf(usd) }) : t("Payer {v} FC", { v: nf(effectiveAmount, 0) })}
+                  {busy ? t("Envoi…") : t("Payer {v}", { v: charged })}
                 </Button>
               </div>
             </form>
@@ -534,17 +571,17 @@ export function RechargePanel({
       <div className="mt-6 border-t border-border pt-4">
         <button type="button" onClick={() => setTokenOpen(open => !open)} aria-expanded={tokenOpen} aria-controls={`${uid}-token`}
           className="flex min-h-11 w-full items-center justify-between gap-2 text-left text-sm font-semibold text-muted-foreground hover:text-foreground">
-          <span className="flex items-center gap-2"><KeyRound className="h-4 w-4" />{t("Mode secours : saisir un jeton de recharge")}</span>
+          <span className="flex items-center gap-2"><KeyRound className="h-4 w-4" />{t("Mode secours : taper un code de recharge")}</span>
           <ChevronDown className={`h-4 w-4 transition-transform ${tokenOpen ? "rotate-180" : ""}`} />
         </button>
         {tokenOpen && (
           <div id={`${uid}-token`} className="mt-2 space-y-2">
-            <p className="text-xs text-muted-foreground">{t("À utiliser seulement si le compteur n'a plus de réseau : le jeton signé (VSE.…) fourni par un agent débloque l'énergie, puis tout se réconcilie au retour du signal.")}</p>
+            <p className="text-xs text-muted-foreground">{t("À utiliser seulement si le compteur n'a pas reçu le crédit (coupure réseau) : tapez les 20 chiffres reçus par message après votre paiement ou achetés chez un revendeur. Chaque code ne crédite qu'une fois.")}</p>
             <div className="flex gap-2">
-              <Label htmlFor={`${uid}-token-input`} className="sr-only">{t("Jeton de recharge")}</Label>
-              <Input id={`${uid}-token-input`} value={tokenValue} onChange={event => setTokenValue(event.target.value)}
-                placeholder="VSE.…" className="h-11 font-mono" />
-              <Button type="button" disabled={tokenBusy || !tokenValue.trim()} onClick={applyToken} className="h-11 bg-slate-900 text-white hover:bg-slate-800">{t("Appliquer")}</Button>
+              <Label htmlFor={`${uid}-token-input`} className="sr-only">{t("Code de recharge (20 chiffres)")}</Label>
+              <Input id={`${uid}-token-input`} value={tokenValue} onChange={event => setTokenValue(formatKeypadInput(event.target.value))}
+                inputMode="numeric" autoComplete="off" placeholder="1234 5678 9012 3456 7890" className="h-11 font-mono tracking-wider" />
+              <Button type="button" disabled={tokenBusy || !isCompleteKeypadCode(tokenValue)} onClick={applyToken} className="h-11 bg-slate-900 text-white hover:bg-slate-800">{t("Appliquer")}</Button>
             </div>
             {tokenMessage && (
               <p role="status" className={`text-xs ${tokenMessage.ok ? "text-emerald-700 dark:text-emerald-400" : "text-red-600"}`}>{tokenMessage.text}</p>

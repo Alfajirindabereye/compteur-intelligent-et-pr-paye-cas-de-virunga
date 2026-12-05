@@ -2,11 +2,14 @@ import { jsxLocPlugin } from "@builder.io/vite-plugin-jsx-loc";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import path from "node:path";
+import { readFileSync } from "node:fs";
 import { defineConfig } from "vite";
 
 export default defineConfig(({ command }) => ({
   // jsxLoc (attributs data-loc = chemin des fichiers source) : développement seulement,
   // pour ne pas exposer l'arborescence du code dans le HTML de production.
+  // Numéro de version affiché dans l'interface : celui de package.json (source unique).
+  define: { __APP_VERSION__: JSON.stringify(process.env.npm_package_version ?? JSON.parse(readFileSync(path.resolve(import.meta.dirname, "package.json"), "utf8")).version) },
   plugins: [react(), tailwindcss(), ...(command === "serve" ? [jsxLocPlugin()] : [])],
   resolve: {
     alias: {

@@ -47,7 +47,7 @@ function TokenTicket() {
       </p>
       <p className="text-sm text-white/65">10 000 FC · N. ALFAJIRI</p>
       <div className="vse-auth-shine mt-4 rounded-2xl border border-dashed border-white/25 bg-black/25 px-3 py-2.5">
-        <p className="truncate font-mono text-xs tracking-wide text-sky-200">VSE.eyJtZXRlciI6IjE2OTg1…f3a9c1</p>
+        <p className="truncate font-mono text-xs tracking-wide text-sky-200">4821 0937 5512 8846 3071</p>
       </div>
       <div className="mt-4 flex items-center gap-2 text-xs text-white/70">
         <MessageCircle className="h-4 w-4 text-emerald-300" />
@@ -57,7 +57,7 @@ function TokenTicket() {
   );
 }
 
-function LiveMeter() {
+export function LiveMeter() {
   const bars = [38, 52, 44, 70, 62, 85, 58, 66, 48, 74, 90, 64];
   return (
     <div className="vse-auth-glass vse-auth-float w-full max-w-[340px] rounded-3xl p-5 text-white">

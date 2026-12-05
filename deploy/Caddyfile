@@ -1,0 +1,32 @@
+# Reverse-proxy HTTPS de Virunga Smart Energy (service « caddy » de docker-compose).
+#
+# Caddy obtient et RENOUVELLE SEUL le certificat SSL Let's Encrypt du domaine VSE_DOMAIN,
+# redirige http:// vers https://, et transmet HTTP + WebSocket (/ws/) à l'application.
+# Prérequis : un enregistrement DNS A (et AAAA si IPv6) de VSE_DOMAIN vers l'IP du serveur,
+# ports 80 et 443 ouverts dans le pare-feu.
+{
+	email {$VSE_ACME_EMAIL}
+}
+
+{$VSE_DOMAIN} {
+	encode zstd gzip
+
+	# Fichiers d'interface versionnés (nom avec empreinte) : cache long côté navigateur.
+	@assets path /assets/*
+	header @assets Cache-Control "public, max-age=31536000, immutable"
+
+	# Corps de requête bornés (pièces justificatives des revendeurs : 10 Mo max côté Django).
+	request_body {
+		max_size 12MB
+	}
+
+	reverse_proxy app:8000 {
+		# Le compteur et le navigateur voient la vraie IP cliente dans les journaux Django.
+		header_up X-Forwarded-Proto {scheme}
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

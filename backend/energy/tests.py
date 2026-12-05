@@ -614,7 +614,7 @@ class EnergyApiIntegrationTests(TestCase):
         issued = self.client.post("/api/recharges/manual/issue/", {"meter_id": "VSF-000001", "energy_kwh": 10}, format="json")
         self.assertEqual(issued.status_code, 201)
         token = issued.data["token"]
-        self.assertTrue(token.startswith("VSE."))
+        self.assertRegex(token, r"^\d{20}$")  # 20 chiffres, saisissables au clavier du compteur
         # Un abonné non-admin ne peut pas émettre
         self.client.force_authenticate(self.user)
         forbidden = self.client.post("/api/recharges/manual/issue/", {"meter_id": "VSF-000001", "energy_kwh": 10}, format="json")
@@ -633,11 +633,12 @@ class EnergyApiIntegrationTests(TestCase):
         self.client.force_authenticate(self.admin)
         issued = self.client.post("/api/recharges/manual/issue/", {"meter_id": "VSF-000001", "energy_kwh": 5}, format="json")
         token = issued.data["token"]
-        parts = token.split(".")
-        tampered = f"{parts[0]}.{parts[1]}.{'0' * 64}"
+        # Un chiffre mal tapé (ou modifié pour obtenir plus d'énergie) : code refusé.
+        tampered = token[:-1] + str((int(token[-1]) + 1) % 10)
         self.client.force_authenticate(self.user)
         response = self.client.post("/api/recharges/manual/apply/", {"token": tampered}, format="json")
         self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data["detail"], "Code de recharge invalide pour ce compteur.")
 
     def test_flutterwave_webhook_signature_and_idempotence(self):
         with patch.dict(os.environ, {"FLW_SECRET_HASH": "hash-test"}):

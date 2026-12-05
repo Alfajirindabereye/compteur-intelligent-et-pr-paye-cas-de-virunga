@@ -73,6 +73,12 @@ export type DjangoSnapshot = {
     status?: string;
     applied_at?: string | null;
     synced_at?: string;
+    /** Montant choisi par l'abonné et sa devise (paiement en ligne seulement). */
+    amount?: number | null;
+    currency?: "CDF" | "USD" | null;
+    /** Montant confirmé par le prestataire. */
+    paid_amount?: number | null;
+    paid_currency?: "CDF" | "USD" | null;
   }>;
   relay_command?: {
     id: number;
@@ -975,13 +981,16 @@ export async function askDjangoAssistant(
 export async function initiatePayment(
   accessToken: string,
   provider: "pawapay" | "flutterwave",
-  amountCdf: number,
+  amount: number,
+  currency: "CDF" | "USD",
   opts: { secretCode: string; phoneNumber?: string; network?: string }
 ) {
+  // Montant DANS LA DEVISE CHOISIE par l'abonné (FC ou US$), envoyé tel quel.
   // Le code secret valide l'achat ; il est vérifié côté serveur (jamais côté client).
   const body: Record<string, unknown> = {
     provider,
-    amount_cdf: amountCdf,
+    amount,
+    currency,
     secret_code: opts.secretCode,
   };
   if (opts?.phoneNumber) body.phone_number = opts.phoneNumber;
@@ -1005,6 +1014,9 @@ export async function initiatePayment(
     status?: string;
     accepted?: boolean;
     link?: string;
+    amount?: number;
+    currency?: "CDF" | "USD";
+    energy_kwh?: number;
     detail: string;
   }>(response);
 }

@@ -1,0 +1,129 @@
+# Guide utilisateur
+
+Virunga Smart Energy a trois espaces : **abonné** (`/`), **revendeur** (`/revendeur`) et
+**administrateur** (`/admin`). L'interface existe en français, anglais et swahili (bouton
+de langue en haut de page), en thème clair ou sombre.
+
+## 1. Abonné
+
+### Créer son compte (une seule fois)
+
+1. Sur la page d'accueil : **Espace Abonné** → **Créer mon compte**.
+2. Saisir le **code du compteur** (20 chiffres, sur la plaque du compteur ou la facture).
+3. Identité : nom, post-nom (facultatif), prénom.
+4. Adresse : ville ou territoire, quartier, avenue, numéro de parcelle.
+5. **Deux numéros WhatsApp** de responsables du foyer (ils doivent être différents) : ils
+   reçoivent les alertes et les tokens.
+6. Choisir un **code secret** de 8 caractères avec au moins une lettre, un chiffre et un
+   symbole (ex. `Kiv@2580`). Il ne sera plus jamais affiché : le retenir.
+
+### Se connecter
+
+**Espace Abonné** → nom, prénom et code secret. « Rester connecté » garde la session 30 jours
+sur cet appareil ; le décocher sur un téléphone partagé. Après **5 codes faux**, le compte
+est bloqué 15 minutes.
+
+Code oublié : se présenter en agence avec une pièce d'identité.
+
+### Le tableau de bord
+
+Le bandeau **Mon compteur**, en haut, donne l'essentiel :
+
+- **Solde disponible** en kWh, son équivalent en francs congolais et en dollars ;
+- **Niveau de crédit** et **autonomie** estimée au rythme de consommation actuel ;
+- état du **courant** (fourni ou coupé), de la **liaison** avec le compteur et du signal GSM ;
+- boutons **Recharger** et **Couper / Rétablir le courant**.
+
+Le menu de gauche (ou le bouton ☰ sur téléphone) ouvre les autres pages :
+
+| Page | Contenu |
+| --- | --- |
+| Temps réel | puissance, tension, courant ; commande du relais |
+| Consommation | jour, semaine, mois ; répartition par tranche horaire ; prévision |
+| Programme d'énergie | objectif de kWh et plafond de budget, avec alerte |
+| Historique | relevés jour par jour, rapport téléchargeable (CSV) |
+| Recharges | recharger, historique des recharges |
+| Factures | reçus PDF de chaque recharge |
+| Alertes | alertes en cours, à marquer comme lues |
+| Paramètres | e-mail, numéros WhatsApp, choix des notifications, message d'essai |
+
+### Recharger
+
+**Recharger**, choisir la devise — **francs (FC)** ou **dollars (US$)**, au choix de chacun —
+puis le montant (1 kWh = 2 500 FC = 1 US$), puis le moyen de paiement :
+
+- **Mobile money** (Airtel Money, Orange Money, M-Pesa) : saisir le montant, le numéro et le
+  réseau, confirmer avec le code secret, puis **valider le paiement sur son téléphone**
+  (message de l'opérateur). Le crédit arrive dès que l'opérateur confirme.
+- **Carte bancaire** (Visa, Mastercard) : saisir le montant, confirmer avec le code secret ;
+  une page sécurisée Flutterwave s'ouvre. Après paiement, une page confirme le crédit.
+- **Chez un revendeur agréé** : donner le code du compteur ; le token arrive par WhatsApp.
+
+Aucun crédit n'est ajouté tant que le prestataire n'a pas confirmé le paiement, et aucun
+montant n'est débité si le service ne répond pas (le message le dit ; réessayer quelques
+minutes plus tard).
+
+**Après chaque paiement confirmé**, un message « paiement reçu » part par e-mail, SMS et
+WhatsApp (même si les alertes sont coupées) : montant payé, kWh crédités, nouveau solde,
+référence, et un **code de secours**. Le crédit entre **de lui-même** dans le compteur ; le
+code ne sert que si le compteur ne l'a pas reçu (coupure réseau) : le saisir alors au
+clavier (*Recharger → Mode secours*). Ce crédit n'est compté qu'**une fois** : si le
+compteur l'a déjà reçu, le code est refusé ; s'il est saisi d'abord, rien n'est ajouté en
+double. L'historique des recharges affiche le montant payé, en FC ou en US$.
+
+### Alertes
+
+Une alerte part (tableau de bord, WhatsApp, e-mail selon vos choix) quand le crédit descend
+à **15 %, 10 %, 5 %, 3 % puis 1 %** de la dernière recharge, si le compteur ne communique
+plus, ou en cas de consommation anormale. Le courant est coupé automatiquement à 0 kWh et
+rétabli après la recharge suivante.
+
+### Couper le courant à distance
+
+**Couper le courant** puis confirmer : le compteur exécute l'ordre en quelques secondes. Le
+courant reste coupé jusqu'à **Rétablir le courant**. Le solde, lui, n'est pas consommé.
+
+## 2. Revendeur
+
+### Devenir revendeur
+
+`/revendeur` → **Créer mon compte**, en 4 étapes : **Identité** ; **Commerce** (nom de la
+boutique et **document de l'activité** — registre de commerce ou patente, obligatoire) ;
+**Emplacement** (adresse, photo du point de vente et position GPS, facultatives) ;
+**Code secret**. Le compte reste **en attente** jusqu'à la
+vérification par Virunga Smart Energy ; une notification annonce la décision.
+
+### Vendre du crédit
+
+1. Se connecter (nom, prénom, code secret).
+2. **Vendre** : code du compteur du client (20 chiffres), montant, numéro WhatsApp du client.
+3. Le token signé s'affiche et part sur le WhatsApp du client. Le crédit est appliqué au
+   compteur à sa prochaine communication.
+
+Le tableau de bord montre le total du jour, le nombre de ventes et l'historique complet
+(**Voir les ventes plus anciennes**).
+
+## 3. Administrateur
+
+Connexion sur `/admin` avec un compte créé par `createsuperuser`. Après 5 mots de passe
+faux, le compte est bloqué 15 minutes.
+
+| Tâche | Où |
+| --- | --- |
+| Superviser compteurs, alertes, communications | `/admin`, tableau de bord |
+| Vérifier un revendeur (document, photo, GPS) puis approuver ou refuser | `/admin` → Revendeurs (les dossiers en attente sont en tête) |
+| Publier un avis de coupure ou de maintenance | `/admin` → avis : saisir les faits, « Rédiger l'avis avec l'agent IA », relire, choisir le secteur, « Valider et publier » |
+| Suivre les envois e-mail / SMS / WhatsApp | `/gestion/` → Notification logs (lecture seule) |
+| Données de référence (secteurs, actualités, plans d'énergie) | `/gestion/` (back-office Django) |
+
+Le solde d'un compteur ne se modifie jamais à la main : toute énergie entre par une recharge
+tracée (paiement, revendeur ou token manuel).
+
+## 4. Questions fréquentes
+
+| Question | Réponse |
+| --- | --- |
+| J'ai payé mais le solde n'a pas bougé | Le crédit est ajouté dès la confirmation du prestataire, puis livré au compteur à sa prochaine communication (moins d'une minute). Vérifier la page Recharges. |
+| « Compteur hors ligne » | Le compteur n'a pas communiqué depuis 2 minutes (réseau GSM). Il garde ses mesures et les renvoie au retour du réseau ; rien n'est perdu. |
+| Le courant est coupé alors que j'ai du crédit | Un isolement a été demandé depuis l'application : **Rétablir le courant**. |
+| Je n'ai pas reçu de WhatsApp | Paramètres → vérifier les numéros, puis « Envoyer un message d'essai ». |

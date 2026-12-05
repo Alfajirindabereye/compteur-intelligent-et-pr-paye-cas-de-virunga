@@ -10,6 +10,7 @@ from django.contrib.auth import authenticate
 from django.db import IntegrityError, OperationalError, transaction
 from django.db.models import Count, Q
 from django.http import HttpResponse
+from django.core.cache import cache
 from django.utils import timezone
 from rest_framework import status, viewsets
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -75,6 +76,7 @@ from .services import (
     PLAN_MAX_PER_METER,
     USD_PER_KWH,
     apply_recharge,
+    backup_token_problem,
     assistant_answer,
     assistant_system_prompt,
     check_heartbeats,
@@ -525,13 +527,18 @@ class ManualTokenIssueView(APIView):
         return Response({"token": token, "payload": payload, "message": "Token à transmettre au client pour saisie au clavier du compteur."}, status=status.HTTP_201_CREATED)
 
 
-class ManualTokenApplyView(APIView):
-    """Scénario B — saisie du token (simulation du clavier du compteur).
+KEYPAD_MAX_FAILURES = 5
+KEYPAD_LOCK_SECONDS = 15 * 60
 
-    Le compteur physique vérifie la signature HMAC localement (sans internet),
+
+class ManualTokenApplyView(APIView):
+    """Scénario B — saisie du code de recharge de 20 chiffres (simulation du clavier du compteur).
+
+    Le compteur physique vérifie le code localement avec sa clé (sans internet),
     applique le crédit immédiatement, puis envoie l'événement au backend qui
     réconcilie le solde officiel (source=SAISIE_MANUELLE). Ici, le backend joue
-    ce rôle : vérification HMAC + anti-rejeu de séquence + application.
+    ce rôle : vérification + anti-rejeu de séquence + application. Comme un vrai
+    clavier, il se bloque 15 min après 5 codes faux (pas d'essais au hasard).
     """
 
     permission_classes = [IsSubscriber]
@@ -541,9 +548,16 @@ class ManualTokenApplyView(APIView):
         serializer.is_valid(raise_exception=True)
         meter = require_subscriber_meter(request)
 
-        payload, error = parse_manual_token(serializer.validated_data["token"])
+        failures_key = f"keypad-failures:{meter.pk}"
+        if cache.get(failures_key, 0) >= KEYPAD_MAX_FAILURES:
+            return Response({"detail": "Trop de codes faux : clavier bloqué 15 minutes.", "code": "keypad_locked",
+                             "retry_after": KEYPAD_LOCK_SECONDS}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+        payload, error = parse_manual_token(serializer.validated_data["token"], meter)
         if error:
-            return Response({"detail": error}, status=status.HTTP_400_BAD_REQUEST)
+            failures = cache.get(failures_key, 0) + 1
+            cache.set(failures_key, failures, KEYPAD_LOCK_SECONDS)
+            remaining = max(0, KEYPAD_MAX_FAILURES - failures)
+            return Response({"detail": error, "remaining_attempts": remaining}, status=status.HTTP_400_BAD_REQUEST)
         if payload.get("meter_id") != meter.meter_id:
             return Response({"detail": "Ce token ne correspond pas à votre compteur."}, status=status.HTTP_409_CONFLICT)
         if not isinstance(payload.get("sequence"), int):
@@ -552,8 +566,10 @@ class ManualTokenApplyView(APIView):
         with transaction.atomic():
             locked_meter = Meter.objects.select_for_update().get(pk=meter.pk)
             record = locked_meter.manual_tokens.filter(sequence=payload["sequence"]).first()
-            if record is None:
-                return Response({"detail": "Token inconnu en base (séquence non émise)."}, status=status.HTTP_409_CONFLICT)
+            if record is None or (record.token.isdigit() and record.energy_kwh != Decimal(str(payload["energy_kwh"]))):
+                return Response({"detail": "Code de recharge inconnu (jamais émis pour ce compteur)."},
+                                status=status.HTTP_409_CONFLICT)
+            cache.delete(failures_key)
             if record.used_at is not None:
                 # Anti-fraude : la tentative de réutilisation est tracée et signalée
                 # (abonné + supervision), pas seulement refusée.
@@ -563,8 +579,22 @@ class ManualTokenApplyView(APIView):
                             f"{timezone.localtime(record.used_at):%d/%m/%Y à %H:%M}). Aucun crédit ajouté.",
                 )
                 return Response({"detail": "Token déjà utilisé (anti-rejeu) : tentative enregistrée."}, status=status.HTTP_409_CONFLICT)
+            problem = backup_token_problem(record)
+            if problem:
+                return Response({"detail": problem, "code": "already_delivered"}, status=status.HTTP_409_CONFLICT)
             record.used_at = timezone.now()
             record.save(update_fields=["used_at"])
+            if record.recharge_id is not None:
+                # Code de secours d'un paiement en ligne : ce crédit est DÉJÀ compté dans le solde
+                # officiel. Rien n'est ajouté ; le compteur applique la recharge une seule fois,
+                # par son identifiant (accusé ``credit_acks``), qu'elle arrive par le réseau ou au clavier.
+                locked_meter.refresh_from_db()
+                return Response({
+                    "applied": True, "backup": True, "recharge_id": record.recharge_id, "source": Recharge.SOURCE_APP,
+                    "energy_kwh": float(record.energy_kwh), "balance_kwh": float(locked_meter.balance_kwh),
+                    "applied_at": record.used_at.isoformat(), "relay_status": locked_meter.relay_status,
+                    "detail": "Code de secours accepté : ces kWh de votre paiement sont comptés une seule fois.",
+                }, status=status.HTTP_202_ACCEPTED)
             # Même transaction que le marquage : un échec du crédit ne « brûle » pas le token.
             # L'énergie créditée est celle enregistrée à l'émission, pas celle relue du token.
             recharge = apply_recharge(locked_meter, Recharge.SOURCE_MANUAL, record.energy_kwh, record.used_at, provider_reference=f"token-seq-{record.sequence}", notify=False)
@@ -581,6 +611,17 @@ class ManualTokenApplyView(APIView):
             "synced_at": recharge.synced_at.isoformat(),
             "relay_status": meter.relay_status,
         }, status=status.HTTP_202_ACCEPTED)
+
+
+def _amount_fields(recharge: Recharge) -> dict:
+    """Énergie, montant choisi (et sa devise) et montant confirmé par le prestataire."""
+    return {
+        "energy_kwh": float(recharge.energy_kwh),
+        "amount": float(recharge.amount) if recharge.amount is not None else None,
+        "currency": recharge.currency or None,
+        "paid_amount": float(recharge.paid_amount) if recharge.paid_amount is not None else None,
+        "paid_currency": recharge.paid_currency or None,
+    }
 
 
 class PaymentInitiateView(APIView):
@@ -621,12 +662,15 @@ class PaymentInitiateView(APIView):
         return self._flutterwave(request, meter, data)
 
     @staticmethod
-    def _pending_recharge(meter, amount_cdf, reference) -> Recharge:
-        # Arrondi vers le bas : l'énergie créditée ne dépasse jamais le montant payé.
-        energy_kwh = (Decimal(amount_cdf) / CDF_PER_KWH).quantize(Decimal("0.001"), rounding=ROUND_DOWN)
+    def _pending_recharge(meter, amount, currency, reference) -> Recharge:
+        # L'énergie est fixée ICI, d'après le montant choisi, et ne change plus ensuite ;
+        # arrondi vers le bas : elle ne dépasse jamais le montant payé.
+        rate = CDF_PER_KWH if currency == "CDF" else USD_PER_KWH
+        energy_kwh = (Decimal(amount) / rate).quantize(Decimal("0.001"), rounding=ROUND_DOWN)
         return Recharge.objects.create(
             meter=meter, source=Recharge.SOURCE_APP, energy_kwh=energy_kwh,
             status=Recharge.STATUS_PENDING, applied_at=None, provider_reference=reference,
+            amount=amount, currency=currency,
         )
 
     def _pawapay(self, meter, data) -> Response:
@@ -638,11 +682,12 @@ class PaymentInitiateView(APIView):
             return Response({"phone_number": ["Numéro mobile money invalide (format RDC : 243 + 9 chiffres)."],
                              "detail": "Numéro de téléphone mobile money invalide (format RDC attendu : 243 + 9 chiffres)."},
                             status=status.HTTP_400_BAD_REQUEST)
-        network = data.get("network") or payments.PAWAPAY_RDC_PROVIDERS[0]
+        network = data["network"]
         # PawaPay impose un depositId au format UUID.
-        recharge = self._pending_recharge(meter, data["amount_cdf"], str(uuid.uuid4()))
+        recharge = self._pending_recharge(meter, data["amount"], data["currency"], str(uuid.uuid4()))
         try:
-            status_code, body = payments.request_pawapay_deposit(recharge.provider_reference, data["amount_cdf"], phone, network)
+            status_code, body = payments.request_pawapay_deposit(recharge.provider_reference, data["amount"], data["currency"],
+                                                                 phone, network)
         except Exception:  # réseau, DNS, délai dépassé, réponse illisible
             logger.exception("Appel PawaPay impossible (dépôt %s)", recharge.provider_reference)
             return self._fail(recharge, "Le service de paiement mobile money ne répond pas. Aucun montant n'a été débité ; "
@@ -657,7 +702,7 @@ class PaymentInitiateView(APIView):
                               status.HTTP_502_BAD_GATEWAY)
         return Response({
             "provider": "pawapay", "deposit_id": recharge.provider_reference, "http_status": status_code,
-            "status": deposit_status, "accepted": True,
+            "status": deposit_status, "accepted": True, **_amount_fields(recharge),
             "detail": "Demande de dépôt mobile money envoyée. Autorisez le paiement sur VOTRE téléphone (prompt USSD de l'opérateur).",
         }, status=status.HTTP_202_ACCEPTED)
 
@@ -675,11 +720,14 @@ class PaymentInitiateView(APIView):
                     "name": f"{meter.subscriber_first_name} {meter.subscriber_last_name}".strip()}
         if data.get("phone_number"):
             customer["phonenumber"] = data["phone_number"]
-        recharge = self._pending_recharge(meter, data["amount_cdf"], f"VSE-{meter.meter_id}-{uuid.uuid4().hex[:12]}")
+        recharge = self._pending_recharge(meter, data["amount"], data["currency"], f"VSE-{meter.meter_id}-{uuid.uuid4().hex[:12]}")
         redirect_url = os.getenv("FLUTTERWAVE_REDIRECT_URL", "") or request.build_absolute_uri("/api/payments/flutterwave/verify/")
         try:
             status_code, body = payments.create_flutterwave_checkout(
-                recharge.provider_reference, Decimal(data["amount_cdf"]) / CDF_PER_USD, customer, redirect_url)
+                # La carte est toujours débitée en US$ : un montant choisi en FC est converti au taux officiel.
+                recharge.provider_reference,
+                data["amount"] if data["currency"] == "USD" else Decimal(data["amount"]) / CDF_PER_USD,
+                customer, redirect_url)
         except Exception:  # réseau, DNS, délai dépassé, réponse illisible
             logger.exception("Appel Flutterwave impossible (référence %s)", recharge.provider_reference)
             return self._fail(recharge, "Le service de paiement par carte ne répond pas. Aucun montant n'a été débité ; "
@@ -691,7 +739,7 @@ class PaymentInitiateView(APIView):
                               status.HTTP_502_BAD_GATEWAY)
         return Response({
             "provider": "flutterwave", "tx_ref": recharge.provider_reference, "http_status": status_code,
-            "status": body.get("status"), "link": link,
+            "status": body.get("status"), "link": link, **_amount_fields(recharge),
             "detail": "Complétez le paiement sur la page sécurisée Flutterwave ; le crédit sera ajouté après confirmation.",
         }, status=status.HTTP_202_ACCEPTED)
 
@@ -1121,9 +1169,9 @@ class DashboardViewSet(viewsets.ViewSet):
                        "limit_kwh": float(budget.limit_kwh) if budget else 0},
             "energy_plans": energy_plan_states(meter),
             "recharges": [
-                {"id": str(recharge.id), "source": recharge.source, "energy_kwh": float(recharge.energy_kwh), "status": recharge.status,
+                {"id": str(recharge.id), "source": recharge.source, "status": recharge.status,
                  "applied_at": recharge.applied_at.isoformat() if recharge.applied_at else None,
-                 "synced_at": recharge.synced_at.isoformat()}
+                 "synced_at": recharge.synced_at.isoformat(), **_amount_fields(recharge)}
                 for recharge in meter.recharges.filter(status=Recharge.STATUS_APPLIED).order_by("-applied_at")[:10]
             ],
             "alerts": [

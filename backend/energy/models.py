@@ -257,6 +257,14 @@ class Recharge(models.Model):
     # Tant qu'il est nul, le solde local du compteur n'inclut pas encore cette recharge.
     delivered_at = models.DateTimeField(null=True, blank=True)
     provider_reference = models.CharField(max_length=128, blank=True, db_index=True)
+    # Paiement en ligne : montant et devise CHOISIS par l'abonné (FC ou US$), puis montant et
+    # devise CONFIRMÉS par le prestataire. Traçabilité complète en cas de contestation ; vides
+    # pour les recharges qui ne viennent pas d'un paiement en ligne.
+    CURRENCY_CHOICES = [("CDF", "Franc congolais"), ("USD", "Dollar américain")]
+    amount = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    currency = models.CharField(max_length=3, choices=CURRENCY_CHOICES, blank=True, default="")
+    paid_amount = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    paid_currency = models.CharField(max_length=3, choices=CURRENCY_CHOICES, blank=True, default="")
 
     class Meta:
         indexes = [models.Index(fields=["meter", "status", "applied_at"], name="recharge_meter_status_idx")]
@@ -269,6 +277,13 @@ class Recharge(models.Model):
             models.CheckConstraint(condition=in_choices("source", ["APP_PAIEMENT", "SAISIE_MANUELLE"]), name="recharge_source_valid"),
             # Une recharge appliquée porte toujours sa date d'application.
             models.CheckConstraint(condition=~Q(status="APPLIED") | Q(applied_at__isnull=False), name="recharge_applied_has_date"),
+            # Un montant a toujours une devise (et réciproquement), et il est positif.
+            models.CheckConstraint(condition=in_choices("currency", ["", "CDF", "USD"]), name="recharge_currency_valid"),
+            models.CheckConstraint(condition=in_choices("paid_currency", ["", "CDF", "USD"]), name="recharge_paid_currency_valid"),
+            models.CheckConstraint(condition=(Q(amount__isnull=True) & Q(currency=""))
+                                   | (Q(amount__gt=0) & ~Q(currency="")), name="recharge_amount_has_currency"),
+            models.CheckConstraint(condition=(Q(paid_amount__isnull=True) & Q(paid_currency=""))
+                                   | (Q(paid_amount__gte=0) & ~Q(paid_currency="")), name="recharge_paid_amount_has_currency"),
         ]
 
 
@@ -280,6 +295,11 @@ class ManualToken(models.Model):
     energy_kwh = models.DecimalField(max_digits=14, decimal_places=3)
     issued_at = models.DateTimeField()
     used_at = models.DateTimeField(null=True, blank=True)
+    # Code de SECOURS d'un paiement en ligne : le même crédit que la recharge liée, à saisir au
+    # clavier si le compteur ne le reçoit pas (coupure réseau). Un seul des deux chemins crédite
+    # le compteur : jamais le crédit automatique ET le code.
+    recharge = models.OneToOneField("Recharge", on_delete=models.PROTECT, null=True, blank=True,
+                                    related_name="backup_token")
 
     class Meta:
         constraints = [

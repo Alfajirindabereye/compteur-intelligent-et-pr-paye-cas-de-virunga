@@ -1,5 +1,6 @@
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
+import { readFileSync } from "node:fs";
 import path from "path";
 
 const templateRoot = path.resolve(import.meta.dirname);
@@ -10,6 +11,7 @@ export default defineConfig({
   // automatique) : sans ce greffon, un composant sans « import React »
   // échoue sous Vitest alors qu'il se construit correctement.
   plugins: [react()],
+  define: { __APP_VERSION__: JSON.stringify(JSON.parse(readFileSync(path.resolve(templateRoot, "package.json"), "utf8")).version) },
   resolve: {
     alias: {
       "@": path.resolve(templateRoot, "client", "src"),

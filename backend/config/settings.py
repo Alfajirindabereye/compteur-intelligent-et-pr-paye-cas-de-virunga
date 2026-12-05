@@ -37,6 +37,12 @@ if PRODUCTION and (not ALLOWED_HOSTS or "*" in ALLOWED_HOSTS):
     if os.getenv("DJANGO_ALLOW_ANY_HOST") != "true":
         warnings.warn("DJANGO_ALLOWED_HOSTS n'est pas défini : seul l'accès local est autorisé.")
         ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
+# Le contrôle de santé de Docker appelle http://127.0.0.1:8000 depuis le conteneur même :
+# sans ces hôtes, il recevait 400 et le conteneur restait « unhealthy ». Le port 8000 n'est
+# pas publié (seul le reverse-proxy y accède, avec l'en-tête Host du vrai domaine).
+for _internal in ("127.0.0.1", "localhost"):
+    if "*" not in ALLOWED_HOSTS and _internal not in ALLOWED_HOSTS:
+        ALLOWED_HOSTS.append(_internal)
 CSRF_TRUSTED_ORIGINS = [o.strip() for o in os.getenv("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",") if o.strip()]
 
 # Derrière un reverse-proxy TLS (Nginx), `request.is_secure()` doit refléter le
@@ -242,10 +248,14 @@ else:
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
-    "formatters": {"standard": {"format": "%(asctime)s %(levelname)s %(name)s : %(message)s"}},
+    "formatters": {"standard": {"format": "%(asctime)s %(levelname)s %(name)s [%(process)d] : %(message)s"}},
     "handlers": {"console": {"class": "logging.StreamHandler", "formatter": "standard"}},
     "root": {"handlers": ["console"], "level": os.getenv("DJANGO_LOG_LEVEL", "INFO")},
-    "loggers": {"django.request": {"handlers": ["console"], "level": "WARNING", "propagate": False}},
+    "loggers": {
+        "django.request": {"handlers": ["console"], "level": "WARNING", "propagate": False},
+        "django.security": {"handlers": ["console"], "level": "WARNING", "propagate": False},
+        "daphne": {"handlers": ["console"], "level": "WARNING", "propagate": False},
+    },
 }
 
 REST_FRAMEWORK = {
@@ -282,7 +292,7 @@ SPECTACULAR_SETTINGS = {
     "TITLE": "Virunga Smart Energy — API",
     "DESCRIPTION": "API du prototype académique de compteur prépayé (TFC). "
                    "Authentification : JWT Bearer ; télémétrie : HTTPS POST signé HMAC-SHA256.",
-    "VERSION": "1.0.0",
+    "VERSION": __import__("energy.version", fromlist=["__version__"]).__version__,
     "SERVE_INCLUDE_SCHEMA": False,
     "COMPONENT_SPLIT_REQUEST": True,
 }

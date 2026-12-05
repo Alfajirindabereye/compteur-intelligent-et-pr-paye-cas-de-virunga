@@ -5,6 +5,7 @@ l'application répond ET si la base de données est joignable. Ne révèle
 aucune donnée d'abonné ni de configuration secrète.
 """
 
+import os
 from datetime import timedelta
 
 from django.db import connection
@@ -16,7 +17,22 @@ from rest_framework.views import APIView
 from .pagination import paginate
 from .permissions import IsAdministrator
 
-VERSION = "1.0.0"
+from .version import __version__ as VERSION
+
+
+def _realtime_status() -> str:
+    """Redis (temps réel, limites d'essais partagées) : « ok », « indisponible » ou « local »
+    (pas de Redis : un seul processus, acceptable en développement seulement)."""
+    url = os.getenv("REDIS_URL", "")
+    if not url:
+        return "local"
+    try:
+        import redis
+
+        redis.Redis.from_url(url, socket_connect_timeout=2, socket_timeout=2).ping()
+        return "ok"
+    except Exception:  # Redis arrêté ou injoignable : l'hébergeur doit le savoir
+        return "indisponible"
 
 
 class HealthView(APIView):
@@ -31,9 +47,10 @@ class HealthView(APIView):
                 cursor.fetchone()
         except Exception:  # base injoignable : l'hébergeur doit le savoir
             database = "indisponible"
-        healthy = database == "ok"
+        realtime = _realtime_status()
+        healthy = database == "ok" and realtime != "indisponible"
         return Response(
-            {"status": "ok" if healthy else "degrade", "database": database,
+            {"status": "ok" if healthy else "degrade", "database": database, "realtime": realtime,
              "version": VERSION, "time": timezone.now()},
             status=200 if healthy else 503,
         )

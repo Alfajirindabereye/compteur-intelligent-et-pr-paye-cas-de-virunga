@@ -4,6 +4,13 @@ Application web développée dans le cadre de mon Travail de Fin de Cycle (TFC) 
 
 Simulation académique indépendante : aucun compteur physique n'est requis, un simulateur logiciel emprunte le même pipeline qu'un compteur ESP32 + GSM.
 
+## 📚 Documentation
+
+Installation, exploitation (hébergement, HTTPS, journaux, supervision, sauvegarde,
+mise à jour, retour à une version stable), guide utilisateur, remise des accès,
+documentation technique et tests : **[docs/](docs/README.md)**. Historique des versions :
+[CHANGELOG.md](CHANGELOG.md).
+
 ## 🚀 Technologies utilisées
 * **Backend :** Django 5.2 / Django REST Framework / Django Channels (Python 3.11 à 3.14)
 * **Frontend :** TypeScript / React 19 / Vite / Tailwind
@@ -85,10 +92,12 @@ pnpm build        # produit dist/public, servi ensuite par Django sur /
 
 ```bash
 cd backend
-set DJANGO_TESTING=true && .venv\Scripts\python manage.py test energy     # backend complet
-cd ..
-pnpm check && pnpm test                                                    # typage + Vitest
+.venv\Scripts\python run_tests.py                # tout : backend + interface
+.venv\Scripts\python run_tests.py appareils      # unitaires, api, integration, appareils, securite, hebergement, frontend
+.venv\Scripts\python run_tests.py --coverage     # avec la couverture du backend
 ```
+
+Détail des catégories : [docs/TESTS.md](docs/TESTS.md).
 
 ## Limites connues
 
@@ -208,15 +217,19 @@ arrêter le serveur et le simulateur pendant la restauration.
 
 ## Mise en production
 
-1. Copier `backend/.env.example` en `backend/.env` et remplir la section PRODUCTION
-   (`DJANGO_DEBUG=false`, `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`, `DJANGO_HTTPS=true`,
-   clés PawaPay / Flutterwave / Twilio / WhatsApp / Gmail). Créer un `.env` à la racine avec
-   `POSTGRES_PASSWORD=…`.
-2. `docker compose up -d --build` : application, PostgreSQL 16, Redis 7 et balayage des
-   alertes de crédit toutes les 5 minutes, sauvegarde quotidienne vérifiée. Placer un
-   reverse-proxy TLS devant le port 8000.
+Procédure complète : [docs/INSTALLATION.md](docs/INSTALLATION.md) ; exploitation
+courante : [docs/EXPLOITATION.md](docs/EXPLOITATION.md).
+
+1. `.env` à la racine (modèle `.env.production.example`) : `POSTGRES_PASSWORD`,
+   `VSE_DOMAIN` (domaine dont le DNS pointe vers le serveur), `VSE_ACME_EMAIL`,
+   `VSE_VERSION`. Copier `backend/.env.example` en `backend/.env` et remplir la section
+   PRODUCTION (`DJANGO_SECRET_KEY`, clés PawaPay / Flutterwave / Twilio / WhatsApp / Gmail).
+2. `docker compose up -d --build` : HTTPS par Caddy (certificat Let's Encrypt obtenu et
+   renouvelé automatiquement), application, PostgreSQL 16, Redis 7, balayage des alertes
+   toutes les 5 minutes, sauvegarde quotidienne vérifiée. Le port applicatif n'est pas
+   publié ; les journaux Docker sont bornés.
 3. **Supprimer les comptes de démonstration** (leurs codes secrets sont publics) :
    `docker compose exec app python manage.py purge_demo --confirm`.
 4. Créer l'administrateur : `docker compose exec app python manage.py createsuperuser`.
 5. Vérifier : `docker compose exec app python manage.py check --deploy` (aucune erreur) et
-   `GET /api/health/` → `{"status": "ok", "database": "ok"}`.
+   `GET /api/health/` → `{"status": "ok", "database": "ok", "realtime": "ok", …}`.

@@ -29,16 +29,21 @@ class TokenKeySeparationTests(TestCase):
 
     @patch.dict(os.environ, {"VIRUNGA_IOT_HMAC_SECRET": "cle-iot-copiee-dans-chaque-compteur-0123456789"})
     def test_iot_key_cannot_forge_a_recharge_token(self):
+        from . import keypad_token
+
         token, _ = issue_manual_token(self.meter, Decimal("5"))
-        payload, error = parse_manual_token(token)
+        payload, error = parse_manual_token(token, self.meter)
         self.assertIsNone(error)
-        self.assertEqual(payload["meter_id"], self.meter.meter_id)
-        # Un attaquant qui a extrait la clé IoT d'un compteur fabrique un token de 500 kWh…
-        forged_payload = {**payload, "energy_kwh": 500.0, "sequence": 99}
-        body = base64.urlsafe_b64encode(canonical_json(forged_payload)).decode("ascii").rstrip("=")
-        forged = f"VSE.{body}.{sign_body(body.encode())}"
-        # …il est refusé : les tokens sont signés avec une clé que seul le serveur connaît.
-        self.assertEqual(parse_manual_token(forged), (None, "Signature HMAC du token invalide."))
+        self.assertEqual((payload["meter_id"], payload["energy_kwh"]), (self.meter.meter_id, 5.0))
+        # Un attaquant qui a extrait la clé IoT d'un compteur fabrique un code de 500 kWh…
+        iot_key = os.environ["VIRUNGA_IOT_HMAC_SECRET"]
+        forged = keypad_token.encode(keypad_token.meter_key(iot_key, self.meter.meter_id), 99, 500)
+        # …il est refusé : les codes sont dérivés d'une clé que seul le serveur connaît.
+        self.assertEqual(parse_manual_token(forged, self.meter), (None, "Code de recharge invalide pour ce compteur."))
+        # Ancien format (tokens vendus avant 1.1.0) : la signature IoT est refusée aussi.
+        body = base64.urlsafe_b64encode(canonical_json({**payload, "energy_kwh": 500.0})).decode("ascii").rstrip("=")
+        self.assertEqual(parse_manual_token(f"VSE.{body}.{sign_body(body.encode())}"),
+                         (None, "Signature HMAC du token invalide."))
 
 
 @override_settings(CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}})

@@ -318,11 +318,20 @@ class ManualTokenApplySerializer(serializers.Serializer):
     token = serializers.CharField(max_length=256)
 
 
+# Bornes d'un paiement en ligne, par devise (le maximum US$ équivaut au maximum FC au taux 2 500).
+PAYMENT_BOUNDS = {"CDF": (Decimal("100"), MAX_AMOUNT_CDF), "USD": (Decimal("0.10"), MAX_AMOUNT_CDF / Decimal("2500"))}
+
+
 class PaymentInitiateSerializer(serializers.Serializer):
     provider = serializers.ChoiceField(choices=["pawapay", "flutterwave"])
     # Achat validé par le code secret de l'abonné (cahier des charges §3.2), vérifié côté serveur.
     secret_code = login_secret_field()
+    # Montant dans la devise choisie par l'abonné : francs congolais (CDF) ou dollars (USD).
+    amount = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0.01"), required=False)
+    currency = serializers.ChoiceField(choices=["CDF", "USD"], default="CDF")
+    # Ancien champ (montant en FC), encore accepté : équivaut à amount + currency=CDF.
     amount_cdf = serializers.DecimalField(max_digits=14, decimal_places=0, min_value=Decimal("100"), max_value=MAX_AMOUNT_CDF,
+                                          required=False,
                                           error_messages={"min_value": "Montant minimum : 100 CDF.",
                                                           "max_value": "Montant maximum : 5 000 000 CDF par paiement."})
     # Pour PawaPay (mobile money) : numéro de téléphone de l'abonné + réseau choisi (Airtel/Orange/Vodacom).
@@ -339,11 +348,29 @@ class PaymentInitiateSerializer(serializers.Serializer):
     )
 
     def validate(self, attrs):
+        from .payments import display_amount, pawapay_amount_problem
+
         attrs = super().validate(attrs)
+        if attrs.get("amount") is None:
+            if attrs.get("amount_cdf") is None:
+                raise serializers.ValidationError({"amount": "Indiquez le montant à payer."})
+            attrs["amount"], attrs["currency"] = attrs["amount_cdf"], "CDF"
+        amount, currency = attrs["amount"], attrs["currency"]
+        low, high = PAYMENT_BOUNDS[currency]
+        if amount < low or amount > high:
+            raise serializers.ValidationError({"amount": f"Montant entre {display_amount(low, currency)} et "
+                                                         f"{display_amount(high, currency)} par paiement."})
+        if currency == "CDF" and amount != amount.to_integral_value():
+            raise serializers.ValidationError({"amount": "Un paiement en francs congolais se fait sans centimes."})
         if attrs.get("provider") == "pawapay":
             phone = (attrs.get("phone_number") or "").strip()
             if not phone:
                 raise serializers.ValidationError({"phone_number": "Numéro mobile money requis pour un paiement PawaPay."})
+            if not attrs.get("network"):
+                raise serializers.ValidationError({"network": "Choisissez le réseau mobile money."})
+            problem = pawapay_amount_problem(amount, currency, attrs["network"])
+            if problem:
+                raise serializers.ValidationError({"amount": problem})
         return attrs
 
 

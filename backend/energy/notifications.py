@@ -24,6 +24,7 @@ import json
 import logging
 import os
 import re
+from decimal import Decimal
 import smtplib
 import socket
 from concurrent.futures import ThreadPoolExecutor
@@ -33,6 +34,8 @@ import urllib.parse
 import urllib.request
 
 from django import db
+
+from . import keypad_token
 from django.conf import settings
 from django.core.mail import EmailMessage
 from django.core.mail.message import make_msgid
@@ -409,6 +412,48 @@ def alert_message(meter, alert) -> tuple[str, str]:
         "Virunga Smart Energy"
     )
     return subject, body
+
+
+def payment_receipt_message(recharge, token: str) -> tuple[str, str]:
+    """Confirmation de paiement : montant, énergie, nouveau solde et code de secours."""
+    from .payments import PAWAPAY_PROVIDER_LABELS, display_amount
+
+    meter = recharge.meter
+    name = f"{meter.subscriber_first_name} {meter.subscriber_last_name}".strip() or "abonné"
+    code = meter.subscriber_code or meter.meter_id
+    if recharge.amount is not None:
+        paid = display_amount(recharge.paid_amount if recharge.paid_amount is not None else recharge.amount,
+                              recharge.paid_currency or recharge.currency)
+        line = f"Nous avons bien reçu votre paiement de {paid}."
+    else:
+        line = "Nous avons bien reçu votre paiement."
+    subject = f"Virunga Smart Energy — paiement reçu (compteur {code})"
+    body = (
+        f"Bonjour {name},\n{line}\n"
+        f"+{recharge.energy_kwh.normalize():f} kWh crédités sur le compteur {code} ; nouveau solde : "
+        f"{meter.balance_kwh.quantize(Decimal('0.01'))} kWh. Le compteur reçoit le crédit automatiquement.\n"
+        f"Code de secours, seulement si le compteur ne l'a pas reçu (coupure réseau) — à saisir au clavier, "
+        f"valable une fois (20 chiffres) :\n{keypad_token.group(token)}\n"
+        f"Référence : {recharge.provider_reference}\n"
+        "Virunga Smart Energy"
+    )
+    return subject, body
+
+
+def dispatch_payment_receipt(recharge_id: int, token: str) -> None:
+    """Envoie la confirmation de paiement (e-mail, SMS, WhatsApp) en tâche de fond.
+
+    Message transactionnel : il part même si l'abonné a coupé les ALERTES (comme un token).
+    """
+    from .models import Recharge
+
+    def run():
+        recharge = Recharge.objects.select_related("meter").get(pk=recharge_id)
+        results = send_notification(recharge.meter, *payment_receipt_message(recharge, token), purpose="PAIEMENT")
+        logger.info("Confirmation de paiement %s (compteur %s) : %s", recharge.provider_reference,
+                    recharge.meter.meter_id, results)
+
+    run_in_background(run)
 
 
 def dispatch_alerts(meter, alerts) -> None:

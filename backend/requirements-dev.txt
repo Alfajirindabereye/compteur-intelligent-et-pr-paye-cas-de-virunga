@@ -1,0 +1,3 @@
+# Outils de développement et de test (pas nécessaires en production).
+-r requirements.txt
+coverage>=7.6

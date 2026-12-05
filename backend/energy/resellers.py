@@ -48,6 +48,7 @@ from .accounts import (
 from .models import Meter, Reseller, ResellerSale, Subscriber
 from .pagination import paginate
 from .permissions import IsAdministrator, IsReseller
+from . import keypad_token
 from .notifications import configured_channels, contact_phones, notify_reseller, run_in_background, send_notification, send_whatsapp_to, to_e164
 from .serializers import (
     NamedLoginSerializer,
@@ -386,7 +387,8 @@ class ResellerSalesView(APIView):
         delivery = {"household": "skipped", "customer": "skipped"}
         if data["send_whatsapp"]:
             body = (f"Virunga Smart Energy — recharge de {energy_kwh} kWh ({int(amount)} CDF) achetée chez "
-                    f"{reseller.business_name}.\nToken à saisir sur le compteur :\n{token}")
+                    f"{reseller.business_name}.\nCode à taper sur le clavier du compteur (20 chiffres) :\n"
+                    f"{keypad_token.group(token)}")
             subject = f"Virunga Smart Energy — token de recharge (compteur {meter.subscriber_code})"
             if contact_phones(meter) or meter.subscriber_email:
                 # Le token est un message transactionnel : il part même si l'abonné a coupé les alertes.

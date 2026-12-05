@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import React from "react";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import Home from "./Home";
@@ -310,5 +310,34 @@ describe("public and subscriber UI", () => {
       return !handled && props?.type !== "submit";
     });
     expect(dead.map(button => button.textContent)).toEqual([]);
+  });
+
+  it("presents the public landing page without empty sections", () => {
+    render(<Home />);
+
+    expect(screen.getByRole("heading", { level: 1, name: "L’énergie qui éclaire le quotidien." })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Trois étapes, et votre compteur tient dans votre poche." })).toBeInTheDocument();
+    expect(screen.getAllByRole("listitem").some(item => item.textContent?.includes("Visa · Mastercard"))).toBe(true);
+    // Aucune actualité publiée : ni rubrique vide, ni lien vers elle.
+    expect(screen.queryByText(/Aucune actualité locale/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Actualités" })).not.toBeInTheDocument();
+    // Chaque appel « Devenir revendeur » mène à l'espace revendeur.
+    const reseller = screen.getAllByRole("link", { name: /Devenir revendeur/ });
+    expect(reseller.length).toBeGreaterThan(0);
+    reseller.forEach(link => expect(link).toHaveAttribute("href", "/revendeur"));
+  });
+
+  it("opens the dashboard on the meter summary and explains a power cut", async () => {
+    mocks.refreshSubscriberSession.mockResolvedValue({ accessToken: "refreshed-token", subscriber: { firstName: "Amani", lastName: "Kambale", meterId: "VSF-000001" } });
+    mocks.extra = { meter: { ...dashboard.meter, relay_status: false } };
+    render(<Home />);
+
+    const summary = await screen.findByRole("region", { name: "Mon compteur" });
+    expect(summary).toHaveTextContent("Solde disponible");
+    expect(summary).toHaveTextContent(/18,42\s*kWh/);
+    expect(summary).toHaveTextContent("Coupé");
+    // Solde restant : la coupure vient de l'abonné, pas d'un crédit épuisé.
+    expect(summary).toHaveTextContent("Courant coupé à votre demande");
+    expect(within(summary).getByRole("button", { name: "Rétablir le courant" })).toBeInTheDocument();
   });
 });

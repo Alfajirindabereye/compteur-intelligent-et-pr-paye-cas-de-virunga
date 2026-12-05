@@ -54,9 +54,11 @@ import {
   CircleGauge,
   Clock3,
   Code2,
+  CreditCard,
   Cpu,
   Database,
   Download,
+  FileText,
   Gauge as GaugeIcon,
   History,
   Info,
@@ -64,6 +66,7 @@ import {
   Leaf,
   Loader2,
   LogOut,
+  MapPin,
   Mail,
   Megaphone,
   Menu,
@@ -77,8 +80,10 @@ import {
   ShieldCheck,
   Signal,
   Smartphone,
+  Store,
   Sun,
   TrendingUp,
+  UserPlus,
   Wifi,
   X,
   Zap,
@@ -95,6 +100,7 @@ import { EmptyState } from "@/components/vse/EmptyState";
 import { EnergyPlanPanel } from "@/components/vse/EnergyPlanPanel";
 import { RechargePanel } from "@/components/vse/RechargePanel";
 import { SubscriberAuthDialog } from "@/components/vse/SubscriberAuthDialog";
+import { LiveMeter } from "@/components/vse/AuthShowcase";
 import { PeriodTabs, type PeriodKey } from "@/components/vse/PeriodTabs";
 import { KpiCard, SectionCard } from "@/components/vse/SectionCard";
 import { StatusBadge } from "@/components/vse/StatusBadge";
@@ -121,414 +127,419 @@ type Subscriber = {
 function PublicView({ login }: { login: () => void }) {
   const [index, setIndex] = useState(0);
   const [menu, setMenu] = useState(false);
-  const {
-    data: news,
-    error: newsError,
-    isLoading: newsLoading,
-  } = useLocalNews();
+  // Les actualités n'apparaissent que si l'équipe en a publié : pas de rubrique vide.
+  const { data: news } = useLocalNews();
+  const hasNews = news.length > 0;
   const slides = [
-    [
-      assets.territory,
-      "MATEBE · RUTSHURU",
-      "Une infrastructure pensée pour le Nord-Kivu.",
-      "Des réseaux de distribution au plus près des ménages, des activités et des services essentiels.",
-    ],
-    [
-      assets.smartMeter,
-      "GOMA · PRÉPAYÉ",
-      "Recharger simplement. Suivre précisément.",
-      "Le compteur intelligent rend le crédit et la consommation plus faciles à comprendre.",
-    ],
-    [
-      assets.technicians,
-      "RÉSEAU · TERRAIN",
-      "Des techniciens au plus près du réseau.",
-      "Installation, contrôle et maintenance des lignes de distribution au service des communautés.",
-    ],
-    [
-      assets.solution,
-      "RÉSEAU · TERRITOIRE",
-      "Voir l'énergie, agir avec confiance.",
-      "Une information utile pour les équipes terrain comme pour les abonnés.",
-    ],
+    [assets.territory, "MATEBE · RUTSHURU", "Une infrastructure pensée pour le Nord-Kivu."],
+    [assets.smartMeter, "GOMA · PRÉPAYÉ", "Recharger simplement. Suivre précisément."],
+    [assets.technicians, "RÉSEAU · TERRAIN", "Des techniciens au plus près du réseau."],
+    [assets.solution, "RÉSEAU · TERRITOIRE", "Voir l'énergie, agir avec confiance."],
   ];
   const current = slides[index];
-  const move = (direction: number) =>
-    setIndex(value => (value + direction + slides.length) % slides.length);
-  // Défilement automatique, suspendu au survol pour laisser le temps de lire.
+  // Défilement automatique du fond, suspendu au survol pour laisser le temps de lire.
   const [paused, setPaused] = useState(false);
   const slideCount = slides.length;
   useEffect(() => {
     if (paused) return;
-    const timer = window.setInterval(
-      () => setIndex(value => (value + 1) % slideCount),
-      6000
-    );
+    const timer = window.setInterval(() => setIndex(value => (value + 1) % slideCount), 6000);
     return () => window.clearInterval(timer);
   }, [paused, slideCount]);
-  const promos = [
-    [
-      "/img/centrale-matebe.jpg",
-      "Production",
-      "La force de l'hydroélectricité",
-      "Dans la salle des machines de la centrale de Matebe, les turbines transforment l'eau du territoire en énergie propre et locale.",
-    ],
-    [
-      "/img/hydro-matebe-aerien.jpg",
-      "Production",
-      "Matebe, l'énergie qui coule de source",
-      "Le canal d'amenée de la centrale de Matebe vu du ciel : une infrastructure pensée pour le Nord-Kivu.",
-    ],
-    [
-      "/img/electrification-rurale.jpg",
-      "Électrification",
-      "Au plus près des villages",
-      "Poteaux, câbles et communautés : l'électrification avance au cœur des villages du Nord-Kivu.",
-    ],
-    [
-      "/img/techniciens-poteau.jpg",
-      "Réseau",
-      "Un réseau entretenu et fiable",
-      "Femmes et hommes du terrain, les techniciens installent et entretiennent les coffrets électriques.",
-    ],
-    [
-      "/img/pylones-champs.jpg",
-      "Réseau",
-      "L'énergie qui circule",
-      "Les équipes hissent les lignes au-dessus des champs pour relier les centrales aux foyers.",
-    ],
-    [
-      "/img/centralien-pylone.jpg",
-      "Équipe",
-      "En hauteur, au service du courant",
-      "Les monteurs du réseau travaillent en altitude pour une électricité toujours disponible.",
-    ],
-    [
-      "/img/gorille-brousse.jpg",
-      "Conservation",
-      "Protéger les gorilles",
-      "Le Parc des Virunga abrite l'une des dernières populations de gorilles de montagne au monde.",
-    ],
-    [
-      "/img/gorille-trekking.jpg",
-      "Conservation",
-      "Un sanctuaire de biodiversité",
-      "Le trekking dans les Virunga fait découvrir les grands singes et soutient leur protection.",
-    ],
-    [
-      "/img/singe-dore.png",
-      "Biodiversité",
-      "Le singe doré des Virunga",
-      "Espèce emblématique endémique, le singe doré vit dans les forêts du parc.",
-    ],
-    [
-      "/img/grue-couronnee.png",
-      "Biodiversité",
-      "La grue couronnée",
-      "Majestueux oiseau des zones humides, il rappelle l'équilibre entre énergie et nature.",
-    ],
-    [
-      "/img/matebe-barrage.jpg",
-      "Production",
-      "Le barrage de Matebe",
-      "Le canal de dérivation de la centrale de Matebe : une énergie hydraulique au service du territoire.",
-    ],
-    [
-      "/img/virunga-volcan.jpg",
-      "Territoire",
-      "Le Virunga dans toute sa beauté",
-      "Volcans et forêts primaires : un paysage unique, entre énergie et préservation.",
-    ],
+  const steps = [
+    { icon: UserPlus, title: "Créez votre compte", text: "Le code à 20 chiffres de votre compteur, votre nom et deux numéros WhatsApp du foyer : c'est tout." },
+    { icon: Smartphone, title: "Rechargez où vous voulez", text: "Airtel Money, Orange Money, M-Pesa, carte bancaire ou chez un revendeur agréé près de chez vous." },
+    { icon: Activity, title: "Suivez en direct", text: "Solde, consommation heure par heure et alertes WhatsApp avant que le crédit ne s'épuise." },
   ];
+  const features = [
+    { icon: Activity, title: "Consommation en direct", text: "Puissance, tension et énergie mises à jour toutes les quelques secondes." },
+    { icon: BellRing, title: "Alertes avant la coupure", text: "Prévenu à 15, 10, 5, 3 et 1 % de votre crédit, par WhatsApp et e-mail." },
+    { icon: Power, title: "Courant à distance", text: "Coupez ou rétablissez l'alimentation depuis votre téléphone." },
+    { icon: Bot, title: "Assistant intelligent", text: "Des réponses claires sur votre solde, votre consommation et vos économies." },
+    { icon: FileText, title: "Reçus et rapports", text: "Chaque recharge a son reçu PDF ; l'historique se télécharge en un clic." },
+    { icon: ShieldCheck, title: "Sécurité de bout en bout", text: "Tokens signés, échanges chiffrés et code secret personnel." },
+  ];
+  const payments = [
+    { icon: Smartphone, label: "Airtel Money" },
+    { icon: Smartphone, label: "Orange Money" },
+    { icon: Smartphone, label: "M-Pesa" },
+    { icon: CreditCard, label: "Visa · Mastercard" },
+    { icon: Store, label: "Revendeurs agréés" },
+  ];
+  const impact = [
+    { image: "/img/centrale-matebe.jpg", icon: Zap, title: "Énergie durable", text: "Des infrastructures et un suivi qui rendent l’accès à l’énergie plus lisible." },
+    { image: "/img/gorille-brousse.jpg", icon: Leaf, title: "Conservation active", text: "Une vision qui reconnaît les paysages et le vivant du Virunga." },
+    { image: "/img/techniciens-poteau.jpg", icon: Cpu, title: "Comptage intelligent", text: "Crédit, consommation et état du compteur dans un espace sécurisé." },
+  ];
+  const gallery = [
+    { image: "/img/hydro-matebe-aerien.jpg", badge: "Production", title: "Matebe, l'énergie qui coule de source" },
+    { image: "/img/electrification-rurale.jpg", badge: "Électrification", title: "Au plus près des villages" },
+    { image: "/img/pylones-champs.jpg", badge: "Réseau", title: "L'énergie qui circule" },
+    { image: "/img/virunga-volcan.jpg", badge: "Territoire", title: "Le Virunga dans toute sa beauté" },
+    { image: "/img/matebe-barrage.jpg", badge: "Production", title: "Le barrage de Matebe" },
+  ];
+  const navLinks = [
+    ["#accueil", "Accueil"],
+    ["#fonctionnement", "Fonctionnement"],
+    ["#impact", "Impact Social"],
+    ...(hasNews ? [["#actualites", "Actualités"]] : []),
+  ];
+  const eyebrow = "text-xs font-bold uppercase tracking-[.18em] text-brand-blue-ink";
+  const heading = "mt-4 text-3xl font-black tracking-[-.04em] sm:text-4xl lg:text-5xl";
   return (
     <div className="min-h-screen overflow-x-clip bg-background text-foreground">
-      <header className="sticky top-0 z-50 border-b border-border bg-background/95 backdrop-blur">
+      <header className="sticky top-0 z-50 border-b border-border bg-background/90 backdrop-blur-md">
         <div className="mx-auto flex h-20 max-w-7xl items-center justify-between gap-3 px-4 sm:px-5 lg:px-8">
           <Brand />
-          <nav className="hidden gap-8 text-sm font-semibold text-muted-foreground md:flex">
-            <a href="#accueil" className="inline-flex min-h-6 items-center">{t("Accueil")}</a>
-            <a href="#impact" className="inline-flex min-h-6 items-center">{t("Impact Social")}</a>
-            <a href="#actualites" className="inline-flex min-h-6 items-center">{t("Actualités")}</a>
+          <nav className="hidden gap-7 text-sm font-semibold text-muted-foreground lg:flex">
+            {navLinks.map(([href, label]) => (
+              <a key={href} href={href} className="inline-flex min-h-6 items-center transition-colors hover:text-foreground">{t(label)}</a>
+            ))}
             <a href="/revendeur" className="inline-flex min-h-6 items-center text-brand-blue-ink">{t("Espace revendeur")}</a>
           </nav>
-          <LanguageSwitch />
-          <ThemeToggle />
-          <Button
-            onClick={login}
-            className="hidden shrink-0 rounded-md bg-brand-blue px-5 hover:bg-brand-blue md:inline-flex"
-          >{t("Espace Abonné")}<ArrowRight className="ml-2 h-4 w-4" />
-          </Button>
-          <Button
-            size="icon"
-            variant="ghost"
-            className="shrink-0 md:hidden"
-            aria-label={t("Ouvrir le menu")}
-            onClick={() => setMenu(!menu)}
-          >
-            {menu ? <X /> : <Menu />}
-          </Button>
+          <div className="flex items-center gap-2">
+            <LanguageSwitch />
+            <ThemeToggle />
+            <Button onClick={login} className="vse-auth-cta hidden h-10 shrink-0 rounded-xl px-5 font-semibold text-white lg:inline-flex">
+              {t("Espace Abonné")}<ArrowRight className="ml-2 h-4 w-4" />
+            </Button>
+            <Button size="icon" variant="ghost" className="shrink-0 lg:hidden" aria-label={t("Ouvrir le menu")} onClick={() => setMenu(!menu)}>
+              {menu ? <X /> : <Menu />}
+            </Button>
+          </div>
         </div>
         {menu && (
-          <div className="border-t border-border bg-card px-5 py-5 md:hidden">
+          <div className="border-t border-border bg-card px-5 py-5 lg:hidden">
             <div className="flex flex-col gap-4 text-sm font-semibold">
-              <a onClick={() => setMenu(false)} href="#accueil" className="inline-flex min-h-6 items-center">{t("Accueil")}</a>
-              <a onClick={() => setMenu(false)} href="#impact" className="inline-flex min-h-6 items-center">{t("Impact Social")}</a>
-              <a onClick={() => setMenu(false)} href="#actualites" className="inline-flex min-h-6 items-center">{t("Actualités")}</a>
+              {navLinks.map(([href, label]) => (
+                <a key={href} onClick={() => setMenu(false)} href={href} className="inline-flex min-h-6 items-center">{t(label)}</a>
+              ))}
               <a href="/revendeur" className="inline-flex min-h-6 items-center text-brand-blue-ink">{t("Espace revendeur")}</a>
-              <Button
-                onClick={() => {
-                  setMenu(false);
-                  login();
-                }}
-                className="bg-brand-blue"
-              >{t("Espace Abonné")}</Button>
+              <Button onClick={() => { setMenu(false); login(); }} className="vse-auth-cta h-11 rounded-xl text-white">{t("Espace Abonné")}</Button>
             </div>
           </div>
         )}
       </header>
+
       <main id="accueil">
-        <section className="mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:px-5 lg:grid-cols-[.9fr_1.1fr] lg:px-8 lg:py-20">
-          <div className="flex flex-col justify-center">
-            <p className="text-xs font-bold uppercase tracking-[.18em] text-foreground">{t("● Énergie locale, impact durable")}</p>
-            <h1 className="mt-6 max-w-xl text-5xl font-black leading-[.96] tracking-[-.055em] sm:text-6xl lg:text-7xl">{t("L’énergie qui éclaire le quotidien.")}</h1>
-            <p className="mt-7 max-w-xl text-base leading-7 text-muted-foreground">
-              {t("Virunga Smart Energy gère votre compteur prépayé intelligent : consommation en direct, recharge par mobile money, carte ou chez un revendeur agréé, alertes et conseils pour Goma et Rutshuru.")}
-            </p>
-            <div className="mt-8 flex flex-wrap gap-3">
-              <Button
-                onClick={login}
-                className="rounded-md bg-brand-blue px-6 hover:bg-brand-blue"
-              >{t("Accéder à mon compteur")}</Button>
-              <Button
-                variant="outline"
-                className="rounded-md border-slate-300 bg-transparent px-6"
-                onClick={() =>
-                  document
-                    .getElementById("impact")
-                    ?.scrollIntoView({ behavior: "smooth" })
-                }
-              >{t("Découvrir le contexte")}</Button>
+        {/* Accroche : photos réelles du réseau en fond, produit en avant-plan */}
+        <section
+          className="relative isolate overflow-hidden bg-[#060c1a] text-white"
+          aria-roledescription="carrousel"
+          onMouseEnter={() => setPaused(true)}
+          onMouseLeave={() => setPaused(false)}
+        >
+          {slides.map((slide, position) => (
+            <img
+              key={slide[0]}
+              src={slide[0]}
+              alt={position === index ? t(slide[2]) : ""}
+              aria-hidden={position !== index}
+              className={`absolute inset-0 -z-20 h-full w-full object-cover transition-all duration-[1400ms] ease-out ${position === index ? "scale-100 opacity-60" : "scale-110 opacity-0"}`}
+            />
+          ))}
+          <div aria-hidden className="vse-auth-veil absolute inset-0 -z-10" />
+          <div aria-hidden className="vse-auth-grid absolute inset-0 -z-10" />
+          <div aria-hidden className="vse-auth-glow vse-auth-glow--blue -left-24 top-10 -z-10 h-96 w-96" />
+          <div aria-hidden className="vse-auth-glow vse-auth-glow--amber -right-10 bottom-24 -z-10 h-72 w-72" />
+
+          <div className="mx-auto grid max-w-7xl items-center gap-14 px-4 pb-16 pt-14 sm:px-5 lg:grid-cols-[1.15fr_.85fr] lg:px-8 lg:pb-24 lg:pt-24">
+            <div className="vse-auth-in">
+              <p className="inline-flex w-fit items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[.18em] text-sky-100 backdrop-blur">
+                <span className="vse-auth-pulse h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                {t("Énergie locale, impact durable")}
+              </p>
+              <h1 className="vse-auth-title mt-6 max-w-2xl text-5xl font-black leading-[.98] tracking-[-.05em] sm:text-6xl lg:text-7xl">
+                {t("L’énergie qui éclaire le quotidien.")}
+              </h1>
+              <p className="mt-6 max-w-xl text-base leading-7 text-white/75 sm:text-lg sm:leading-8">
+                {t("Virunga Smart Energy gère votre compteur prépayé intelligent : consommation en direct, recharge par mobile money, carte ou chez un revendeur agréé, alertes et conseils pour Goma et Rutshuru.")}
+              </p>
+              <div className="mt-9 flex flex-wrap gap-3">
+                <Button onClick={login} className="h-12 rounded-xl bg-white px-6 text-base font-bold text-[#0b1630] shadow-lg shadow-sky-900/30 hover:bg-sky-50">
+                  {t("Accéder à mon compteur")}<ArrowRight className="ml-2 h-4 w-4" />
+                </Button>
+                <a href="/revendeur" className="inline-flex h-12 items-center rounded-xl border border-white/25 bg-white/5 px-6 text-base font-semibold text-white backdrop-blur transition-colors hover:bg-white/15">
+                  <Store className="mr-2 h-4 w-4" />{t("Devenir revendeur")}
+                </a>
+              </div>
+              <ul className="mt-9 flex flex-wrap gap-x-6 gap-y-3 text-sm text-white/75">
+                {[
+                  [Smartphone, "Mobile money ou carte"],
+                  [ShieldCheck, "Code secret personnel"],
+                  [Zap, "Crédit livré en moins d'une minute"],
+                ].map(([Icon, label]) => {
+                  const I = Icon as typeof Zap;
+                  return (
+                    <li key={label as string} className="flex items-center gap-2">
+                      <I className="h-4 w-4 text-sky-300" />{t(label as string)}
+                    </li>
+                  );
+                })}
+              </ul>
             </div>
-            {/* Repères réels de l'acteur qui inspire le projet — chiffres sourcés, aucun inventé. */}
-            <div className="mt-10 border-t border-border pt-6">
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <b className="text-xl tabular-nums">42 400</b>
-                  <p className="mt-1 text-xs text-muted-foreground">{t("foyers raccordés")}</p>
+            {/* Aperçu produit : le compteur en direct et les notifications reçues */}
+            <div aria-hidden className="relative mx-auto hidden w-full max-w-[360px] sm:block">
+              <LiveMeter />
+              <div className="vse-auth-glass absolute -left-14 -bottom-16 flex w-64 items-center gap-3 rounded-2xl p-3.5 text-white shadow-2xl">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-400/20 text-emerald-300"><CheckCircle2 className="h-5 w-5" /></span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-bold">{t("Recharge reçue")}</span>
+                  <span className="block text-xs text-white/65">+4,0 kWh · Airtel Money</span>
+                </span>
+              </div>
+              <div className="vse-auth-glass absolute -right-8 -top-8 flex items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-white shadow-2xl">
+                <BellRing className="h-4 w-4 text-amber-300" />
+                <span className="text-xs font-semibold">{t("Alerte WhatsApp · crédit à 15 %")}</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Repères réels de l'acteur qui inspire le projet — chiffres sourcés, aucun inventé. */}
+          <div className="border-t border-white/10 bg-black/25 backdrop-blur-md">
+            <div className="mx-auto grid max-w-7xl gap-6 px-4 py-6 sm:px-5 lg:grid-cols-[1fr_auto] lg:items-center lg:px-8">
+              <div>
+                <dl className="grid grid-cols-3 gap-4 sm:max-w-xl">
+                  {[["42 400", "foyers raccordés"], ["4", "centrales hydroélectriques"], ["13,1 MW", "à Matebe (Rutshuru)"]].map(([value, label]) => (
+                    <div key={label}>
+                      <dt className="sr-only">{t(label)}</dt>
+                      <dd className="text-2xl font-black tabular-nums sm:text-3xl">{value}</dd>
+                      <dd className="mt-0.5 text-xs text-white/60">{t(label)}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <p className="mt-3 text-[11px] text-white/45">
+                  {t("Chiffres de Virunga Energies, fin 2025 — source :")}{" "}
+                  <a href="https://energies.virunga.org" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-white">energies.virunga.org</a>
+                </p>
+              </div>
+              <div className="flex items-center gap-4">
+                <div className="min-w-0 text-right">
+                  <p key={`tag-${index}`} className="carousel-caption text-[10px] font-bold tracking-[.16em] text-sky-200">{t(current[1])}</p>
+                  <p key={`cap-${index}`} className="carousel-caption max-w-xs truncate text-sm font-semibold text-white/85">{t(current[2])}</p>
                 </div>
-                <div>
-                  <b className="text-xl tabular-nums">4</b>
-                  <p className="mt-1 text-xs text-muted-foreground">{t("centrales hydroélectriques")}</p>
-                </div>
-                <div>
-                  <b className="text-xl tabular-nums">13,1 MW</b>
-                  <p className="mt-1 text-xs text-muted-foreground">{t("à Matebe (Rutshuru)")}</p>
+                <div className="flex items-center gap-1">
+                  {slides.map((slide, position) => (
+                    <button
+                      key={slide[0]}
+                      type="button"
+                      aria-label={`${t("Afficher le visuel")} ${position + 1}`}
+                      aria-current={position === index}
+                      onClick={() => setIndex(position)}
+                      className="px-1 py-3"
+                    >
+                      <span className={`block h-1.5 rounded-full transition-all duration-500 ${position === index ? "w-8 bg-white" : "w-3 bg-white/35 hover:bg-white/70"}`} />
+                    </button>
+                  ))}
                 </div>
               </div>
-              <p className="mt-3 text-[11px] text-muted-foreground">
-                {t("Chiffres de Virunga Energies, fin 2025 — source :")}{" "}
-                <a href="https://energies.virunga.org" target="_blank" rel="noreferrer" className="inline-block py-2 underline underline-offset-2 lg:py-0">energies.virunga.org</a>
-              </p>
             </div>
           </div>
-          <div
-            className="relative min-h-[360px] overflow-hidden rounded-xl bg-slate-900 shadow-2xl sm:min-h-[470px]"
-            aria-roledescription="carrousel"
-            onMouseEnter={() => setPaused(true)}
-            onMouseLeave={() => setPaused(false)}
-          >
-            {slides.map((slide, position) => (
-              <img
-                key={slide[0]}
-                src={slide[0]}
-                alt={position === index ? slide[2] : ""}
-                aria-hidden={position !== index}
-                className={`absolute inset-0 h-full w-full object-cover transition-all duration-[1200ms] ease-out ${position === index ? "scale-100 opacity-100" : "scale-110 opacity-0"}`}
-              />
+        </section>
+
+        {/* Moyens de paiement */}
+        <section aria-label={t("Moyens de paiement")} className="border-b border-border bg-card">
+          <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-6 sm:px-5 lg:flex-row lg:items-center lg:justify-between lg:px-8">
+            <p className="text-sm font-semibold text-muted-foreground">{t("Rechargez comme vous payez déjà")}</p>
+            <ul className="flex flex-wrap gap-2.5">
+              {payments.map(({ icon: Icon, label }) => (
+                <li key={label} className="inline-flex items-center gap-2 rounded-full border border-border bg-background px-4 py-2 text-sm font-semibold">
+                  <Icon className="h-4 w-4 text-brand-blue-ink" />{t(label)}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+
+        {/* Fonctionnement */}
+        <section id="fonctionnement" className="mx-auto max-w-7xl scroll-mt-24 px-4 py-20 sm:px-5 lg:px-8 lg:py-28">
+          <div className="max-w-2xl">
+            <p className={eyebrow}>{t("Fonctionnement")}</p>
+            <h2 className={heading}>{t("Trois étapes, et votre compteur tient dans votre poche.")}</h2>
+          </div>
+          <ol className="mt-14 grid gap-5 md:grid-cols-3">
+            {steps.map(({ icon: Icon, title, text }, position) => (
+              <li key={title} className="vse-card group relative overflow-hidden rounded-3xl border border-border bg-card p-7 shadow-sm transition-shadow hover:shadow-lg">
+                <span aria-hidden className="absolute -right-3 -top-6 text-[7rem] font-black leading-none tracking-tighter text-foreground/[.05]">0{position + 1}</span>
+                <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-[#2f6fc0] to-[#163a6b] text-white shadow-lg shadow-sky-900/20">
+                  <Icon className="h-5 w-5" />
+                </span>
+                <p className="mt-6 text-xs font-bold tracking-[.16em] text-muted-foreground">{t("ÉTAPE {n}", { n: position + 1 })}</p>
+                <h3 className="mt-2 text-xl font-bold tracking-tight">{t(title)}</h3>
+                <p className="mt-3 text-sm leading-6 text-muted-foreground">{t(text)}</p>
+              </li>
             ))}
-            <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-transparent" />
-            <span
-              key={`tag-${index}`}
-              className="carousel-caption absolute left-5 top-5 border border-white/30 bg-black/20 px-3 py-1 text-[10px] font-bold tracking-[.14em] text-white backdrop-blur sm:left-6 sm:top-6"
-            >
-              {t(current[1])}
-            </span>
-            <div
-              key={`caption-${index}`}
-              className="carousel-caption absolute bottom-0 p-6 pb-12 text-white sm:p-8 sm:pb-12"
-            >
-              <h2 className="max-w-lg text-2xl font-black tracking-[-.03em] sm:text-3xl">
-                {t(current[2])}
-              </h2>
-              <p className="mt-3 max-w-lg text-sm leading-6 text-white/75">
-                {t(current[3])}
-              </p>
+          </ol>
+        </section>
+
+        {/* L'espace abonné : fonctions et aperçu réel du tableau de bord */}
+        <section className="border-y border-border bg-card">
+          <div className="mx-auto max-w-7xl px-4 py-20 sm:px-5 lg:px-8 lg:py-28">
+            <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
+              <div className="max-w-2xl">
+                <p className={eyebrow}>{t("Espace abonné")}</p>
+                <h2 className={heading}>{t("Tout votre compteur, sur un seul écran.")}</h2>
+              </div>
+              <p className="max-w-md text-sm leading-6 text-muted-foreground">{t("Le même tableau de bord que celui de nos abonnés : solde, autonomie, état du courant et recharge en un geste.")}</p>
             </div>
-            <div className="absolute bottom-5 left-6 flex items-center gap-2 sm:left-8">
-              {slides.map((slide, position) => (
-                <button
-                  key={slide[0]}
-                  type="button"
-                  aria-label={`${t("Afficher le visuel")} ${position + 1}`}
-                  aria-current={position === index}
-                  onClick={() => setIndex(position)}
-                  className="-mx-3 -my-4 px-3 py-4"
-                >
-                  <span
-                    className={`block h-1.5 rounded-full transition-all duration-500 ${position === index ? "w-8 bg-white" : "w-3 bg-white/40 hover:bg-white/70"}`}
-                  />
-                </button>
+            <div className="mt-12 overflow-hidden rounded-3xl border border-border bg-background p-2 shadow-2xl shadow-slate-900/10 sm:p-3">
+              <div aria-hidden className="flex items-center gap-1.5 px-3 pb-3 pt-1.5">
+                <span className="h-2.5 w-2.5 rounded-full bg-red-400/80" />
+                <span className="h-2.5 w-2.5 rounded-full bg-amber-400/80" />
+                <span className="h-2.5 w-2.5 rounded-full bg-emerald-400/80" />
+                <span className="ml-3 truncate rounded-md bg-muted px-3 py-1 font-mono text-[11px] text-muted-foreground">virunga-smart-energy · {t("Tableau de bord")}</span>
+              </div>
+              <MeterStatusHero
+                label="Aperçu du tableau de bord abonné"
+                balanceKwh={24.6}
+                balanceCdf={61500}
+                balanceUsd={24.6}
+                creditPercent={62}
+                daysLeft={9}
+                avgDaily={2.7}
+                relayOn
+                online
+                lastSeen={t("il y a 5 s")}
+                signal={78}
+                low={false}
+                onRecharge={login}
+                onRelay={login}
+              />
+            </div>
+            <div className="mt-14 grid gap-x-10 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
+              {features.map(({ icon: Icon, title, text }) => (
+                <div key={title} className="flex gap-4">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-blue-wash text-brand-blue-ink ring-1 ring-brand-blue-ink/15">
+                    <Icon className="h-5 w-5" />
+                  </span>
+                  <div>
+                    <h3 className="font-bold tracking-tight">{t(title)}</h3>
+                    <p className="mt-1.5 text-sm leading-6 text-muted-foreground">{t(text)}</p>
+                  </div>
+                </div>
               ))}
             </div>
-            <div className="absolute right-4 top-1/2 flex -translate-y-1/2 flex-col gap-2 sm:right-5">
-              <Button
-                aria-label={t("Précédent")}
-                size="icon"
-                variant="outline"
-                className="border-white/30 bg-black/20 text-white"
-                onClick={() => move(-1)}
-              >
-                <ChevronLeft />
-              </Button>
-              <Button
-                aria-label="Suivant"
-                size="icon"
-                variant="outline"
-                className="border-white/30 bg-black/20 text-white"
-                onClick={() => move(1)}
-              >
-                <ChevronRight />
-              </Button>
-            </div>
           </div>
         </section>
-        <section id="impact" className="border-y border-border bg-card">
-          <div className="mx-auto max-w-7xl px-4 py-16 sm:px-5 lg:px-8 lg:py-20">
-            <p className="text-xs font-bold uppercase tracking-[.18em] text-foreground">{t("Impact Social")}</p>
-            <div className="mt-4 flex flex-col justify-between gap-5 md:flex-row">
-              <h2 className="max-w-xl text-4xl font-black tracking-[-.04em]">{t("Une énergie conçue avec le territoire.")}</h2>
-              <p className="max-w-md text-sm leading-6 text-muted-foreground">{t("Qualité de service, proximité terrain, conservation et outils numériques simples à utiliser.")}</p>
+
+        {/* Impact social */}
+        <section id="impact" className="mx-auto max-w-7xl scroll-mt-24 px-4 py-20 sm:px-5 lg:px-8 lg:py-28">
+          <div className="flex flex-col justify-between gap-5 md:flex-row md:items-end">
+            <div className="max-w-2xl">
+              <p className={eyebrow}>{t("Impact Social")}</p>
+              <h2 className={heading}>{t("Une énergie conçue avec le territoire.")}</h2>
             </div>
-            <div className="mt-12 grid gap-px overflow-hidden rounded-xl border border-border bg-slate-200 md:grid-cols-3">
-              <article className="bg-card p-7">
-                <Zap className="h-5 w-5 text-brand-blue-ink" />
-                <h3 className="mt-7 text-xl font-bold">{t("Énergie durable")}</h3>
-                <p className="mt-3 text-sm leading-6 text-muted-foreground">{t("Des infrastructures et un suivi qui rendent l’accès à l’énergie plus lisible.")}</p>
-              </article>
-              <article className="bg-card p-7">
-                <Leaf className="h-5 w-5 text-brand-blue-ink" />
-                <h3 className="mt-7 text-xl font-bold">{t("Conservation active")}</h3>
-                <p className="mt-3 text-sm leading-6 text-muted-foreground">{t("Une vision qui reconnaît les paysages et le vivant du Virunga.")}</p>
-              </article>
-              <article className="bg-card p-7">
-                <Cpu className="h-5 w-5 text-slate-700" />
-                <h3 className="mt-7 text-xl font-bold">{t("Comptage intelligent")}</h3>
-                <p className="mt-3 text-sm leading-6 text-muted-foreground">{t("Crédit, consommation et état du compteur dans un espace sécurisé.")}</p>
-              </article>
-            </div>
+            <p className="max-w-md text-sm leading-6 text-muted-foreground">{t("Qualité de service, proximité terrain, conservation et outils numériques simples à utiliser.")}</p>
           </div>
-        </section>
-        <section
-          id="engagements"
-          className="mx-auto max-w-7xl px-4 py-16 sm:px-5 lg:px-8 lg:py-20"
-        >
-          <p className="text-xs font-bold uppercase tracking-[.18em] text-foreground">{t("En images")}</p>
-          <h2 className="mt-4 text-4xl font-black tracking-[-.04em]">{t("Le Virunga de l'énergie, comme si vous y étiez.")}</h2>
-          <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {promos.map(([image, badge, title, text]) => (
-              <article
-                key={image}
-                className="group flex min-h-full flex-col overflow-hidden rounded-xl border border-border bg-card"
-              >
-                <div className="h-52 overflow-hidden bg-muted">
-                  <img
-                    src={image}
-                    alt={title}
-                    className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-                  />
-                </div>
-                <div className="flex flex-1 flex-col p-6">
-                  <p className="text-[10px] font-bold uppercase tracking-[.14em] text-foreground">
-                    {badge}
-                  </p>
-                  <h3 className="mt-3 text-xl font-bold">{title}</h3>
-                  <p className="mt-3 flex-1 text-sm leading-6 text-muted-foreground">
-                    {text}
-                  </p>
-                </div>
+          <div className="mt-12 grid gap-5 md:grid-cols-3">
+            {impact.map(({ image, icon: Icon, title, text }) => (
+              <article key={title} className="group relative isolate flex min-h-[420px] flex-col justify-end overflow-hidden rounded-3xl bg-slate-900 p-7 text-white shadow-lg">
+                <img src={image} alt="" className="absolute inset-0 -z-20 h-full w-full object-cover transition-transform duration-700 group-hover:scale-105" />
+                <div aria-hidden className="absolute inset-0 -z-10 bg-gradient-to-t from-[#060c1a] via-[#060c1a]/55 to-transparent" />
+                <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/15 ring-1 ring-white/25 backdrop-blur"><Icon className="h-5 w-5" /></span>
+                <h3 className="mt-5 text-2xl font-bold tracking-tight">{t(title)}</h3>
+                <p className="mt-2 text-sm leading-6 text-white/75">{t(text)}</p>
               </article>
             ))}
           </div>
         </section>
-        <section
-          id="actualites"
-          className="mx-auto max-w-7xl px-4 py-16 sm:px-5 lg:px-8 lg:py-20"
-        >
-          <p className="text-xs font-bold uppercase tracking-[.18em] text-foreground">{t("Actualités")}</p>
-          <h2 className="mt-4 text-4xl font-black tracking-[-.04em]">{t("Sur le terrain, au plus près des usages.")}</h2>
-          {newsLoading && (
-            <div className="mt-10 border border-border bg-card p-6 text-sm text-muted-foreground">{t("Chargement des actualités publiées…")}</div>
-          )}
-          {newsError && (
-            <div className="mt-10 border border-amber-500/40 bg-card p-6 text-sm text-foreground">{t("Les actualités sont momentanément indisponibles.")}</div>
-          )}
-          {!newsLoading && !newsError && news.length === 0 && (
-            <div className="mt-10 border border-border bg-card p-6 text-sm leading-6 text-muted-foreground">
-              {t("Aucune actualité locale n’est publiée pour le moment. Les informations de projet, extension du réseau et maintenance apparaîtront ici dès leur publication par l’équipe habilitée.")}
+
+        {/* En images : mosaïque */}
+        <section id="engagements" className="border-t border-border bg-card">
+          <div className="mx-auto max-w-7xl px-4 py-20 sm:px-5 lg:px-8 lg:py-28">
+            <p className={eyebrow}>{t("En images")}</p>
+            <h2 className={heading}>{t("Le Virunga de l'énergie, comme si vous y étiez.")}</h2>
+            <div className="mt-12 grid auto-rows-[190px] grid-cols-2 gap-4 lg:auto-rows-[250px] lg:grid-cols-4">
+              {gallery.map(({ image, badge, title }, position) => (
+                <figure key={image} className={`group relative overflow-hidden rounded-3xl bg-muted ${position === 0 ? "col-span-2 row-span-2" : ""}`}>
+                  <img src={image} alt={t(title)} className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105" />
+                  <figcaption className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent p-5 pt-14 text-white">
+                    <p className="text-[10px] font-bold uppercase tracking-[.16em] text-sky-200">{t(badge)}</p>
+                    <p className={`mt-1 font-bold tracking-tight ${position === 0 ? "text-2xl" : "text-base"}`}>{t(title)}</p>
+                  </figcaption>
+                </figure>
+              ))}
             </div>
-          )}
-          {news.length > 0 && (
-            <div className="mt-10 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+          </div>
+        </section>
+
+        {/* Revendeurs */}
+        <section className="mx-auto max-w-7xl px-4 py-20 sm:px-5 lg:px-8">
+          <div className="relative isolate overflow-hidden rounded-[2rem] bg-[#0b1630] px-6 py-14 text-white shadow-2xl sm:px-12 lg:px-16">
+            <img src="/img/pylones-champs.jpg" alt="" className="absolute inset-0 -z-20 h-full w-full object-cover opacity-35" />
+            <div aria-hidden className="absolute inset-0 -z-10 bg-gradient-to-r from-[#0b1630] via-[#0b1630]/85 to-[#0b1630]/30" />
+            <div className="max-w-2xl">
+              <p className="text-xs font-bold uppercase tracking-[.18em] text-amber-300">{t("Réseau de revendeurs agréés")}</p>
+              <h2 className="mt-4 text-3xl font-black tracking-[-.04em] sm:text-4xl">{t("Vous tenez une boutique ? Devenez revendeur agréé.")}</h2>
+              <p className="mt-4 text-base leading-7 text-white/75">{t("Vendez du crédit d'électricité à vos clients : le token signé arrive sur leur WhatsApp en quelques secondes et vos ventes sont suivies en direct.")}</p>
+              <a href="/revendeur" className="mt-8 inline-flex h-12 items-center rounded-xl bg-amber-400 px-6 font-bold text-[#0b1630] transition-colors hover:bg-amber-300">
+                {t("Devenir revendeur")}<ArrowRight className="ml-2 h-4 w-4" />
+              </a>
+            </div>
+          </div>
+        </section>
+
+        {hasNews && (
+          <section id="actualites" className="mx-auto max-w-7xl scroll-mt-24 px-4 pb-20 sm:px-5 lg:px-8 lg:pb-28">
+            <p className={eyebrow}>{t("Actualités")}</p>
+            <h2 className={heading}>{t("Sur le terrain, au plus près des usages.")}</h2>
+            <div className="mt-12 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
               {news.map(article => (
-                <article
-                  key={article.id}
-                  className="flex min-h-full flex-col overflow-hidden rounded-xl border border-border bg-card"
-                >
+                <article key={article.id} className="vse-card flex min-h-full flex-col overflow-hidden rounded-3xl border border-border bg-card shadow-sm">
                   <div className="h-48 bg-muted">
                     {article.image_url ? (
-                      <img
-                        src={article.image_url}
-                        alt=""
-                        className="h-full w-full object-cover"
-                      />
+                      <img src={article.image_url} alt="" className="h-full w-full object-cover" />
                     ) : (
-                      <div className="flex h-full items-center justify-center bg-gradient-to-br from-brand-blue-ink/25 to-slate-900 p-6 text-center text-xs font-bold tracking-[.14em] text-white">
-                        VIRUNGA SMART ENERGY
-                        <br />
-                        {article.territory}
+                      <div className="flex h-full items-center justify-center bg-gradient-to-br from-[#2f6fc0] to-[#0b1630] p-6 text-center text-xs font-bold tracking-[.14em] text-white">
+                        VIRUNGA SMART ENERGY<br />{article.territory}
                       </div>
                     )}
                   </div>
                   <div className="flex flex-1 flex-col p-6">
-                    <div className="flex flex-wrap gap-2 text-[10px] font-bold tracking-[.14em] text-foreground">
-                      <span>{article.category}</span>
-                      <span className="text-muted-foreground">/</span>
-                      <span>{article.territory}</span>
-                    </div>
+                    <p className="text-[10px] font-bold uppercase tracking-[.14em] text-brand-blue-ink">{article.category} · {article.territory}</p>
                     <h3 className="mt-3 text-xl font-bold">{article.title}</h3>
-                    <p className="mt-3 flex-1 text-sm leading-6 text-muted-foreground">
-                      {article.summary}
-                    </p>
+                    <p className="mt-3 flex-1 text-sm leading-6 text-muted-foreground">{article.summary}</p>
                     {article.source_url && (
-                      <a
-                        className="mt-5 text-sm font-semibold text-foreground underline underline-offset-4"
-                        href={article.source_url}
-                        target="_blank"
-                        rel="noreferrer"
-                      >{t("Lire la source")}</a>
+                      <a className="mt-5 text-sm font-semibold text-brand-blue-ink underline underline-offset-4" href={article.source_url} target="_blank" rel="noreferrer">{t("Lire la source")}</a>
                     )}
                   </div>
                 </article>
               ))}
             </div>
-          )}
-        </section>
+          </section>
+        )}
       </main>
-      <footer className="bg-slate-950 px-4 py-10 text-slate-400 sm:px-5">
-        <div className="mx-auto flex max-w-7xl flex-col justify-between gap-5 md:flex-row lg:px-3">
-          <Brand dark />
-          <div className="max-w-md space-y-2 text-xs leading-5">
-            <p>{t("Les visuels locaux sont des illustrations éditoriales et ne constituent pas des preuves photographiques documentaires.")}</p>
+
+      <footer className="bg-[#060c1a] text-slate-400">
+        <div className="mx-auto grid max-w-7xl gap-10 px-4 py-14 sm:px-5 md:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr] lg:px-8">
+          <div>
+            <Brand dark />
+            <p className="mt-4 max-w-xs text-sm leading-6">{t("Compteur prépayé intelligent : suivi en direct, recharge à distance et alertes, pour les foyers du Nord-Kivu.")}</p>
+          </div>
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[.16em] text-white">{t("Plateforme")}</p>
+            <ul className="mt-4 space-y-2.5 text-sm">
+              <li><a href="#fonctionnement" className="hover:text-white">{t("Fonctionnement")}</a></li>
+              <li><a href="#impact" className="hover:text-white">{t("Impact Social")}</a></li>
+              <li><a href="/revendeur" className="hover:text-white">{t("Espace revendeur")}</a></li>
+            </ul>
+          </div>
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[.16em] text-white">{t("Paiements")}</p>
+            <ul className="mt-4 space-y-2.5 text-sm">
+              <li>Airtel Money · Orange Money</li>
+              <li>M-Pesa</li>
+              <li>Visa · Mastercard</li>
+            </ul>
+          </div>
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[.16em] text-white">{t("Territoire")}</p>
+            <p className="mt-4 flex items-start gap-2 text-sm leading-6"><MapPin className="mt-1 h-4 w-4 shrink-0 text-sky-300" />Goma · Rutshuru<br />Nord-Kivu, RDC</p>
+          </div>
+        </div>
+        <div className="border-t border-white/10">
+          <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-6 text-xs leading-5 sm:px-5 md:flex-row md:justify-between lg:px-8">
+            <p>© 2026 Virunga Smart Energy · {t("Projet académique, sans affiliation officielle avec Virunga Energies.")}</p>
+            <p className="max-w-md md:text-right">{t("Les visuels locaux sont des illustrations éditoriales et ne constituent pas des preuves photographiques documentaires.")}</p>
           </div>
         </div>
       </footer>
@@ -822,6 +833,7 @@ function niceCeil(value: number): number {
  * n° 1 d'un compteur prépayé : elle ouvre le tableau de bord.
  */
 function MeterStatusHero({
+  label = "Mon compteur",
   className = "",
   balanceKwh,
   balanceCdf,
@@ -837,6 +849,7 @@ function MeterStatusHero({
   onRecharge,
   onRelay,
 }: {
+  label?: string;
   className?: string;
   balanceKwh: number;
   balanceCdf: number;
@@ -869,7 +882,7 @@ function MeterStatusHero({
         : t("≈ {d} jours d'autonomie", { d: format(autonomy, autonomy < 10 ? 1 : 0) });
   return (
     <section
-      aria-label={t("Mon compteur")}
+      aria-label={t(label)}
       className={`relative isolate overflow-hidden rounded-2xl bg-[#0b1630] text-white shadow-lg ${className}`}
     >
       <div aria-hidden className="absolute inset-0 -z-10 bg-[radial-gradient(90%_120%_at_0%_0%,rgba(47,111,192,.55),transparent_60%),radial-gradient(60%_90%_at_100%_100%,rgba(217,154,43,.18),transparent_70%)]" />
@@ -1944,8 +1957,10 @@ function TransactionsPanel({
                 </span>
               </div>
               <p className="mt-1 font-mono text-sm font-semibold text-foreground">
-                +{format(recharge.energy_kwh)} kWh{" "}
-                {recharge.status ? `· ${recharge.status}` : ""}
+                +{format(recharge.energy_kwh)} kWh
+                {recharge.amount != null && recharge.currency
+                  ? ` · ${new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: recharge.currency === "USD" ? 2 : 0 }).format(recharge.amount)} ${recharge.currency === "USD" ? "US$" : "FC"}`
+                  : ""}
               </p>
             </div>
             <button
@@ -2930,7 +2945,7 @@ function Dashboard({
               </div>
             </div>
           </div>
-          <p className="mt-6 pb-4 text-center text-xs text-muted-foreground">{t("© 2026 Virunga Smart Energy · Compteur intelligent v1.0.0")}</p>
+          <p className="mt-6 pb-4 text-center text-xs text-muted-foreground">{t("© 2026 Virunga Smart Energy · Compteur intelligent v{version}", { version: __APP_VERSION__ })}</p>
         </main>
       </div>
       {/* Confirmation dialog for the relay command */}

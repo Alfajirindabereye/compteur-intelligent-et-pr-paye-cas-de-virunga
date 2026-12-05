@@ -55,6 +55,7 @@ import {
   normalizeMeterCode,
   normalizeWhatsappNumber,
 } from "@/lib/meterValidation";
+import { groupKeypadCode } from "@/lib/keypadCode";
 import {
   DOC_TYPE_LABELS,
   formatCdf,
@@ -1051,7 +1052,7 @@ function SellPanel({
 
   const whatsappShare = result
     ? `https://wa.me/${(customerPhone || "").replace(/\D/g, "")}?text=${encodeURIComponent(
-        `${t("Virunga Smart Energy — votre token de recharge")} (${nf(result.energy_kwh, 3)} kWh) :\n${result.token}`
+        `${t("Virunga Smart Energy — votre code de recharge, à taper au clavier du compteur")} (${nf(result.energy_kwh, 3)} kWh) :\n${groupKeypadCode(result.token)}`
       )}`
     : "";
 
@@ -1076,8 +1077,8 @@ function SellPanel({
               </div>
             </div>
             <div className="rounded-2xl border-2 border-dashed border-brand-blue/50 bg-brand-blue-wash p-4">
-              <p className="text-xs font-bold uppercase tracking-wider text-brand-blue-ink">{t("Token à saisir sur le compteur")}</p>
-              <p className="mt-2 break-all font-mono text-sm leading-6">{result.token}</p>
+              <p className="text-xs font-bold uppercase tracking-wider text-brand-blue-ink">{t("Code à taper sur le clavier du compteur")}</p>
+              <p className="mt-2 break-all font-mono text-lg font-bold leading-7 tracking-wider">{groupKeypadCode(result.token)}</p>
             </div>
             <div className="grid gap-2 sm:grid-cols-2">
               <Button type="button" variant="outline" className="h-11 rounded-xl" onClick={async () => setCopied(await copyText(result.token))}>

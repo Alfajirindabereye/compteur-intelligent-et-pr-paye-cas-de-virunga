@@ -1,12 +1,43 @@
-# Déploiement de production : application + PostgreSQL + Redis.
-#   1. cp backend/.env.example backend/.env   puis remplir les valeurs (section PRODUCTION)
-#   2. docker compose up -d --build
-#   3. docker compose exec app python manage.py createsuperuser
-# Placer un reverse-proxy TLS (Nginx, Caddy, Traefik…) devant le port 8000.
+# Déploiement de production : HTTPS (Caddy) + application + PostgreSQL + Redis + tâches.
+# Procédure complète : docs/EXPLOITATION.md
+#   1. .env à la racine : POSTGRES_PASSWORD, VSE_DOMAIN, VSE_ACME_EMAIL (voir .env.production.example)
+#   2. cp backend/.env.example backend/.env   puis remplir la section PRODUCTION
+#   3. docker compose up -d --build
+#   4. docker compose exec app python manage.py check --deploy
+#   5. docker compose exec app python manage.py createsuperuser
+
+# Journaux Docker bornés : 5 fichiers de 10 Mo par service (le disque ne se remplit jamais).
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
+  # Reverse-proxy HTTPS : certificat Let's Encrypt obtenu et renouvelé automatiquement.
+  caddy:
+    image: caddy:2.8-alpine
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      VSE_DOMAIN: ${VSE_DOMAIN:?définir VSE_DOMAIN (ex. compteur.exemple.cd) dans .env à la racine}
+      VSE_ACME_EMAIL: ${VSE_ACME_EMAIL:?définir VSE_ACME_EMAIL (avis d'expiration du certificat)}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      app:
+        condition: service_healthy
+
   db:
     image: postgres:16-alpine
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_DB: vse
       POSTGRES_USER: vse
@@ -21,32 +52,42 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
+    logging: *logging
     command: ["redis-server", "--appendonly", "yes"]
     volumes:
       - redisdata:/data
 
   app:
     build: .
+    image: virunga-smart-energy:${VSE_VERSION:-latest}
     restart: unless-stopped
+    logging: *logging
     env_file: backend/.env
     environment:
       DATABASE_URL: postgres://vse:${POSTGRES_PASSWORD}@db:5432/vse
       REDIS_URL: redis://redis:6379/0
       DJANGO_DEBUG: "false"
+      # Le domaine est déclaré une seule fois (VSE_DOMAIN) : hôtes, origine CSRF et HTTPS en découlent.
+      DJANGO_ALLOWED_HOSTS: ${VSE_DOMAIN}
+      DJANGO_CSRF_TRUSTED_ORIGINS: https://${VSE_DOMAIN}
+      DJANGO_HTTPS: "true"
     depends_on:
       db:
         condition: service_healthy
       redis:
         condition: service_started
-    ports:
-      - "8000:8000"
+    # Port 8000 NON publié : seul Caddy (réseau interne) y accède, toujours en HTTPS.
+    expose:
+      - "8000"
     volumes:
       - media:/data/media
 
   # Balayage des seuils de crédit (filet de sécurité), toutes les 5 minutes.
   alert-sweep:
     build: .
+    image: virunga-smart-energy:${VSE_VERSION:-latest}
     restart: unless-stopped
+    logging: *logging
     env_file: backend/.env
     environment:
       DATABASE_URL: postgres://vse:${POSTGRES_PASSWORD}@db:5432/vse
@@ -64,7 +105,9 @@ services:
   # Copier régulièrement le volume « backups » HORS du serveur (autre machine, stockage externe).
   backup:
     build: .
+    image: virunga-smart-energy:${VSE_VERSION:-latest}
     restart: unless-stopped
+    logging: *logging
     env_file: backend/.env
     environment:
       DATABASE_URL: postgres://vse:${POSTGRES_PASSWORD}@db:5432/vse
@@ -83,6 +126,8 @@ services:
       disable: true
 
 volumes:
+  caddy_data:
+  caddy_config:
   pgdata:
   redisdata:
   media:

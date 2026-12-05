@@ -12,3 +12,12 @@ backend/staticfiles
 image
 *.png
 !client/public/**/*.png
+# Données locales et secrets : jamais dans une image
+backend/db.sqlite3-*
+backend/var
+backend/.env.*
+!backend/.env.example
+identifiant.txt
+*.zip
+*.bak
+SESSION_*.md

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Academic final-year project (TFC): a prepaid smart-meter platform modeled on Virunga Energies. No physical meter is needed. A software simulator sends telemetry through the same signed HTTP pipeline that an ESP32 + GSM meter would use. Code, comments, UI strings and docs are in **French**, so keep new code consistent with that. `IMPLEMENTATION_STATUS.md` records what has actually been verified. `todo.md` and `SESSION_*.md` are working notes.
+Academic final-year project (TFC): a prepaid smart-meter platform modeled on Virunga Energies. No physical meter is needed. A software simulator sends telemetry through the same signed HTTP pipeline that an ESP32 + GSM meter would use. Code, comments, UI strings and docs are in **French**, so keep new code consistent with that. `IMPLEMENTATION_STATUS.md` records what has actually been verified. `todo.md` and `docs/notes-de-travail/` are working notes. User and operations documentation lives in `docs/` (installation, exploitation, user guide, secrets handover, architecture, tests); update it when behaviour changes. Release history: `CHANGELOG.md`; the version lives in `backend/energy/version.py` and must equal `package.json` (tested).
 
 ## Commands
 
@@ -19,6 +19,7 @@ Backend (Django, run from `backend/`, venv at `backend/.venv`, Windows paths):
 .venv\Scripts\python manage.py backup_db [--list]                 # verified backup (DB + media, SHA-256 manifest, rotation 14)
 .venv\Scripts\python manage.py restore_db --from <dir> [--confirm] # checks hashes, backs up current state, restores
 .venv\Scripts\python manage.py purge_sessions [--dry-run]          # delete expired AuthSession rows
+.venv\Scripts\python run_tests.py [categorie…] [--coverage]                                  # tests by category (unitaires, api, integration, appareils, securite, hebergement, frontend)
 set DJANGO_TESTING=true && .venv\Scripts\python manage.py test energy                          # all backend tests
 set DJANGO_TESTING=true && .venv\Scripts\python manage.py test energy.tests_subscriber         # one module
 set DJANGO_TESTING=true && .venv\Scripts\python manage.py test energy.tests.SomeTestCase.test_x  # one test
@@ -84,6 +85,6 @@ Frontend (`client/src/`, React 19 + wouter + Tailwind 4 + shadcn/radix in `compo
 - `i18n/`: French is both the **source language** and the dictionary key. Wrap UI text as `t("Texte français")` and add `[english, swahili]` entries in `words.common.ts`, `words.home.ts`, `words.auth.ts` or `words.reseller.ts`. A missing entry falls back to the French text.
 - Path aliases: `@/` → `client/src`, `@shared/` → `shared/`.
 
-Production: `docker-compose.yml` (app + PostgreSQL + Redis + alert sweep), settings refuse to start without `DJANGO_SECRET_KEY` when not DEBUG; `DJANGO_HTTPS=true` behind TLS; PawaPay host switches with `PAWAPAY_ENV`. OpenAPI at `/api/docs/`. Do not claim affiliation with Virunga Energies (brand is "Virunga Smart Energy") without their written agreement.
+Production: `docker-compose.yml` (Caddy HTTPS via `deploy/Caddyfile` + app + PostgreSQL + Redis + alert sweep + backup; domain declared once as `VSE_DOMAIN` in the root `.env`, port 8000 not published, log rotation), settings refuse to start without `DJANGO_SECRET_KEY` when not DEBUG; `DJANGO_HTTPS=true` behind TLS; PawaPay host switches with `PAWAPAY_ENV`. OpenAPI at `/api/docs/`. Do not claim affiliation with Virunga Energies (brand is "Virunga Smart Energy") without their written agreement.
 
 Environment variables go in `backend/.env` (see the README table). Without provider keys, the features degrade on purpose: payments return 503, notifications are skipped, and the assistant falls back to the rule engine.
