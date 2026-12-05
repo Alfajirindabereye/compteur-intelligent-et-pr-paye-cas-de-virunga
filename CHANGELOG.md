@@ -55,6 +55,11 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
 - docker-compose : balayage des alertes et sauvegardes démarrés seulement après les
   migrations (service `app` sain).
 
+### Non vérifié
+- **PostgreSQL** (base de production) : migrations, contraintes et sauvegardes `pg_dump`
+  jamais exécutées sur un vrai serveur ; tests et répétition de production sur SQLite.
+- Construction réelle de l'image Docker (Docker absent du poste de développement).
+
 ## [1.0.0] — 2026-12-03
 
 Première version complète (commits `84ea3dc`, `346a11e`, `94f19ff`).

@@ -110,6 +110,11 @@ cd backend
    Inutile d'y mettre `DJANGO_ALLOWED_HOSTS`, `DJANGO_CSRF_TRUSTED_ORIGINS`, `DJANGO_HTTPS`,
    `DATABASE_URL` ni `REDIS_URL` : docker-compose les déduit de `VSE_DOMAIN`.
 
+> **Non vérifié à ce jour : PostgreSQL.** Les migrations et les sauvegardes `pg_dump` n'ont
+> encore jamais tourné sur un vrai PostgreSQL (tests et répétition de production faits sur
+> SQLite). Pour la première mise en ligne, dérouler d'abord ces étapes sur un serveur d'essai,
+> puis lancer `docker compose exec backup python manage.py backup_db` et vérifier qu'il réussit.
+
 4. **Démarrer** :
 
    ```bash

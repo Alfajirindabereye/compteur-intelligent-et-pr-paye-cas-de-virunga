@@ -96,8 +96,12 @@ statistiques admin sans fabrication.
   externe). Il ne répond jamais avec une donnée hors de la base.
 - Temps réel : canal en mémoire (`InMemoryChannelLayer`) ; pour plusieurs
   workers, utiliser `channels-redis` (déjà dans requirements).
-- Base de données : SQLite en développement (comme imposé) ; bascule
-  PostgreSQL prévue après la phase Business — le code lit déjà `DATABASE_URL`.
+- Base de données : SQLite en développement (comme imposé) ; PostgreSQL en
+  production via `DATABASE_URL` (docker-compose). **NON VÉRIFIÉ sur PostgreSQL**
+  (au 5 déc. 2026) : les migrations 0001–0025, les contraintes CHECK / UNIQUE
+  partiels et `backup_db` / `restore_db` par `pg_dump` n'ont jamais été exécutés sur
+  un vrai serveur PostgreSQL ; tous les tests tournent sur SQLite. À faire avant
+  toute mise en ligne : un essai complet sur une base PostgreSQL jetable.
 - Frontend : le code React appelle exclusivement l'API Django (fichier
   `client/src/lib/djangoEnergy.ts`) ; le build de production (`dist/public`)
   a été produit (`pnpm build`, 1759 modules) et vérifié servi par Django :
@@ -405,6 +409,17 @@ lecture du code (création d'un compte administrateur temporaire refusée).
   `/api/health/`, contrôles `check --deploy` E005/E006/W002–W005, `.dockerignore` complété.
   Non vérifié ici : un déploiement Docker réel (Docker absent du poste de développement) ;
   le fichier compose est validé syntaxiquement.
+- **Répétition de production sans Docker** (5 déc. 2026) : copie de l'image (exclusions
+  `.dockerignore`), mêmes variables que le compose, `collectstatic` → `migrate` →
+  `purge_demo` → `check --deploy` → `daphne config.asgi:application`, proxy jouant Caddy.
+  Vérifié : healthcheck Docker 200, pages `/`, `/revendeur`, `/admin`, `/gestion/` et leurs
+  fichiers, HSTS / CSP / no-store, redirection HTTPS, hôte inconnu 400, `/api/docs/` fermé,
+  télémétrie non signée 401, WebSocket d'un autre site 403, 3 mesures signées du simulateur
+  acceptées, `alert_sweep`, `backup_db`, `restore_db`. Bugs trouvés et corrigés : démarrage
+  ASGI impossible (ordre des imports), compte de démo ALFAJIRI conservé en production
+  (migration 0025), `psycopg` non installable (3.2.13). Limites de la répétition : SQLite au
+  lieu de PostgreSQL (**non vérifié**, voir « Limites non masquées »), sans Redis, sans
+  construction de l'image.
 - **Maintenance** : version unique 1.1.0 (`energy/version.py` = `package.json`, testée),
   `CHANGELOG.md`, procédures de mise à jour et de retour arrière (images étiquetées
   `VSE_VERSION`, migrations défaites avant le retour), notes de travail archivées.
