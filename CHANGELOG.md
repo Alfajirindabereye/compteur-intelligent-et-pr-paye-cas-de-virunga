@@ -5,7 +5,7 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 CORRECTIF. Chaque version publiée porte une étiquette Git `vX.Y.Z` ; la version courante est
 dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles sont égales).
 
-## [Non publié]
+## [1.3.0] — 2026-12-05
 
 ### Modifié
 - **Accueil : photos du bandeau nettes et claires.** Cinq photos en haute définition (≥ 2048 px,
@@ -27,6 +27,9 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
 - Téléphone : le dernier point du carrousel dépassait de l'écran.
 - **Les graphiques de la page Historique restaient figés** : la série n'était lue qu'au
   changement de période. Elle est relue à chaque nouvelle mesure, sans « Chargement… ».
+
+Aucune migration ni variable d'environnement nouvelle : mise à jour depuis 1.2.x sans
+opération sur la base.
 
 ## [1.2.1] — 2026-12-05
 
