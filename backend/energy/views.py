@@ -797,12 +797,18 @@ class FlutterwaveRedirectView(APIView):
 
     def _html(self, message: str, ok: bool) -> HttpResponse:
         color = "#059669" if ok else "#dc2626"
-        title = "Paiement confirmé ✅" if ok else "Paiement non validé"
+        title = "Paiement confirmé" if ok else "Paiement non validé"
+        # Icônes Lucide (licence ISC) « circle-check » / « circle-x », en SVG intégré : pas d'emoji,
+        # rendu identique sur tous les appareils.
+        shape = ('<path d="m9 12 2 2 4-4"/>' if ok else '<path d="m15 9-6 6"/><path d="m9 9 6 6"/>')
+        icon = (f"<svg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 24 24' fill='none' "
+                f"stroke='{color}' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'>"
+                f"<circle cx='12' cy='12' r='10'/>{shape}</svg>")
         return HttpResponse(
             f"<!doctype html><html lang='fr'><head><meta charset='utf-8'><title>Paiement — Virunga Smart Energy</title></head>"
             f"<body style='font-family:system-ui;text-align:center;padding:40px;background:#f8fafc'>"
             f"<div style='max-width:480px;margin:auto;background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:28px'>"
-            f"<h2 style='color:{color}'>{title}</h2>"
+            f"{icon}<h2 style='color:{color};margin-top:12px'>{title}</h2>"
             f"<p>{message}</p>"
             f"<a href='/' style='display:inline-block;margin-top:16px;background:#059669;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none'>Retour à mon espace abonné</a>"
             f"</div></body></html>"

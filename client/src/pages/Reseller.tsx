@@ -11,6 +11,7 @@ import {
   FileCheck2,
   FileUp,
   Gauge,
+  Hand,
   KeyRound,
   Loader2,
   LocateFixed,
@@ -923,7 +924,10 @@ function ResellerHome({
           <div aria-hidden className="vse-auth-glow vse-auth-glow--blue -right-10 -top-16 -z-10 h-56 w-56" />
           <div className="flex flex-wrap items-end justify-between gap-5">
             <div className="min-w-0">
-              <p className="text-sm text-white/70">{t("Bonjour")} {reseller.first_name} 👋</p>
+              <p className="flex items-center gap-1.5 text-sm text-white/70">
+                {t("Bonjour")} {reseller.first_name}
+                <Hand aria-hidden className="h-4 w-4 text-amber-300" />
+              </p>
               <h1 className="mt-1 truncate text-3xl font-black tracking-[-.04em] sm:text-5xl">{reseller.business_name}</h1>
               <p className="mt-3 flex flex-wrap items-center gap-2 text-sm text-white/75">
                 <span className="rounded-full bg-white/10 px-2.5 py-0.5 font-mono text-xs font-bold text-white ring-1 ring-white/20">{reseller.reseller_code}</span>

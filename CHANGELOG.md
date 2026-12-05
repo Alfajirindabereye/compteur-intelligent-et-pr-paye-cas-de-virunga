@@ -13,6 +13,8 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
   en forêt, paysage du Virunga, coucher de soleil sur le lac Kivu. Photo affichée à 100 % (au
   lieu de 60 % sous un voile sombre) ; voile foncé seulement sous le texte.
 - Section « Impact » : les deux images floues (588 et 560 px) remplacées.
+- Plus aucun emoji dans l'interface : salut de l'espace revendeur et page de retour du
+  paiement par carte utilisent des icônes Lucide (comme tout le reste de l'interface).
 - Crédits des photos sous licence libre (Wikimedia Commons) dans le pied de page et
   `client/public/img/CREDITS.md`.
 
