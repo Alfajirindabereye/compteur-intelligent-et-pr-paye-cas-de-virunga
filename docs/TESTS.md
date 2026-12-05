@@ -13,6 +13,32 @@ Lanceur unique, par catégorie (depuis `backend/`) :
 (backend) et `pnpm check && pnpm test` (interface). `DJANGO_TESTING=true` utilise une base
 en mémoire et bloque tout appel réel aux prestataires.
 
+## Sur PostgreSQL (base de production)
+
+Par défaut les tests tournent sur SQLite. SQLite ignore certains comportements de
+PostgreSQL (verrous `select_for_update`, `pg_dump`) : avant une mise en ligne, faire tourner
+**toute la suite sur PostgreSQL** avec `DJANGO_TEST_DATABASE_URL` (Django crée puis détruit
+la base `test_<nom>` ; le rôle doit avoir le droit `CREATEDB`). Seule une adresse
+`postgres://` est acceptée.
+
+Sans toucher au service PostgreSQL de Windows, une instance personnelle jetable suffit
+(programmes de PostgreSQL installés, port 5433, aucun droit administrateur) :
+
+```bash
+set PG="C:\Program Files\PostgreSQL\18\bin"
+%PG%\initdb -D %TEMP%\vse-pg -U vse --auth=scram-sha-256 --pwprompt -E UTF8 --locale=C
+%PG%\pg_ctl -D %TEMP%\vse-pg -l %TEMP%\vse-pg.log -o "-p 5433 -c listen_addresses=127.0.0.1" start
+set PATH=%PG:"=%;%PATH%                       :: pg_dump / pg_restore pour les tests de sauvegarde
+set DJANGO_TESTING=true
+set DJANGO_TEST_DATABASE_URL=postgres://vse:<mot de passe>@127.0.0.1:5433/postgres
+.venv\Scripts\python manage.py test energy --noinput
+%PG%\pg_ctl -D %TEMP%\vse-pg -m fast stop
+```
+
+Résultat au 5 décembre 2026 : **298/298 sur PostgreSQL 18.4** (et 298/298 sur SQLite).
+Cette exécution a trouvé un bug invisible sous SQLite : la publication d'un avis de coupure
+échouait (« FOR UPDATE cannot be applied to the nullable side of an outer join »).
+
 ## Catégories
 
 | Catégorie | Modules | Ce qui est vérifié |

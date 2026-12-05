@@ -5,6 +5,24 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 CORRECTIF. Chaque version publiée porte une étiquette Git `vX.Y.Z` ; la version courante est
 dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles sont égales).
 
+## [Non publié]
+
+### Vérifié
+- **PostgreSQL** (18.4, instance d'essai) : les 298 tests backend, puis la répétition de
+  production complète — migrations 0001–0025 sur base vide, `purge_demo`, `check --deploy`
+  sans erreur, 18/18 contrôles HTTP, simulateur, `alert_sweep`, `backup_db` par `pg_dump`,
+  perte simulée puis `restore_db --confirm` (données retrouvées), redémarrage sain.
+
+### Ajouté
+- `DJANGO_TEST_DATABASE_URL` : toute la suite de tests sur une vraie base PostgreSQL
+  (procédure dans `docs/TESTS.md`).
+
+### Corrigé
+- **Publication d'un avis de coupure impossible sur PostgreSQL** (503) : verrou
+  `select_for_update` sur la jointure externe du secteur facultatif ; verrou limité à l'avis.
+- Inscription d'un abonné : le verrou ne bloque plus la ligne du secteur.
+- Deux tests supposaient SQLite (nom du fichier de sauvegarde, contrôle E005).
+
 ## [1.1.0] — 2026-12-04
 
 ### Ajouté

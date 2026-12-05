@@ -166,12 +166,21 @@ TEMPLATES = [
 # Base de données : PostgreSQL en production (DATABASE_URL=postgres://…),
 # SQLite uniquement en développement local.
 DATABASE_URL = os.getenv("DATABASE_URL", "")
+# Tests sur PostgreSQL (facultatif) : DJANGO_TEST_DATABASE_URL=postgres://… fait tourner
+# toute la suite sur une vraie base PostgreSQL (Django crée puis détruit « test_<nom> »).
+# Sans cette variable, les tests restent sur SQLite en mémoire.
+TEST_DATABASE_URL = os.getenv("DJANGO_TEST_DATABASE_URL", "") if TESTING else ""
+if TEST_DATABASE_URL:
+    if urlparse(TEST_DATABASE_URL).scheme not in ("postgres", "postgresql"):
+        raise ImproperlyConfigured("DJANGO_TEST_DATABASE_URL doit être une adresse postgres://…")
+    DATABASE_URL = TEST_DATABASE_URL
 parsed = urlparse(DATABASE_URL) if DATABASE_URL else None
 
 if TESTING:
-    DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:"}}
     # Tests uniquement : hachage rapide des PIN (PBKDF2 réel en dev et en production).
     PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+if TESTING and not TEST_DATABASE_URL:
+    DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:"}}
 elif parsed and parsed.scheme in ("postgres", "postgresql"):
     DATABASES = {
         "default": {

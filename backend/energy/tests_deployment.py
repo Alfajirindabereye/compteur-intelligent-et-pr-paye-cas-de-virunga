@@ -110,7 +110,10 @@ class ProductionChecksTests(SimpleTestCase):
 
 
 class DeployCommandTests(TestCase):
-    @override_settings(DEBUG=False, HTTPS=False)
+    # Configuration SQLite déclarée explicitement : le test garde son sens quand la suite
+    # tourne elle-même sur PostgreSQL (DJANGO_TEST_DATABASE_URL).
+    @override_settings(DEBUG=False, HTTPS=False,
+                       DATABASES={"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": "db.sqlite3"}})
     def test_check_deploy_blocks_an_unsafe_launch(self):
         with patch.dict(os.environ, {"REDIS_URL": ""}), self.assertRaises(SystemCheckError) as raised:
             call_command("check", deploy=True, fail_level="ERROR", stdout=open(os.devnull, "w"), stderr=open(os.devnull, "w"))

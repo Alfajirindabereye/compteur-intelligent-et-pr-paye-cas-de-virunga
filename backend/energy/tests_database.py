@@ -287,7 +287,8 @@ class BackupTests(TransactionTestCase):
 
     def test_altered_backup_is_refused(self):
         result = create_backup(self.directory, keep=3, with_media=False)
-        archive = result.path / "db.sqlite3.gz"
+        # db.sqlite3.gz (SQLite) ou db.dump (PostgreSQL) selon la base des tests.
+        [archive] = [p for p in result.path.iterdir() if p.name.startswith("db.")]
         archive.write_bytes(archive.read_bytes()[:-10] + b"0123456789")
         with self.assertRaises(BackupError):
             restore_backup(result.path, with_media=False)

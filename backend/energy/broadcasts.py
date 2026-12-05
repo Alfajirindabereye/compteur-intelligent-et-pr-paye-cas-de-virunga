@@ -231,7 +231,9 @@ class AdminBroadcastActionView(APIView):
         action = serializer.validated_data["action"]
         with transaction.atomic():
             # Verrou : deux administrateurs qui publient en même temps ne publient qu'une fois.
-            item = Broadcast.objects.select_for_update().select_related("sector").filter(pk=broadcast_id).first()
+            # of=("self",) : seul l'avis est verrouillé. Sans lui, PostgreSQL refuse FOR UPDATE sur
+            # la jointure externe du secteur facultatif (publication impossible en production).
+            item = Broadcast.objects.select_for_update(of=("self",)).select_related("sector").filter(pk=broadcast_id).first()
             if item is None:
                 return _not_found()
             if action == "publish":

@@ -386,7 +386,8 @@ class SubscriberRegisterView(APIView):
         with transaction.atomic():
             # Compteur verrouillé : deux inscriptions simultanées du même compteur sont
             # traitées l'une après l'autre (la seconde reçoit 409 au lieu d'une erreur 500).
-            meter = Meter.objects.select_for_update().select_related("sector").get(subscriber_code=data["meter_code"])
+            # of=("self",) : seul le compteur est verrouillé, pas la ligne de son secteur.
+            meter = Meter.objects.select_for_update(of=("self",)).select_related("sector").get(subscriber_code=data["meter_code"])
             account = subscriber_for(meter)
             if account is not None and account.secret_hash:
                 return Response(

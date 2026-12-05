@@ -25,7 +25,7 @@ set DJANGO_TESTING=true && .venv\Scripts\python manage.py test energy.tests_subs
 set DJANGO_TESTING=true && .venv\Scripts\python manage.py test energy.tests.SomeTestCase.test_x  # one test
 ```
 
-`DJANGO_TESTING=true` is required for tests. It switches to an in-memory SQLite DB and disables real notification sends and DeepSeek calls.
+`DJANGO_TESTING=true` is required for tests. It switches to an in-memory SQLite DB and disables real notification sends and DeepSeek calls. Add `DJANGO_TEST_DATABASE_URL=postgres://…` to run the same suite on real PostgreSQL (SQLite ignores `select_for_update`; a throwaway instance via `initdb` + `pg_ctl` on port 5433 is described in `docs/TESTS.md`). With `select_related` on a nullable FK, lock with `select_for_update(of=("self",))`.
 
 Frontend (pnpm, repo root):
 
