@@ -32,7 +32,7 @@ class KeypadTokenFormatTests(SimpleTestCase):
 
     def test_successive_codes_do_not_reveal_sequence_or_energy(self):
         first, second = keypad_token.encode(KEY, 1, Decimal("2")), keypad_token.encode(KEY, 2, Decimal("2"))
-        self.assertGreaterEqual(sum(a != b for a, b in zip(first, second)), 10)
+        self.assertGreaterEqual(sum(a != b for a, b in zip(first, second, strict=True)), 10)
 
     def test_every_single_digit_typo_is_refused(self):
         code = keypad_token.encode(KEY, 9, Decimal("8"))

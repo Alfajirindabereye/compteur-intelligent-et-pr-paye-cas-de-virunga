@@ -5,6 +5,31 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 CORRECTIF. Chaque version publiée porte une étiquette Git `vX.Y.Z` ; la version courante est
 dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles sont égales).
 
+## [Non publié]
+
+### Ajouté
+- **Intégration continue complète** (GitHub Actions). Elle tourne sur `main`, les branches
+  `travail-…`, les pull requests et les étiquettes :
+  - analyse statique ruff ;
+  - migrations, contrôles Django, OpenAPI, `pip-audit` ;
+  - suite complète sur SQLite puis sur **PostgreSQL 16** et Redis ;
+  - interface : TypeScript, tests, construction ;
+  - **construction et démarrage réel de l'image Docker** : `check --deploy` puis contrôle de
+    santé.
+- Dependabot : mises à jour hebdomadaires regroupées (pip, npm, Docker, actions).
+- `SECURITY.md` (signalement privé des failles), `CONTRIBUTING.md` (branches, vérifications,
+  publication d'une version), modèle de pull request, `.editorconfig`, `.gitattributes`
+  (fins de ligne LF).
+
+### Corrigé
+- Une panne du temps réel (Redis injoignable) était avalée sans trace : elle est maintenant
+  journalisée.
+- Back-office : les champs modifiables d'un compteur sont une liste fermée. Le solde et l'état
+  transmis par le compteur ne peuvent pas devenir modifiables par erreur.
+- Un test de clé de compteur acceptait n'importe quelle exception : il vérifie maintenant
+  l'erreur attendue.
+- Imports inutilisés retirés ; brouillon de code oublié (`.panels_new.txt`) retiré du dépôt.
+
 ## [1.4.0] — 2026-12-05
 
 Audit de mise en production : répétition complète sur PostgreSQL 18, DEBUG désactivé, HTTPS

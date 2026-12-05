@@ -8,7 +8,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from .broadcasts import template_draft
-from .models import Alert, Broadcast, Meter, Sector
+from .models import Alert, Meter, Sector
 from .services import issue_manual_token
 
 

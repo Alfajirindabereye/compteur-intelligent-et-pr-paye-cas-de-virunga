@@ -4,3 +4,5 @@
 # (twisted / autobahn / pyopenssl : failles connues, inutiles avec uvicorn).
 daphne==4.1.2
 coverage>=7.6
+# Analyse statique (configuration : backend/ruff.toml), lancée par la CI.
+ruff==0.14.8

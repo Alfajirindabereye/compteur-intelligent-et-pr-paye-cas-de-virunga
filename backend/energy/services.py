@@ -10,6 +10,7 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 import urllib.error
@@ -20,12 +21,14 @@ from decimal import ROUND_DOWN, Decimal
 from django.conf import settings
 from django.core.cache import cache
 from django.db import transaction
-from django.db.models import Count, F, Max, Min, Q
+from django.db.models import Count, Max, Min, Q
 from django.utils import timezone
 
 from . import keypad_token
 from .consumption import hourly_readings
 from .models import Alert, EnergyPlan, ManualToken, Meter, Recharge, RelayCommand
+
+logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Bornes physiques et seuils (contrat du prompt d'ingénierie)
@@ -1293,8 +1296,9 @@ def notify_telemetry_refresh(meter: Meter | None = None) -> None:
         for group in groups:
             async_to_sync(layer.group_send)(group, payload)
     except Exception:
-        # Le temps réel ne doit jamais faire échouer le flux principal.
-        pass
+        # Le temps réel ne doit jamais faire échouer le flux principal, mais une panne (Redis
+        # injoignable…) doit se voir dans les journaux : les écrans passent alors en relecture.
+        logger.warning("Signal temps réel non diffusé (%s)", ", ".join(groups), exc_info=True)
 
 
 # ---------------------------------------------------------------------------

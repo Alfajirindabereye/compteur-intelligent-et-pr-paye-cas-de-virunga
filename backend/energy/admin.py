@@ -80,7 +80,9 @@ class MeterForm(forms.ModelForm):
 
     class Meta:
         model = Meter
-        fields = "__all__"
+        # Liste fermée : seuls les champs d'installation sont modifiables. L'état transmis par le
+        # compteur (solde, relais, mesures) ne doit jamais le devenir, même si les fieldsets changent.
+        fields = ("meter_id", "sector", "subscriber_code", "hmac_secret", "is_demo")
 
     def clean_hmac_secret(self):
         value = self.cleaned_data.get("hmac_secret", "")

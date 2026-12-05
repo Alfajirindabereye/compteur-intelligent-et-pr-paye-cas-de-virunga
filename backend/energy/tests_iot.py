@@ -18,6 +18,7 @@ from unittest.mock import patch
 
 from django.core.cache import cache
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.test import TestCase
 from django.utils import timezone
 
@@ -90,7 +91,7 @@ class IdentityTests(IotTestCase):
 
     def test_rotation_requires_explicit_flag(self):
         call_command("provision_meter_key", "--meter", self.meter.meter_id, stdout=StringIO())
-        with self.assertRaises(Exception):
+        with self.assertRaisesMessage(CommandError, "--rotate"):
             call_command("provision_meter_key", "--meter", self.meter.meter_id, stdout=StringIO())
 
 

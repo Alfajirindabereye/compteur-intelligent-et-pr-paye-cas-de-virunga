@@ -39,6 +39,22 @@ Résultat au 5 décembre 2026 : **298/298 sur PostgreSQL 18.4** (et 298/298 sur 
 Cette exécution a trouvé un bug invisible sous SQLite : la publication d'un avis de coupure
 échouait (« FOR UPDATE cannot be applied to the nullable side of an outer join »).
 
+## Intégration continue (GitHub Actions)
+
+`.github/workflows/ci.yml` tourne à chaque push sur `main` ou une branche `travail-…`, à chaque
+pull request et à chaque étiquette `v…`. Chaque étape est bloquante :
+
+| Tâche | Contrôles |
+|---|---|
+| `qualite-backend` | `ruff check` (règles dans `backend/ruff.toml`), migrations à jour, `manage.py check`, OpenAPI sans avertissement, `pip-audit` des dépendances de production |
+| `tests-sqlite` | suite complète, avec rapport de couverture |
+| `tests-postgresql` | suite complète sur PostgreSQL 16 (version de l'image) et Redis 7, sauvegarde / restauration comprises |
+| `frontend` | `tsc`, Vitest, construction Vite |
+| `image-docker` | construction de l'image de production, puis démarrage réel avec PostgreSQL 16 et Redis : migrations, `purge_demo`, `check --deploy`, conteneur « healthy », `/api/health/` (base et temps réel « ok »), interface servie, documentation fermée, hôte inconnu refusé |
+
+Dependabot (`.github/dependabot.yml`) propose chaque semaine les mises à jour de dépendances,
+regroupées ; la CI décide si elles sont fusionnables.
+
 ## Catégories
 
 | Catégorie | Modules | Ce qui est vérifié |

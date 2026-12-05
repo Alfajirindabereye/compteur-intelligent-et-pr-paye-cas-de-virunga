@@ -21,7 +21,7 @@ from rest_framework.test import APIClient
 
 from .accounts import issue_admin_token, issue_reseller_tokens, issue_subscriber_tokens, reseller_user, subscriber_user
 from .authentication import jwt_secret
-from .models import Alert, BudgetSetting, EnergyPlan, Meter, NewsArticle, Recharge, Reseller, Sector, Subscriber
+from .models import Alert, BudgetSetting, EnergyPlan, Meter, Recharge, Reseller, Sector, Subscriber
 from .services import issue_manual_token
 from .tests import METER_CODE, TEST_PIN
 

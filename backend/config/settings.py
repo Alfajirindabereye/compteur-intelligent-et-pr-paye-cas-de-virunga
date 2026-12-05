@@ -36,7 +36,7 @@ PRODUCTION = not DEBUG and not TESTING
 ALLOWED_HOSTS = [host.strip() for host in os.getenv("DJANGO_ALLOWED_HOSTS", "" if PRODUCTION else "*").split(",") if host.strip()]
 if PRODUCTION and (not ALLOWED_HOSTS or "*" in ALLOWED_HOSTS):
     if os.getenv("DJANGO_ALLOW_ANY_HOST") != "true":
-        warnings.warn("DJANGO_ALLOWED_HOSTS n'est pas défini : seul l'accès local est autorisé.")
+        warnings.warn("DJANGO_ALLOWED_HOSTS n'est pas défini : seul l'accès local est autorisé.", stacklevel=1)
         ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
 # Le contrôle de santé de Docker appelle http://127.0.0.1:8000 depuis le conteneur même :
 # sans ces hôtes, il recevait 400 et le conteneur restait « unhealthy ». Le port 8000 n'est
@@ -54,13 +54,13 @@ SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY") or os.getenv("JWT_SECRET") or ""
 if not SECRET_KEY:
     if DEBUG or TESTING:
-        SECRET_KEY = "development-only-change-me"
+        SECRET_KEY = "development-only-change-me"  # noqa: S105 — jamais en production (refus ci-dessous)
     elif os.getenv("DJANGO_REQUIRE_SECRET_KEY", "true").lower() == "true":
         # En production, une clé absente ou faible permettrait de forger des JWT : on refuse de démarrer.
         raise ImproperlyConfigured("DJANGO_SECRET_KEY doit être défini en production (au moins 50 caractères aléatoires).")
     else:
         SECRET_KEY = secrets.token_urlsafe(48)
-        warnings.warn("DJANGO_SECRET_KEY n'est pas défini : clé aléatoire éphémère utilisée (sessions perdues à chaque redémarrage).")
+        warnings.warn("DJANGO_SECRET_KEY n'est pas défini : clé aléatoire éphémère utilisée (sessions perdues à chaque redémarrage).", stacklevel=1)
 if PRODUCTION and len(SECRET_KEY) < 32:
     raise ImproperlyConfigured("DJANGO_SECRET_KEY est trop courte pour la production (32 caractères minimum).")
 
@@ -261,7 +261,7 @@ if REDIS_URL and not TESTING:
 else:
     CHANNEL_LAYERS = {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
     if PRODUCTION:
-        warnings.warn("REDIS_URL n'est pas défini : temps réel et limites d'essais limités à un seul processus.")
+        warnings.warn("REDIS_URL n'est pas défini : temps réel et limites d'essais limités à un seul processus.", stacklevel=1)
 
 # Journalisation : erreurs et événements de sécurité/paiement sur la sortie standard
 # (collectés par Docker / systemd), niveau réglable par DJANGO_LOG_LEVEL.

@@ -298,7 +298,7 @@ def contact_phones(meter) -> list[str]:
     try:
         if account is not None:
             numbers.append(account.whatsapp_phone_2)
-    except Exception:  # profil absent
+    except Exception:  # noqa: S110 — profil absent ou supprimé : seul le numéro principal sert
         pass
     phones = []
     for raw in numbers:
@@ -416,7 +416,7 @@ def alert_message(meter, alert) -> tuple[str, str]:
 
 def payment_receipt_message(recharge, token: str) -> tuple[str, str]:
     """Confirmation de paiement : montant, énergie, nouveau solde et code de secours."""
-    from .payments import PAWAPAY_PROVIDER_LABELS, display_amount
+    from .payments import display_amount
 
     meter = recharge.meter
     name = f"{meter.subscriber_first_name} {meter.subscriber_last_name}".strip() or "abonné"

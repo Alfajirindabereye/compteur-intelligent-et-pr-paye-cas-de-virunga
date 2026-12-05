@@ -1,0 +1,26 @@
+# Mises à jour de dépendances proposées chaque semaine, regroupées (une PR par écosystème)
+# pour rester lisibles. La CI décide : une mise à jour qui casse un test n'est pas fusionnée.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /backend
+    schedule: {interval: weekly, day: monday}
+    open-pull-requests-limit: 5
+    groups:
+      python:
+        patterns: ["*"]
+        update-types: [minor, patch]
+  - package-ecosystem: npm
+    directory: /
+    schedule: {interval: weekly, day: monday}
+    open-pull-requests-limit: 5
+    groups:
+      interface:
+        patterns: ["*"]
+        update-types: [minor, patch]
+  - package-ecosystem: docker
+    directory: /
+    schedule: {interval: weekly, day: monday}
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: monthly}

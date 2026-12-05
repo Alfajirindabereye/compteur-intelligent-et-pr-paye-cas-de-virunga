@@ -9,8 +9,7 @@ from decimal import Decimal
 from django.utils import timezone
 
 from .models import Meter, RelayCommand, Telemetry
-from .services import (apply_relay_rule, detect_anomalies, mark_command_sent, pending_credits, record_contact,
-                       settle_relay_command)
+from .services import (apply_relay_rule, detect_anomalies, mark_command_sent, pending_credits, settle_relay_command)
 
 
 def store_reading(meter: Meter, payload: dict) -> Telemetry:

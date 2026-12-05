@@ -1,0 +1,25 @@
+# Analyse statique du backend (lancée par la CI : `ruff check .` depuis backend/).
+# Règles retenues : erreurs de syntaxe (E9), pyflakes (F : noms inconnus, imports morts),
+# bugbear (B : pièges courants), bandit (S : sécurité) et règles Django (DJ).
+target-version = "py312"
+line-length = 130
+extend-exclude = ["energy/migrations"]
+
+[lint]
+select = ["E9", "F", "B", "S", "DJ"]
+ignore = [
+    "S310",  # urlopen : adresses HTTPS fixes des prestataires (PawaPay, Flutterwave, Meta, Twilio, DeepSeek)
+    "S603",  # subprocess sans shell : pg_dump / pg_restore et run_tests.py, arguments construits par le code
+    "DJ008", # __str__ sur chaque modèle : le back-office définit ses propres colonnes d'affichage
+    "DJ012", # ordre des éléments d'un modèle : purement cosmétique
+]
+
+[lint.per-file-ignores]
+# Tests : mots de passe et codes factices, assert, données aléatoires.
+"energy/tests*.py" = ["S101", "S105", "S106", "S107", "S311", "B023"]
+"run_tests.py" = ["S603"]
+# Simulateur et file d'attente du boîtier : aléa de mesure et gigue de reprise, pas de cryptographie.
+"energy/management/commands/simulate_meter.py" = ["S311"]
+"energy/device_storage.py" = ["S311"]
+# Comptages de lignes : noms de tables issus de l'introspection Django, cités par quote_name.
+"energy/backups.py" = ["S608"]
