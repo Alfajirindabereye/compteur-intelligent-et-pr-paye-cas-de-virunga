@@ -86,14 +86,14 @@ cd backend
    ```bash
    git clone https://github.com/Alfajirindabereye/compteur-intelligent-et-pr-paye-cas-de-virunga.git vse
    cd vse
-   git checkout v1.1.1
+   git checkout v1.2.0
    ```
 
 2. **Fichier `.env` à la racine** (lu par docker-compose) :
 
    ```bash
    cp .env.production.example .env
-   nano .env        # POSTGRES_PASSWORD, VSE_DOMAIN, VSE_ACME_EMAIL, VSE_VERSION=v1.1.1
+   nano .env        # POSTGRES_PASSWORD, VSE_DOMAIN, VSE_ACME_EMAIL, VSE_VERSION=v1.2.0
    chmod 600 .env
    ```
 
@@ -137,7 +137,7 @@ cd backend
    ```bash
    docker compose exec app python manage.py check --deploy
    curl -s https://compteur.exemple.cd/api/health/
-   # {"status":"ok","database":"ok","realtime":"ok","version":"1.1.1",...}
+   # {"status":"ok","database":"ok","realtime":"ok","version":"1.2.0",...}
    curl -sI http://compteur.exemple.cd | head -3      # 308 vers https://
    ```
 

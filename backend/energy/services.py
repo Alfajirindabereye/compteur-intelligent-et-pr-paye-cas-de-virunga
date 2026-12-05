@@ -171,19 +171,29 @@ def parse_manual_token(token: str, meter: Meter | None = None) -> tuple[dict | N
 # ---------------------------------------------------------------------------
 # Recharge et règle de relais automatique
 # ---------------------------------------------------------------------------
-def desired_relay_state(meter: Meter) -> str:
-    """État voulu du relais : le solde prime, puis la dernière commande de l'abonné.
+# Commandes sans effet sur l'état voulu : remplacée (une plus récente compte), expirée (jamais
+# parvenue au compteur) ou échouée (le compteur ne l'a pas exécutée ; l'imposer encore par un
+# ordre automatique contredirait l'avis d'échec donné à l'abonné).
+INEFFECTIVE_COMMANDS = [RelayCommand.SUPERSEDED, RelayCommand.EXPIRED, RelayCommand.FAILED]
 
-    Solde épuisé -> OFF, toujours. Sinon, un isolement demandé par l'abonné reste
-    en vigueur tant qu'il n'a pas lui-même demandé le rétablissement.
+
+def relay_off_reason(meter: Meter) -> str | None:
+    """Pourquoi le relais doit être ouvert : ``SOLDE_EPUISE``, ``ISOLEMENT_ABONNE`` ou None.
+
+    Le solde prime : crédit épuisé -> coupé, toujours. Sinon, un isolement demandé par
+    l'abonné reste en vigueur tant qu'il n'a pas lui-même demandé le rétablissement.
     """
     if meter.balance_kwh <= 0:
-        return RelayCommand.OFF
-    # Une commande remplacée ou expirée (jamais parvenue au compteur) ne compte plus.
-    last_command = meter.relay_commands.exclude(status__in=[RelayCommand.SUPERSEDED, RelayCommand.EXPIRED]).first()
+        return "SOLDE_EPUISE"
+    last_command = meter.relay_commands.exclude(status__in=INEFFECTIVE_COMMANDS).first()
     if last_command is not None and last_command.requested_state == RelayCommand.OFF:
-        return RelayCommand.OFF
-    return RelayCommand.ON
+        return "ISOLEMENT_ABONNE"
+    return None
+
+
+def desired_relay_state(meter: Meter) -> str:
+    """État voulu du relais (``Meter.relay_status``), d'après relay_off_reason."""
+    return RelayCommand.OFF if relay_off_reason(meter) else RelayCommand.ON
 
 
 def apply_relay_rule(meter: Meter) -> str:

@@ -95,7 +95,13 @@ Pendant le trajet de l'ordre, le panneau **Relais / Alimentation** affiche son s
 | Expirée | le compteur, injoignable, ne l'a pas reçue en 24 h : elle n'est plus envoyée, la renouveler si besoin |
 | Remplacée | une demande plus récente l'a remplacée |
 
-Un clic répété ou une connexion qui coupe pendant l'envoi ne crée jamais deux demandes.
+Le bandeau indique l'état **réel** du courant, tel que le compteur l'a mesuré : tant que le
+compteur n'a pas agi, il affiche « Coupure en cours » ou « Rétablissement en cours ».
+
+Un clic répété ou une connexion qui coupe pendant l'envoi ne crée jamais deux demandes. Pour
+protéger le relais et vos appareils, 6 demandes au plus par heure sont acceptées. Avec un
+crédit épuisé, **Rétablir le courant** n'est pas proposé : rechargez, le courant revient
+automatiquement.
 **Historique des commandes**, sous le bouton, liste chaque demande avec son identifiant et
 toutes ses étapes datées.
 

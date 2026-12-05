@@ -10,7 +10,12 @@ export type DjangoSnapshot = {
     location: string;
     sector: string;
     device_status: string;
+    /** État RÉEL du relais, mesuré par le compteur (dernière mesure). */
     relay_status: boolean;
+    /** État VOULU par le serveur (le compteur s'y aligne à sa prochaine communication). */
+    relay_desired?: boolean;
+    /** Raison d'une coupure voulue : crédit épuisé ou demande de l'abonné. */
+    relay_reason?: "SOLDE_EPUISE" | "ISOLEMENT_ABONNE" | null;
     signal_strength: number;
     firmware_version: string;
   };

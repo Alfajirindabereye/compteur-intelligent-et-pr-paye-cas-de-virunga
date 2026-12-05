@@ -5,7 +5,7 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 CORRECTIF. Chaque version publiée porte une étiquette Git `vX.Y.Z` ; la version courante est
 dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles sont égales).
 
-## [Non publié]
+## [1.2.0] — 2026-12-05
 
 ### Ajouté
 - **Commandes de relais complètes** (`energy/relay_commands.py`, migration 0026) :
@@ -20,11 +20,28 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
     lecture seule dans `/gestion/` ;
   - tableau de bord : statut de la commande en cours, avertissement si la dernière a échoué
     ou expiré (`last_relay_command`).
+- **Couper / rétablir le courant revu** :
+  - le bandeau « Mon compteur » ouvre directement la confirmation (il menait seulement à une
+    autre page) ; bouton bloqué pendant qu'une commande est en cours ;
+  - l'état affiché est l'état **mesuré** par le compteur ; l'état voulu et sa raison sont
+    fournis à part (`relay_desired`, `relay_reason` : `SOLDE_EPUISE` / `ISOLEMENT_ABONNE`),
+    avec « Coupure en cours » / « Rétablissement en cours » tant que le compteur n'a pas agi ;
+  - fenêtre de confirmation explicite (effet, solde préservé, compteur hors ligne → 24 h) et
+    erreurs affichées dans la fenêtre ;
+  - protection du relais : au plus 6 nouvelles commandes par heure et par compteur (429) ;
+    un renvoi idempotent ne compte pas.
 
 ### Corrigé
 - Une coupure demandée pendant que le compteur était injoignable n'est plus imposée à son
   retour des jours plus tard : elle expire, et la règle du relais l'ignore.
 - Titres lisibles pour les alertes « Communication rétablie » et « Commande non exécutée ».
+- Le tableau de bord affichait « Coupé » dès la demande, avant que le compteur n'ait coupé (il
+  montrait l'état voulu, pas l'état réel).
+- Le sens de la demande suivante était déduit de l'état affiché : pendant une coupure en
+  cours, l'abonné se voyait proposer une seconde coupure au lieu du rétablissement.
+- « Rétablir le courant » restait proposé avec un crédit épuisé (refusé ensuite par le serveur).
+- Une coupure **échouée** restait imposée au compteur par un ordre automatique, alors que
+  l'abonné venait d'être prévenu de l'échec.
 
 ### Compatibilité
 - `command_id` envoyé au compteur devient un UUID (36 caractères, accusés ≤ 40 acceptés) ;

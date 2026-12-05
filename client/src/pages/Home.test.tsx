@@ -231,6 +231,52 @@ describe("public and subscriber UI", () => {
     expect(await screen.findByText(/COMMANDE EN ATTENTE/)).toBeInTheDocument();
   });
 
+  it("cuts power straight from the meter summary and shows a refusal inside the dialog", async () => {
+    mocks.requestRelayCommand.mockRejectedValueOnce(new Error("Trop de commandes en peu de temps (au plus 6 par heure)"));
+    const user = userEvent.setup();
+    render(<Home />);
+    await user.click(screen.getByRole("button", { name: /Espace Abonné/i }));
+    await signIn(user);
+
+    const summary = await screen.findByRole("region", { name: "Mon compteur" });
+    await user.click(within(summary).getByRole("button", { name: "Couper le courant" }));
+    // La confirmation s'ouvre directement (pas de détour par une autre page).
+    expect(screen.getByText("Confirmer la demande relais")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Confirmer l’isolement" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Trop de commandes");
+  });
+
+  it("refuses to restore power while the credit is empty", async () => {
+    mocks.extra = {
+      meter: { ...dashboard.meter, relay_status: false, relay_desired: false, relay_reason: "SOLDE_EPUISE" },
+      balance: { kwh: 0, cdf: 0, usd: 0 },
+    };
+    const user = userEvent.setup();
+    render(<Home />);
+    await user.click(screen.getByRole("button", { name: /Espace Abonné/i }));
+    await signIn(user);
+
+    const summary = await screen.findByRole("region", { name: "Mon compteur" });
+    expect(summary).toHaveTextContent("le crédit est épuisé");
+    expect(within(summary).getByRole("button", { name: "Rétablir le courant" })).toBeDisabled();
+    expect(mocks.requestRelayCommand).not.toHaveBeenCalled();
+  });
+
+  it("shows the measured state until the meter executes a cut", async () => {
+    // Coupure acceptée par le serveur, le compteur n'a pas encore communiqué.
+    mocks.extra = { meter: { ...dashboard.meter, relay_status: true, relay_desired: false, relay_reason: "ISOLEMENT_ABONNE" } };
+    const user = userEvent.setup();
+    render(<Home />);
+    await user.click(screen.getByRole("button", { name: /Espace Abonné/i }));
+    await signIn(user);
+
+    const summary = await screen.findByRole("region", { name: "Mon compteur" });
+    expect(summary).toHaveTextContent("Fourni");
+    expect(summary).toHaveTextContent("Coupure en cours");
+    // La prochaine demande possible est le rétablissement (sens tiré de l'état voulu).
+    expect(screen.getByRole("button", { name: "Rétablir le courant", hidden: false })).toBeInTheDocument();
+  });
+
   it("renders the daily consumption and recharge-origin donuts with totals", async () => {
     const user = userEvent.setup();
     render(<Home />);
@@ -367,7 +413,7 @@ describe("public and subscriber UI", () => {
 
   it("opens the dashboard on the meter summary and explains a power cut", async () => {
     mocks.refreshSubscriberSession.mockResolvedValue({ accessToken: "refreshed-token", subscriber: { firstName: "Amani", lastName: "Kambale", meterId: "VSF-000001" } });
-    mocks.extra = { meter: { ...dashboard.meter, relay_status: false } };
+    mocks.extra = { meter: { ...dashboard.meter, relay_status: false, relay_desired: false, relay_reason: "ISOLEMENT_ABONNE" } };
     render(<Home />);
 
     const summary = await screen.findByRole("region", { name: "Mon compteur" });

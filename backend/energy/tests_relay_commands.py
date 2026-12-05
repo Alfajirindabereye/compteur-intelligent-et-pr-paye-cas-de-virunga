@@ -17,7 +17,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from .models import Alert, RelayCommand, RelayCommandEvent
-from .relay_commands import COMMAND_MAX_DELIVERIES, COMMAND_TIMEOUT, COMMAND_TTL, expire_overdue
+from .relay_commands import COMMAND_MAX_DELIVERIES, COMMAND_RATE_LIMIT, COMMAND_TIMEOUT, COMMAND_TTL, expire_overdue
 from .services import desired_relay_state
 from .tests_iot import IotTestCase, reading
 
@@ -201,6 +201,48 @@ class HistoryTests(RelayCommandTestCase):
         self.assertFalse(admin.has_change_permission(None, command))
         self.assertFalse(admin.has_delete_permission(None, command))
         self.assertEqual(RelayCommandEvent.objects.filter(command=command).count(), 1)
+
+
+class RelayStateTests(RelayCommandTestCase):
+    """Coupure / rétablissement : état réel, état voulu, raison, protection du relais."""
+
+    def test_dashboard_shows_the_measured_state_until_the_meter_executes(self):
+        self.send(reading(relay=True, message_id="d0"))
+        self.request("OFF")
+        self.send(reading(relay=True, message_id="d1"))  # ordre reçu, pas encore exécuté
+        meter = self.api.get("/api/dashboard/").json()["meter"]
+        self.assertEqual((meter["relay_status"], meter["relay_desired"], meter["relay_reason"]),
+                         (True, False, "ISOLEMENT_ABONNE"))
+        self.send(reading(relay=False, power=0.0, message_id="d2"))
+        meter = self.api.get("/api/dashboard/").json()["meter"]
+        self.assertEqual((meter["relay_status"], meter["relay_desired"]), (False, False))
+
+    def test_empty_credit_is_the_reason_and_restore_is_refused(self):
+        self.meter.balance_kwh = 0
+        self.meter.save(update_fields=["balance_kwh"])
+        self.send(reading(relay=False, power=0.0, balance_kwh=0.0, message_id="z1"))
+        self.assertEqual(self.api.get("/api/dashboard/").json()["meter"]["relay_reason"], "SOLDE_EPUISE")
+        self.assertEqual(self.request("ON").status_code, 409)
+
+    def test_a_failed_cut_is_no_longer_imposed_by_an_automatic_order(self):
+        command_id = self.request("OFF").json()["id"]
+        for index in range(COMMAND_MAX_DELIVERIES):
+            self.send(reading(relay=True, message_id=f"g{index}"))
+        RelayCommand.objects.filter(uuid=command_id).update(sent_at=timezone.now() - COMMAND_TIMEOUT - timedelta(seconds=1))
+        reply = self.send(reading(relay=True, message_id="g-last")).json()
+        self.assertEqual(RelayCommand.objects.get(uuid=command_id).status, "FAILED")
+        self.assertIsNone(reply["relay_command"])  # ni la commande, ni un ordre « automatique » déguisé
+        self.meter.refresh_from_db()
+        self.assertEqual((self.meter.relay_status, desired_relay_state(self.meter)), ("ON", "ON"))
+
+    def test_too_many_commands_are_refused_to_protect_the_relay(self):
+        for index in range(COMMAND_RATE_LIMIT):
+            self.assertIn(self.request("OFF" if index % 2 == 0 else "ON").status_code, (202,))
+        refused = self.request("OFF" if COMMAND_RATE_LIMIT % 2 == 0 else "ON")
+        self.assertEqual(refused.status_code, 429)
+        self.assertIn("relais", refused.json()["detail"])
+        # Un renvoi de la demande en cours (idempotent) n'est pas une nouvelle commande.
+        self.assertEqual(self.request("ON" if COMMAND_RATE_LIMIT % 2 == 0 else "OFF").status_code, 200)
 
 
 class DataMigrationTests(TransactionTestCase):

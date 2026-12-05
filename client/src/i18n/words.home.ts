@@ -587,4 +587,10 @@ export const WORDS_HOME: Record<string, [string, string]> = {
   "ÉTAPE {n}": ["STEP {n}", "HATUA {n}"],
   "Énergie locale, impact durable": ["Local energy, lasting impact", "Nishati ya ndani, athari endelevu"],
   "Aperçu du tableau de bord abonné": ["Subscriber dashboard preview", "Muonekano wa dashibodi ya mteja"],
+  "Commande en cours…": ["Command in progress…", "Amri inaendelea…"],
+  "Rétablissement en cours : le compteur rétablira le courant à sa prochaine communication.": ["Restoring: the meter will switch power back on at its next contact.", "Inarejeshwa: mita itarejesha umeme itakapowasiliana tena."],
+  "Coupure en cours : le compteur coupera le courant à sa prochaine communication.": ["Switching off: the meter will cut power at its next contact.", "Inakatwa: mita itakata umeme itakapowasiliana tena."],
+  "Le compteur coupera le courant à sa prochaine communication (quelques secondes s'il est en ligne). Votre solde est préservé.": ["The meter will cut power at its next contact (a few seconds if online). Your balance is kept.", "Mita itakata umeme itakapowasiliana tena (sekunde chache ikiwa mtandaoni). Salio lako linahifadhiwa."],
+  "Le compteur rétablira le courant à sa prochaine communication (quelques secondes s'il est en ligne).": ["The meter will switch power back on at its next contact (a few seconds if online).", "Mita itarejesha umeme itakapowasiliana tena (sekunde chache ikiwa mtandaoni)."],
+  "Le compteur est hors ligne : la demande lui sera transmise à son retour, ou expirera après 24 h.": ["The meter is offline: the request will reach it when it reconnects, or expire after 24 h.", "Mita haiko mtandaoni: ombi litaifikia itakaporudi, au litaisha baada ya saa 24."],
 };

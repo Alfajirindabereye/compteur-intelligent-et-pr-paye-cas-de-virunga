@@ -442,5 +442,12 @@ qu'une coupure expirée partait quand même comme ordre automatique.
 
 Vérifié : 20 tests `tests_relay_commands` (parcours API + télémétrie signée réelle, migration
 sur des commandes existantes puis retour arrière), vrai simulateur contre serveur HTTP,
-318 tests backend sur SQLite et sur PostgreSQL 18.4, 82 tests interface, `tsc`, schéma
+322 tests backend sur SQLite et sur PostgreSQL 18.4, 85 tests interface, `tsc`, schéma
 OpenAPI validé sans avertissement, migration 0026 réversible (`tests_maintenance`).
+
+Revue de « couper / rétablir le courant » (même jour, version 1.2.0) : le tableau de bord
+affichait l'état voulu comme état réel (« Coupé » avant la coupure) et en déduisait le sens de
+la demande suivante ; « Rétablir » restait proposé avec un crédit épuisé ; une coupure échouée
+restait imposée par un ordre automatique ; le bouton du bandeau ne faisait que changer de page.
+Corrigé et testé (4 tests serveur, 3 tests interface) ; ajout d'une limite de 6 commandes par
+heure et par compteur (protection du relais).

@@ -88,7 +88,7 @@ DOCUMENTATION = {
     views.AlertAcknowledgeView: {"post": op(SUBSCRIBER, "Marquer une alerte comme lue")},
     views.RelayCommandView: {
         "get": op(SUBSCRIBER, "Historique des commandes de relais (paginé, avec les opérations de chacune)", parameters=PAGE),
-        "post": op(SUBSCRIBER, "Couper ou rétablir le courant (202 créée, 200 déjà enregistrée)", s.RelayCommandRequestSerializer,
+        "post": op(SUBSCRIBER, "Couper ou rétablir le courant (202 créée, 200 déjà enregistrée, 409 crédit épuisé, 429 plus de 6 commandes par heure)", s.RelayCommandRequestSerializer,
                    parameters=[IDEMPOTENCY_KEY])},
     views.AssistantView: {"post": op(SUBSCRIBER, "Question à l'assistant", s.AssistantQuestionSerializer)},
     views.NotificationTestView: {"post": op(SUBSCRIBER, "Message d'essai sur les canaux configurés")},

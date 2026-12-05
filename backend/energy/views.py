@@ -48,7 +48,7 @@ from .ingestion import apply_live_state, device_reply, is_newest, store_reading
 from .models import Alert, BudgetSetting, EnergyPlan, Meter, NewsArticle, PaymentEvent, Recharge, RelayCommand, Sector, Subscriber
 from .notifications import dispatch_alerts, notification_channels, send_notification, to_e164
 from .pagination import StandardPagination, paginate
-from .relay_commands import IdempotencyConflict
+from .relay_commands import COMMAND_RATE_LIMIT, IdempotencyConflict, TooManyCommands
 from .relay_commands import create_command as create_relay_command
 from .relay_commands import describe as describe_relay_command
 from .permissions import IsAdministrator, IsSubscriber
@@ -101,6 +101,7 @@ from .services import (
     payment_covers_recharge,
     pending_credits,
     pending_recharge_by_reference,
+    relay_off_reason,
     verify_signature,
 )
 
@@ -1151,7 +1152,12 @@ class DashboardViewSet(viewsets.ViewSet):
         return Response({
             "mode": "DEMO" if meter.is_demo else "PERSISTED",
             "meter": {"id": meter.meter_id, "location": meter.sector.territory, "sector": meter.sector.name,
-                      "device_status": meter.device_status, "relay_status": meter.relay_status == "ON",
+                      "device_status": meter.device_status,
+                      # État RÉEL : celui que le compteur a mesuré (dernière mesure), pas l'état voulu.
+                      "relay_status": (last_telemetry.relay_status if last_telemetry else meter.relay_status) == "ON",
+                      # État VOULU par le serveur et sa raison (SOLDE_EPUISE, ISOLEMENT_ABONNE ou null).
+                      "relay_desired": meter.relay_status == "ON",
+                      "relay_reason": relay_off_reason(meter),
                       "signal_strength": meter.signal_gsm, "firmware_version": meter.firmware_version},
             "telemetry": {"voltage": float(meter.voltage_v), "current": float(meter.current_a), "power": float(meter.power_w),
                           "energy_consumed": float(meter.energy_kwh)},
@@ -1381,6 +1387,10 @@ class RelayCommandView(APIView):
             return Response({"detail": "Solde épuisé : rechargez votre crédit pour rétablir le courant."}, status=status.HTTP_409_CONFLICT)
         try:
             command, created = create_relay_command(meter, desired_state, request.user.username, key)
+        except TooManyCommands:
+            return Response({"detail": f"Trop de commandes en peu de temps (au plus {COMMAND_RATE_LIMIT} par heure) : "
+                                       "patientez avant de couper ou rétablir à nouveau, pour protéger le relais et vos appareils."},
+                            status=status.HTTP_429_TOO_MANY_REQUESTS)
         except IdempotencyConflict:
             return Response({"detail": "Cette clé d'idempotence a déjà servi pour une autre commande.",
                              "idempotency_key": ["Déjà utilisée pour une demande différente."]},

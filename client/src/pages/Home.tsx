@@ -850,6 +850,8 @@ function MeterStatusHero({
   low,
   onRecharge,
   onRelay,
+  relayReason = null,
+  relayPending = false,
 }: {
   label?: string;
   className?: string;
@@ -866,7 +868,13 @@ function MeterStatusHero({
   low: boolean;
   onRecharge: () => void;
   onRelay: () => void;
+  /** Raison d'une coupure voulue (serveur) ; null = courant voulu. */
+  relayReason?: "SOLDE_EPUISE" | "ISOLEMENT_ABONNE" | null;
+  /** Une commande est en cours : pas de seconde demande. */
+  relayPending?: boolean;
 }) {
+  // Rétablir est impossible tant que le crédit est épuisé : seul « Recharger » a un sens.
+  const restoreBlocked = relayReason === "SOLDE_EPUISE" || (!relayOn && balanceKwh <= 0);
   const percent = Math.max(0, Math.min(100, creditPercent));
   const barTone = percent <= 15 || low ? "bg-amber-400" : "bg-sky-300";
   // Autonomie : au rythme instantané si du courant passe, sinon à la moyenne de la semaine.
@@ -945,17 +953,29 @@ function MeterStatusHero({
             {t("Recharger")}
           </Button>
           <Button type="button" variant="outline" onClick={onRelay}
-            className="h-11 rounded-xl border-white/25 bg-white/5 px-5 font-semibold text-white hover:bg-white/15 hover:text-white">
+            disabled={relayPending || restoreBlocked}
+            className="h-11 rounded-xl border-white/25 bg-white/5 px-5 font-semibold text-white hover:bg-white/15 hover:text-white disabled:opacity-60">
             <Power className="mr-2 h-4 w-4" />
-            {relayOn ? t("Couper le courant") : t("Rétablir le courant")}
+            {relayPending
+              ? t("Commande en cours…")
+              : relayOn
+                ? t("Couper le courant")
+                : t("Rétablir le courant")}
           </Button>
         </div>
       </div>
       {!relayOn && (
-        <p className="border-t border-white/10 bg-red-500/10 px-5 py-2.5 text-xs text-red-100 sm:px-6">
-          {balanceKwh <= 0
+        <p role="status" className="border-t border-white/10 bg-red-500/10 px-5 py-2.5 text-xs text-red-100 sm:px-6">
+          {restoreBlocked
             ? t("Courant coupé : le crédit est épuisé. Rechargez pour le rétablir automatiquement.")
-            : t("Courant coupé à votre demande : la consommation est nulle et votre solde est préservé.")}
+            : relayReason === "ISOLEMENT_ABONNE"
+              ? t("Courant coupé à votre demande : la consommation est nulle et votre solde est préservé.")
+              : t("Rétablissement en cours : le compteur rétablira le courant à sa prochaine communication.")}
+        </p>
+      )}
+      {relayOn && relayReason && (
+        <p role="status" className="border-t border-white/10 bg-amber-500/10 px-5 py-2.5 text-xs text-amber-100 sm:px-6">
+          {t("Coupure en cours : le compteur coupera le courant à sa prochaine communication.")}
         </p>
       )}
     </section>
@@ -2191,9 +2211,22 @@ function Dashboard({
       </div>
     );
   }
+  // État RÉEL (mesuré par le compteur) pour l'affichage ; état VOULU pour décider du sens
+  // de la prochaine demande (une coupure acceptée mais pas encore exécutée compte déjà).
   const relayOn = data.meter.relay_status;
+  const relayDesiredOn = data.meter.relay_desired ?? relayOn;
+  const relayReason = data.meter.relay_reason ?? null;
   const pending =
     Boolean(optimisticCommand) || isActiveRelayStatus(data.relay_command?.status);
+  // Crédit épuisé : le serveur refuse le rétablissement (409), seule la recharge le rétablit.
+  const restoreBlocked =
+    !relayDesiredOn && (relayReason === "SOLDE_EPUISE" || (data.balance.kwh ?? 0) <= 0);
+  const openRelayConfirm = () => {
+    if (pending || restoreBlocked) return;
+    relayKey.current = null; // nouvelle demande : nouvelle clé d'idempotence
+    setCommandError("");
+    setConfirm(true);
+  };
   // Dernière commande terminée sans effet : l'abonné doit le savoir (et pouvoir réessayer).
   const lastCommand = data.last_relay_command;
   const lastCommandProblem =
@@ -2255,7 +2288,7 @@ function Dashboard({
     try {
       const command = await requestRelayCommand(
         subscriber.accessToken,
-        relayOn ? "OFF" : "ON",
+        relayDesiredOn ? "OFF" : "ON",
         relayKey.current
       );
       relayKey.current = null; // demande aboutie : la prochaine aura sa propre clé
@@ -2538,7 +2571,9 @@ function Dashboard({
             signal={signal}
             low={balanceIsLow}
             onRecharge={() => setView("recharges")}
-            onRelay={() => setView("temps-reel", "panel-compteur")}
+            onRelay={openRelayConfirm}
+            relayReason={relayReason}
+            relayPending={pending}
           />
           {/* Indicateurs clés */}
           <div
@@ -2681,18 +2716,20 @@ function Dashboard({
                       )}
                     </div>
                     <Button
-                      disabled={submittingCommand || pending}
-                      onClick={() => {
-                        relayKey.current = null; // nouvelle demande : nouvelle clé d'idempotence
-                        setConfirm(true);
-                      }}
+                      disabled={submittingCommand || pending || restoreBlocked}
+                      onClick={openRelayConfirm}
                       className="h-9 bg-amber-500 text-brand-navy hover:brightness-90"
                       variant="secondary"
                     >
-                      {relayOn ? t("Demander l’isolement") : t("Rétablir le courant")}
+                      {relayDesiredOn ? t("Demander l’isolement") : t("Rétablir le courant")}
                     </Button>
                   </div>
-                  {commandError && (
+                  {restoreBlocked && (
+                    <p role="status" className="mt-2 rounded-md border border-amber-500/40 bg-card p-2 text-xs text-foreground">
+                      {t("Courant coupé : le crédit est épuisé. Rechargez pour le rétablir automatiquement.")}
+                    </p>
+                  )}
+                  {commandError && !confirm && (
                     <p className="mt-2 rounded-md border border-amber-500/40 bg-card p-2 text-xs text-foreground">
                       {commandError}
                     </p>
@@ -2990,20 +3027,34 @@ function Dashboard({
           <div className="p-6">
             <DialogHeader>
               <DialogTitle className="text-xl font-bold">{t("Confirmer la demande relais")}</DialogTitle>
-              <DialogDescription>{t("Cette action enverra une commande au compteur intelligent.")}</DialogDescription>
+              <DialogDescription>
+                {relayDesiredOn
+                  ? t("Le compteur coupera le courant à sa prochaine communication (quelques secondes s'il est en ligne). Votre solde est préservé.")
+                  : t("Le compteur rétablira le courant à sa prochaine communication (quelques secondes s'il est en ligne).")}
+              </DialogDescription>
             </DialogHeader>
+            {!online && (
+              <p role="status" className="mt-4 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-foreground">
+                {t("Le compteur est hors ligne : la demande lui sera transmise à son retour, ou expirera après 24 h.")}
+              </p>
+            )}
+            {commandError && (
+              <p role="alert" className="mt-4 rounded-md border border-red-500/40 bg-red-500/10 p-2 text-xs text-foreground">
+                {commandError}
+              </p>
+            )}
             <DialogFooter className="mt-6">
               <Button
                 disabled={submittingCommand}
                 onClick={submitRelay}
                 variant="secondary"
                 className={
-                  relayOn
+                  relayDesiredOn
                     ? "bg-amber-500 text-brand-navy hover:brightness-90"
                     : "bg-brand-blue text-white hover:brightness-95"
                 }
               >
-                {relayOn
+                {relayDesiredOn
                   ? t("Confirmer l’isolement")
                   : t("Confirmer le rétablissement")}
               </Button>

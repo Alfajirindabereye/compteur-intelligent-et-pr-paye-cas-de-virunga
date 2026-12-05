@@ -35,12 +35,21 @@ COMMAND_MAX_DELIVERIES = 3
 # Commande non exécutée au bout de COMMAND_TTL (compteur injoignable) : expirée. Elle n'est
 # plus envoyée : une coupure demandée hier ne doit pas surprendre l'abonné des jours plus tard.
 COMMAND_TTL = timedelta(hours=24)
+# Protection du relais (organe mécanique) et des appareils branchés : au plus
+# COMMAND_RATE_LIMIT nouvelles commandes par compteur sur COMMAND_RATE_WINDOW. Un renvoi
+# idempotent (même demande) ne compte pas.
+COMMAND_RATE_LIMIT = 6
+COMMAND_RATE_WINDOW = timedelta(hours=1)
 
 STATE_LABELS = {RelayCommand.ON: "rétablissement", RelayCommand.OFF: "coupure"}
 
 
 class IdempotencyConflict(Exception):
     """La clé d'idempotence a déjà servi pour une autre demande."""
+
+
+class TooManyCommands(Exception):
+    """Trop de commandes récentes pour ce compteur (protection du relais)."""
 
 
 def record_event(command: RelayCommand, status: str, detail: str = "", at=None) -> RelayCommandEvent:
@@ -80,6 +89,8 @@ def create_command(meter: Meter, desired_state: str, requested_by: str, idempote
         current = active_command(meter)
         if current is not None and current.requested_state == desired_state:
             return current, False
+        if meter.relay_commands.filter(created_at__gte=now - COMMAND_RATE_WINDOW).count() >= COMMAND_RATE_LIMIT:
+            raise TooManyCommands()
         if current is not None:
             _close(current, RelayCommand.SUPERSEDED, "Remplacée par une demande plus récente de l'abonné.", now)
         command = RelayCommand.objects.create(
