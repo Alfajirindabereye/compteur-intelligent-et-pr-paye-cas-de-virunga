@@ -161,13 +161,13 @@ derrière un mandataire jouant Caddy, et des secrets générés.
   `tsc` sans erreur ; OpenAPI sans avertissement.
 
 **Vérifié par lecture du code seulement :**
-- Le Dockerfile, avec uvicorn et `WEB_CONCURRENCY`, n'a pas été construit : pas de Docker ici.
+- ~~Le Dockerfile n'a pas été construit~~ : **vérifié depuis par la CI** (exécution 47537059932, 05/12/2026). L'image a été construite puis démarrée avec PostgreSQL 16 et Redis 7 : migrations, `purge_demo`, `check --deploy`, conteneur « healthy », base et temps réel « ok ». La suite complète est aussi passée sur PostgreSQL 16.
 - Les notifications partent dans un pool de fils en mémoire : un envoi en cours est perdu si le
   processus redémarre. Les alertes restent visibles dans le tableau de bord et dans
   `NotificationLog`.
 
 **Impossible à vérifier ici :**
-- Redis : plusieurs processus avec temps réel partagé (`energy.E007` l'exige).
+- Redis sous charge, avec plusieurs processus. Le démarrage avec Redis est vérifié par la CI ; le partage du temps réel entre processus ne l'est pas.
 - Paiements réels PawaPay et Flutterwave ; envois réels WhatsApp, SMS et e-mail.
 - Certificat TLS et domaine réels ; ESP32 et modem GSM réels.
 
@@ -454,8 +454,8 @@ lecture du code (création d'un compte administrateur temporaire refusée).
   (hôte 127.0.0.1 refusé). Ajoutés : Caddy (HTTPS Let's Encrypt automatique), port 8000
   non publié, domaine déclaré une fois (`VSE_DOMAIN`), journaux Docker bornés, Redis dans
   `/api/health/`, contrôles `check --deploy` E005/E006/W002–W005, `.dockerignore` complété.
-  Non vérifié ici : un déploiement Docker réel (Docker absent du poste de développement) ;
-  le fichier compose est validé syntaxiquement.
+  Image construite et démarrée par la CI (PostgreSQL 16, Redis 7) depuis le 05/12/2026. La pile
+  `docker compose` complète (avec Caddy et un vrai certificat) reste à déployer sur un serveur.
 - **Répétition de production sans Docker** (5 déc. 2026) : copie de l'image (exclusions
   `.dockerignore`), mêmes variables que le compose, `collectstatic` → `migrate` →
   `purge_demo` → `check --deploy` → `daphne config.asgi:application`, proxy jouant Caddy.
