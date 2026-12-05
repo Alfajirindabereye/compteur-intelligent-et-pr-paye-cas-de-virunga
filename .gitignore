@@ -127,3 +127,13 @@ backend/media/
 
 # Mémoire non volatile du simulateur de compteur (file de mesures, état local)
 backend/var/
+
+# Fichiers PRIVÉS du poste de travail : jamais dans le dépôt.
+# identifiant.txt contient des accès réels (à ranger dans un gestionnaire de mots de passe).
+/identifiant.txt
+/App_Django_compteurs_iot_whatsapp.zip
+/videoframe_120449.png
+/image/Nouveau dossier/
+# Rapport de couverture des tests (backend/run_tests.py --coverage)
+.coverage
+htmlcov/
