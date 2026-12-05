@@ -426,3 +426,21 @@ lecture du code (création d'un compte administrateur temporaire refusée).
   `VSE_VERSION`, migrations défaites avant le retour), notes de travail archivées.
 - **Documentation** : `docs/` (installation, exploitation, guide utilisateur, accès et
   secrets, architecture, tests), `.env.example` complété (`FLUTTERWAVE_CUSTOMER_EMAIL`).
+
+## Commandes de relais : identifiant, idempotence, statuts, historique (5 décembre 2026)
+
+Avant : identifiant numérique, statuts PENDING / APPLIED / SUPERSEDED / FAILED, envoi suivi par
+`sent_at` + `delivery_count`, aucun historique, aucune clé d'idempotence (un double clic
+créait deux commandes, la première passant à SUPERSEDED), aucune expiration.
+
+Ajouté (`energy/relay_commands.py`, migration 0026) : identifiant unique UUID transmis au
+compteur ; en-tête `Idempotency-Key` ; statuts PENDING, SENT, RECEIVED (accusé
+`command_received`), APPLIED, FAILED, EXPIRED (24 h, aussi par `alert_sweep`), SUPERSEDED ;
+historique `RelayCommandEvent` (API, tableau de bord, `/gestion/`). Bug trouvé par les
+nouveaux tests et corrigé : la règle du relais était appliquée avant l'expiration, si bien
+qu'une coupure expirée partait quand même comme ordre automatique.
+
+Vérifié : 20 tests `tests_relay_commands` (parcours API + télémétrie signée réelle, migration
+sur des commandes existantes puis retour arrière), vrai simulateur contre serveur HTTP,
+318 tests backend sur SQLite et sur PostgreSQL 18.4, 82 tests interface, `tsc`, schéma
+OpenAPI validé sans avertissement, migration 0026 réversible (`tests_maintenance`).

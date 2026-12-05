@@ -41,10 +41,9 @@ LOW_BALANCE_KWH = Decimal("5")
 # Compteur déclaré hors ligne après ce silence (défaut 2 min pour un envoi toutes les 5 s ;
 # à adapter à l'intervalle réel du firmware : au moins 3 intervalles d'envoi).
 HEARTBEAT_TIMEOUT = timedelta(seconds=int(os.getenv("VIRUNGA_HEARTBEAT_TIMEOUT_SECONDS", "120")))
-# Commande de relais transmise au moins COMMAND_MAX_DELIVERIES fois depuis COMMAND_TIMEOUT
-# sans être exécutée : échec (relais bloqué, firmware défaillant) et alerte.
-COMMAND_TIMEOUT = timedelta(minutes=5)
-COMMAND_MAX_DELIVERIES = 3
+# Commandes de relais (délais d'échec et d'expiration, idempotence, historique) :
+# energy/relay_commands.py. Noms repris ici pour les modules qui les importaient d'ici.
+from .relay_commands import COMMAND_MAX_DELIVERIES, COMMAND_TIMEOUT, COMMAND_TTL, mark_sent, settle  # noqa: E402,F401
 STALE_WINDOW = timedelta(minutes=10)
 FUTURE_WINDOW = timedelta(minutes=5)
 ALERT_DEDUP_WINDOW = timedelta(minutes=15)
@@ -180,7 +179,8 @@ def desired_relay_state(meter: Meter) -> str:
     """
     if meter.balance_kwh <= 0:
         return RelayCommand.OFF
-    last_command = meter.relay_commands.exclude(status=RelayCommand.SUPERSEDED).first()
+    # Une commande remplacée ou expirée (jamais parvenue au compteur) ne compte plus.
+    last_command = meter.relay_commands.exclude(status__in=[RelayCommand.SUPERSEDED, RelayCommand.EXPIRED]).first()
     if last_command is not None and last_command.requested_state == RelayCommand.OFF:
         return RelayCommand.OFF
     return RelayCommand.ON
@@ -478,42 +478,14 @@ def record_contact(meter: Meter, now=None) -> Alert | None:
                                 message=f"Communication rétablie avec le compteur{duration}.")
 
 
-def settle_relay_command(meter: Meter, reported_relay: str, command_acks=(), now=None) -> tuple[RelayCommand | None, Alert | None]:
-    """Suit la commande de relais en attente d'après la mesure du compteur.
-
-    - accusée par son identifiant (``command_acks``) ou relais déjà dans l'état demandé
-      (firmware sans accusé) : APPLIED ;
-    - transmise au moins COMMAND_MAX_DELIVERIES fois depuis plus de COMMAND_TIMEOUT
-      alors que le compteur communique : FAILED + alerte (le compteur ne l'exécute pas).
-    Rend (commande encore en attente, alerte d'échec éventuelle).
-    """
-    now = now or timezone.now()
-    command = meter.relay_commands.filter(status=RelayCommand.PENDING).first()
-    if command is None:
-        return None, None
-    acked = {str(ack) for ack in command_acks or ()}
-    if str(command.id) in acked or command.requested_state == reported_relay:
-        command.status = RelayCommand.APPLIED
-        command.acknowledged_at = now
-        command.save(update_fields=["status", "acknowledged_at"])
-        return None, None
-    if (command.sent_at and command.delivery_count >= COMMAND_MAX_DELIVERIES
-            and now - command.sent_at >= COMMAND_TIMEOUT):
-        command.status = RelayCommand.FAILED
-        command.save(update_fields=["status"])
-        state = "rétablissement" if command.requested_state == RelayCommand.ON else "coupure"
-        alert = Alert.objects.create(
-            meter=meter, kind="COMMANDE_NON_EXECUTEE", severity="WARNING",
-            message=f"Le compteur n'a pas exécuté la demande de {state} ({command.delivery_count} transmissions). "
-                    "Vérifiez le relais ou réessayez.")
-        return None, alert
-    return command, None
+def settle_relay_command(meter: Meter, reported_relay: str, command_acks=(), command_received=(), now=None):
+    """Suit la commande de relais en cours (voir relay_commands.settle)."""
+    return settle(meter, reported_relay, command_acks, command_received, now)
 
 
 def mark_command_sent(command: RelayCommand, now=None) -> None:
-    """La commande part dans la réponse au compteur : horodatage du 1er envoi, compteur d'envois."""
-    RelayCommand.objects.filter(pk=command.pk).update(
-        sent_at=command.sent_at or (now or timezone.now()), delivery_count=F("delivery_count") + 1)
+    """La commande part dans la réponse au compteur (voir relay_commands.mark_sent)."""
+    mark_sent(command, now)
 
 
 # ---------------------------------------------------------------------------
@@ -1366,7 +1338,7 @@ def connected_devices(meter: Meter) -> list[dict]:
     now = timezone.now()
     age = (now - last).total_seconds() if last else None
     fresh = age is not None and age <= HEARTBEAT_TIMEOUT.total_seconds()
-    pending = meter.relay_commands.filter(status=RelayCommand.PENDING).first()
+    pending = meter.relay_commands.filter(status__in=RelayCommand.ACTIVE).first()
     last_command = meter.relay_commands.order_by("-created_at").first()
     signal = signal_label(meter.signal_gsm)
     seen = human_age(age)

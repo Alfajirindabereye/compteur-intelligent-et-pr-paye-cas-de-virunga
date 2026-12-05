@@ -32,6 +32,7 @@ backend/
     views.py         HTTP seulement : valider → appeler un service → répondre
     services.py      règles métier : signatures, recharges, relais, alertes, assistant
     ingestion.py     enregistrement d'une mesure, état courant, réponse au compteur
+    relay_commands.py cycle de vie des commandes de relais : idempotence, statuts, historique
     consumption.py   séries de consommation agrégées par la base
     payments.py      PawaPay (mobile money), Flutterwave (carte), règlement
     notifications.py e-mail, SMS, WhatsApp ; journal NotificationLog ; envois en arrière-plan
@@ -46,7 +47,7 @@ backend/
     openapi.py       documentation de chaque route (/api/docs/)
     device_storage.py  mémoire flash / EEPROM et renvoi par lots (côté compteur)
     management/commands/  simulate_meter, alert_sweep, backup_db, restore_db, purge_demo…
-    migrations/      25 migrations, toutes réversibles
+    migrations/      26 migrations, toutes réversibles
     tests_*.py       tests par thème (docs/TESTS.md)
 client/src/
   pages/             Home.tsx (accueil + tableau de bord abonné), Reseller.tsx, Admin.tsx
@@ -92,7 +93,8 @@ donnée). Redis relie les processus en production.
 | `Telemetry` | mesures (heure du compteur `applied_at`, réception `synced_at`) | CASCADE |
 | `Recharge` | toute entrée d'énergie (paiement, revendeur, token) | PROTECT |
 | `ManualToken`, `ResellerSale` | tokens signés, ventes des revendeurs | PROTECT |
-| `RelayCommand` | ordres de relais, transmissions, accusés | CASCADE |
+| `RelayCommand` | ordres de relais : identifiant unique, clé d'idempotence, statut, délai de validité | CASCADE |
+| `RelayCommandEvent` | historique de chaque commande (une ligne par opération, jamais modifiée) | CASCADE |
 | `Alert` | alertes (crédit, communication, anomalies) | CASCADE |
 | `PaymentEvent` | événements prestataires déjà traités (idempotence) | — |
 | `NotificationLog` | chaque envoi et son statut de livraison | SET_NULL |

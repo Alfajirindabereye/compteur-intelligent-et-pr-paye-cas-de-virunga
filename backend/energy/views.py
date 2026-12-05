@@ -47,7 +47,10 @@ from .consumption import (daily_consumption_breakdown, daily_series, hourly_read
 from .ingestion import apply_live_state, device_reply, is_newest, store_reading
 from .models import Alert, BudgetSetting, EnergyPlan, Meter, NewsArticle, PaymentEvent, Recharge, RelayCommand, Sector, Subscriber
 from .notifications import dispatch_alerts, notification_channels, send_notification, to_e164
-from .pagination import StandardPagination
+from .pagination import StandardPagination, paginate
+from .relay_commands import IdempotencyConflict
+from .relay_commands import create_command as create_relay_command
+from .relay_commands import describe as describe_relay_command
 from .permissions import IsAdministrator, IsSubscriber
 from .security import ADMIN_LOCK_SECONDS, admin_lock_remaining
 from .serializers import (
@@ -62,7 +65,7 @@ from .serializers import (
     ManualTokenIssueSerializer,
     NewsArticleSerializer,
     PaymentInitiateSerializer,
-    RelayCommandRequestSerializer,
+    RelayCommandInputSerializer,
     SubscriberLoginSerializer,
     SubscriberProfileSerializer,
     SubscriberRegisterSerializer,
@@ -201,13 +204,14 @@ class TelemetryIngestView(APIView):
                 recovered = record_contact(meter)
                 if is_newest(meter, payload, last_known):
                     credits, pending_command, new_alerts = apply_live_state(
-                        meter, payload, payload.get("credit_acks") or [], payload.get("command_acks") or [])
+                        meter, payload, payload.get("credit_acks") or [], payload.get("command_acks") or [],
+                        payload.get("command_received") or [])
                 else:
                     # Mesure arrivée en retard (réseau lent, réessai) : gardée dans l'historique,
                     # mais elle ne remplace pas l'état courant, plus récent.
                     credits = pending_credits(meter, payload.get("credit_acks") or [])
                     pending_command, new_alerts, reported_relay = (
-                        meter.relay_commands.filter(status=RelayCommand.PENDING).first(), [], None)
+                        meter.relay_commands.filter(status__in=RelayCommand.ACTIVE).first(), [], None)
                 if recovered is not None:
                     new_alerts = [*new_alerts, recovered]
         except Meter.DoesNotExist:
@@ -289,11 +293,12 @@ class TelemetryBatchIngestView(APIView):
                         results[index] = {"index": index, "status": "duplicate"}
                 acked = sorted({ack for _, payload in valid for ack in payload.get("credit_acks") or []})
                 command_acks = sorted({str(ack) for _, payload in valid for ack in payload.get("command_acks") or []})
+                command_received = sorted({str(ack) for _, payload in valid for ack in payload.get("command_received") or []})
                 recovered = record_contact(meter) if valid else None
                 newest = stored[-1] if stored else None
                 if newest and is_newest(meter, newest, last_known):
                     live = newest
-                    credits, pending_command, new_alerts = apply_live_state(meter, newest, acked, command_acks)
+                    credits, pending_command, new_alerts = apply_live_state(meter, newest, acked, command_acks, command_received)
                 else:
                     credits = pending_credits(meter, acked)
                 if recovered is not None:
@@ -1121,7 +1126,8 @@ class DashboardViewSet(viewsets.ViewSet):
         meter = require_subscriber_meter(request)
         check_heartbeats()
         meter.refresh_from_db()
-        pending_command = meter.relay_commands.filter(status=RelayCommand.PENDING).first()
+        pending_command = meter.relay_commands.filter(status__in=RelayCommand.ACTIVE).first()
+        last_command = meter.relay_commands.first()
 
         # Consommation des dernières 24 h, heure par heure, avec annotations de recharge.
         # L'énergie est CUMULÉE : la consommation d'une heure = différence d'énergie
@@ -1180,7 +1186,10 @@ class DashboardViewSet(viewsets.ViewSet):
                 for alert in meter.alerts.filter(acknowledged_at__isnull=True)[:10]
             ],
             "last_telemetry_at": last_telemetry.applied_at.isoformat() if last_telemetry else None,
-            "relay_command": {"id": pending_command.id, "desired_state": pending_command.requested_state, "status": pending_command.status} if pending_command else None,
+            # Commande en cours (en attente, envoyée ou reçue) et dernière commande, quel que soit
+            # son statut (l'abonné voit ainsi une commande échouée ou expirée).
+            "relay_command": describe_relay_command(pending_command, with_events=False) if pending_command else None,
+            "last_relay_command": describe_relay_command(last_command, with_events=False) if last_command else None,
         })
 
 
@@ -1345,21 +1354,41 @@ class NotificationTestView(APIView):
 
 
 class RelayCommandView(APIView):
-    """Commande du relais par l'abonné ; transmise au compteur à sa prochaine télémétrie signée."""
+    """Commandes du relais de l'abonné : création idempotente (POST) et historique (GET).
+
+    POST : transmise au compteur à sa prochaine télémétrie signée. En-tête facultatif
+    ``Idempotency-Key`` (1 à 64 caractères : lettres, chiffres, « - », « _ ») : un renvoi avec
+    la même clé rend la commande déjà créée (200) au lieu d'en créer une seconde (202).
+    GET : commandes du compteur, les plus récentes d'abord, avec l'historique de chacune.
+    """
 
     permission_classes = [IsSubscriber]
 
+    def get(self, request):
+        meter = require_subscriber_meter(request)
+        queryset = meter.relay_commands.prefetch_related("events")
+        rows, pagination = paginate(request, queryset, default_size=20)
+        return Response({"commands": [describe_relay_command(command) for command in rows], "pagination": pagination})
+
     def post(self, request):
-        serializer = RelayCommandRequestSerializer(data=request.data)
+        serializer = RelayCommandInputSerializer(data={"desired_state": request.data.get("desired_state"),
+                                                         "idempotency_key": request.headers.get("Idempotency-Key", "")})
         serializer.is_valid(raise_exception=True)
         meter = require_subscriber_meter(request)
         desired_state = serializer.validated_data["desired_state"]
+        key = serializer.validated_data["idempotency_key"]
         if desired_state == RelayCommand.ON and meter.balance_kwh <= 0:
             return Response({"detail": "Solde épuisé : rechargez votre crédit pour rétablir le courant."}, status=status.HTTP_409_CONFLICT)
-        with transaction.atomic():
-            meter.relay_commands.filter(status=RelayCommand.PENDING).update(status=RelayCommand.SUPERSEDED)
-            command = RelayCommand.objects.create(meter=meter, requested_state=desired_state, requested_by=request.user.username)
-        return Response({"id": command.id, "status": command.status, "desired_state": command.requested_state, "message": "Commande enregistrée. Elle sera fournie au compteur lors de sa prochaine télémétrie HTTPS signée."}, status=status.HTTP_202_ACCEPTED)
+        try:
+            command, created = create_relay_command(meter, desired_state, request.user.username, key)
+        except IdempotencyConflict:
+            return Response({"detail": "Cette clé d'idempotence a déjà servi pour une autre commande.",
+                             "idempotency_key": ["Déjà utilisée pour une demande différente."]},
+                            status=status.HTTP_422_UNPROCESSABLE_ENTITY)
+        message = ("Commande enregistrée. Elle sera fournie au compteur lors de sa prochaine télémétrie HTTPS signée."
+                   if created else "Cette commande est déjà enregistrée : aucune nouvelle commande n'a été créée.")
+        return Response({**describe_relay_command(command), "created": created, "message": message},
+                        status=status.HTTP_202_ACCEPTED if created else status.HTTP_200_OK)
 
 
 class NewsViewSet(viewsets.ModelViewSet):

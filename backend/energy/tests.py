@@ -312,7 +312,7 @@ class EnergyApiIntegrationTests(TestCase):
 
         response = self.ingest(make_payload(relay_status=False))
         self.assertEqual(response.status_code, 202)
-        command_record = RelayCommand.objects.get(id=command.data["id"])
+        command_record = RelayCommand.objects.get(uuid=command.data["id"])
         self.assertEqual(command_record.status, RelayCommand.APPLIED)
         self.assertIsNotNone(command_record.acknowledged_at)
 
@@ -518,7 +518,7 @@ class EnergyApiIntegrationTests(TestCase):
         # Une fois exécuté, l'isolement tient malgré un solde positif.
         response = self.ingest(make_payload(relay_status=False))
         self.assertIsNone(response.data["relay_command"])
-        self.assertEqual(RelayCommand.objects.get(id=command.data["id"]).status, RelayCommand.APPLIED)
+        self.assertEqual(RelayCommand.objects.get(uuid=command.data["id"]).status, RelayCommand.APPLIED)
         self.meter.refresh_from_db()
         self.assertEqual(self.meter.relay_status, "OFF")
         # Le rétablissement demandé par l'abonné est transmis à son tour.

@@ -21,6 +21,7 @@ from django.test import LiveServerTestCase
 from django.utils import timezone
 
 from .models import Alert, Meter, Recharge, RelayCommand, Sector, Telemetry
+from .relay_commands import create_command as create_relay_command
 
 KEY = "cle-commune-des-compteurs-http-0123456789abcdef"
 METER = "VSF-HTTP-001"
@@ -73,13 +74,17 @@ class DeviceOverHttpTests(LiveServerTestCase):
         self.assertAlmostEqual(self.device_state()["balance_kwh"], 15, delta=0.01)
 
     def test_subscriber_relay_order_is_executed_and_acknowledged(self):
-        command = RelayCommand.objects.create(meter=self.meter, requested_state="OFF", requested_by="abonne")
+        command, _ = create_relay_command(self.meter, "OFF", "abonne")
         self.run_device(count=4)
         command.refresh_from_db()
         self.assertEqual(command.status, RelayCommand.APPLIED)
         self.meter.refresh_from_db()
         self.assertEqual(self.meter.relay_status, "OFF")
         self.assertFalse(self.device_state()["relay_status"])
+        # Le compteur a reçu l'identifiant unique et l'a rappelé dans son accusé.
+        self.assertIn(str(command.uuid), self.device_state()["executed_commands"])
+        self.assertEqual([(event.status, event.detail) for event in command.events.all()][1:],
+                         [("SENT", "Transmise au compteur."), ("APPLIED", "Exécution accusée par le compteur.")])
 
     def test_wrong_key_is_refused_and_readings_stay_in_flash(self):
         Meter.objects.filter(pk=METER).update(hmac_secret="cle-propre-du-compteur-0123456789abcdef-xyz")

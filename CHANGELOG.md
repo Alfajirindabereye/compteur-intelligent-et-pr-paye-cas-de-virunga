@@ -5,6 +5,33 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 CORRECTIF. Chaque version publiée porte une étiquette Git `vX.Y.Z` ; la version courante est
 dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles sont égales).
 
+## [Non publié]
+
+### Ajouté
+- **Commandes de relais complètes** (`energy/relay_commands.py`, migration 0026) :
+  - identifiant unique (UUID) transmis au compteur et rappelé dans ses accusés (l'ancien
+    identifiant numérique reste accepté pour les firmwares installés) ;
+  - idempotence : en-tête `Idempotency-Key` (même clé → même commande, 200 ; autre état → 422),
+    double clic sans clé sans doublon ; l'interface envoie une clé par demande ;
+  - statuts en attente, envoyée, reçue (nouvel accusé `command_received`), exécutée, échouée,
+    expirée (24 h, alerte `COMMANDE_EXPIREE`, aussi par `alert_sweep`), remplacée ;
+  - historique : chaque opération datée dans `RelayCommandEvent` (reconstitué pour les
+    commandes existantes), `GET /api/relay/commands/`, panneau « Historique des commandes »,
+    lecture seule dans `/gestion/` ;
+  - tableau de bord : statut de la commande en cours, avertissement si la dernière a échoué
+    ou expiré (`last_relay_command`).
+
+### Corrigé
+- Une coupure demandée pendant que le compteur était injoignable n'est plus imposée à son
+  retour des jours plus tard : elle expire, et la règle du relais l'ignore.
+- Titres lisibles pour les alertes « Communication rétablie » et « Commande non exécutée ».
+
+### Compatibilité
+- `command_id` envoyé au compteur devient un UUID (36 caractères, accusés ≤ 40 acceptés) ;
+  l'API rend `id` = UUID et `number` = ancien identifiant numérique.
+- Une seule commande « en cours » (en attente, envoyée ou reçue) par compteur : contrainte
+  `uniq_relay_active_per_meter` (remplace `uniq_relay_pending_per_meter`).
+
 ## [1.1.1] — 2026-12-05
 
 ### Vérifié

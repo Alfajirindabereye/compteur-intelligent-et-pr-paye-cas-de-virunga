@@ -138,8 +138,18 @@ L'état détaillé des fonctionnalités est décrit dans `IMPLEMENTATION_STATUS.
 * **Coupure GSM** : mesures écrites en mémoire non volatile avant l'envoi, renvoyées par lots
   (≤ 200) au retour du réseau, reprise à intervalles croissants ; crédits renvoyés tant que
   le compteur ne les a pas accusés (`credit_acks`).
-* **Accusés des commandes** : chaque commande de relais a un identifiant, accusé par le
-  compteur (`command_acks`) ; transmise 3 fois sans effet pendant 5 min → échec + alerte.
+* **Commandes de relais** (`energy/relay_commands.py`) :
+  - **identifiant unique** (UUID) transmis au compteur (`command_id`) et rappelé dans ses accusés ;
+  - **idempotence** : l'en-tête `Idempotency-Key` d'une demande de l'abonné rend la commande déjà
+    créée (réessai, double clic : 200 au lieu de 202) ; l'ordre envoyé au compteur est un état
+    absolu (ON / OFF), donc l'exécuter deux fois ne change rien ;
+  - **statuts** : en attente (`PENDING`) → envoyée (`SENT`) → reçue (`RECEIVED`, accusé
+    `command_received`) → exécutée (`APPLIED`, accusé `command_acks` ou relais constaté) ;
+    échouée (`FAILED` : 3 envois et 5 min sans effet) ; expirée (`EXPIRED` : non exécutée en
+    24 h, n'est plus envoyée) ; remplacée (`SUPERSEDED`) ; alertes `COMMANDE_NON_EXECUTEE` /
+    `COMMANDE_EXPIREE` ;
+  - **historique** : chaque opération est datée dans `RelayCommandEvent` (jamais modifiée),
+    lisible par l'abonné (`GET /api/relay/commands/`, tableau de bord) et dans `/gestion/`.
 * **Synchronisation** : chaque réponse donne l'heure du serveur (`server_time`) ; une horloge
   dérivée est recalée et les mesures en attente ré-horodatées au lieu d'être perdues.
 * **Hors ligne** : sans télémétrie depuis 2 min (`VIRUNGA_HEARTBEAT_TIMEOUT_SECONDS`), le
@@ -155,7 +165,8 @@ L'état détaillé des fonctionnalités est décrit dans `IMPLEMENTATION_STATUS.
   signal 0–100, pourcentages, plages horaires) et les règles croisées (recharge appliquée ⇒
   date, avis publié ⇒ date, deux numéros WhatsApp distincts) ; `UNIQUE` contre les doublons
   (message de télémétrie rejoué, référence de paiement, téléphone revendeur, propriétaire de
-  compteur, une seule commande de relais en attente par compteur).
+  compteur, une seule commande de relais en cours par compteur, identifiant de commande, clé
+  d'idempotence par compteur).
 * **Relations** : l'historique financier (recharges, tokens, ventes) est protégé (`PROTECT`) :
   un compteur ou un secteur qui en possède ne peut pas être supprimé ; les mesures suivent
   leur compteur (`CASCADE`) ; le journal des notifications reste après suppression (`SET_NULL`).

@@ -34,7 +34,7 @@ def is_newest(meter: Meter, payload: dict, last_known) -> bool:
     return last_known is None or payload["device_timestamp"] > last_known
 
 
-def apply_live_state(meter: Meter, payload: dict, acked_ids, command_acks=()) -> tuple:
+def apply_live_state(meter: Meter, payload: dict, acked_ids, command_acks=(), command_received=()) -> tuple:
     """Met à jour l'état courant du compteur depuis sa mesure la plus récente.
 
     À appeler dans une transaction, compteur verrouillé. Rend (crédits en attente,
@@ -54,10 +54,11 @@ def apply_live_state(meter: Meter, payload: dict, acked_ids, command_acks=()) ->
     meter.device_status = payload["device_status"]
     meter.firmware_version = payload["firmware_version"]
     meter.save()
+    # Commande en cours : exécutée (accusé ou relais constaté), expirée, reçue, ou échouée.
+    # AVANT la règle du relais : une coupure qui vient d'expirer ne doit plus être imposée.
+    pending_command, failure = settle_relay_command(meter, reported_relay, command_acks, command_received)
     # Coupure / rétablissement automatique selon le solde et la commande de l'abonné
     apply_relay_rule(meter)
-    # Accusé de la commande (par identifiant, ou relais constaté), ou échec après plusieurs envois.
-    pending_command, failure = settle_relay_command(meter, reported_relay, command_acks)
     # Détection d'anomalies sur les données reçues
     new_alerts = detect_anomalies(meter, payload)
     if failure is not None:
@@ -71,8 +72,8 @@ def device_reply(meter: Meter, reported_relay, pending_command, credits, command
     # Ordre renvoyé au compteur dès que son relais diffère de l'état voulu.
     if reported_relay is not None and meter.relay_status != reported_relay:
         if pending_command and pending_command.requested_state == meter.relay_status:
-            relay_command = {"command_id": str(pending_command.id), "desired_state": meter.relay_status, "reason": "commande_abonne"}
-            mark_command_sent(pending_command)  # suivi : 1er envoi + nombre de transmissions
+            relay_command = {"command_id": str(pending_command.uuid), "desired_state": meter.relay_status, "reason": "commande_abonne"}
+            mark_command_sent(pending_command)  # statut SENT, nombre de transmissions, historique
         else:
             relay_command = {"command_id": f"auto-{command_ref}", "desired_state": meter.relay_status, "reason": "regle_solde"}
     credit_kwh = sum((recharge.energy_kwh for recharge in credits), Decimal("0"))

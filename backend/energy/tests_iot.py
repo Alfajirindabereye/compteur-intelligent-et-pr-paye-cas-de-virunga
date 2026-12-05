@@ -100,9 +100,9 @@ class CommandAckTests(IotTestCase):
         self.meter.relay_status = "OFF"
         self.meter.save(update_fields=["relay_status"])
         reply = self.send(reading(relay=True, message_id="r1")).json()
-        self.assertEqual(reply["relay_command"]["command_id"], str(command.id))
+        self.assertEqual(reply["relay_command"]["command_id"], str(command.uuid))  # identifiant unique transmis au compteur
         command.refresh_from_db()
-        self.assertEqual((command.status, command.delivery_count), ("PENDING", 1))
+        self.assertEqual((command.status, command.delivery_count), ("SENT", 1))
         self.assertIsNotNone(command.sent_at)
         self.send(reading(relay=True, message_id="r2", command_acks=[str(command.id)]))
         command.refresh_from_db()

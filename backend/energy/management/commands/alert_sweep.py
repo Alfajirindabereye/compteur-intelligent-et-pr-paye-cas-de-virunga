@@ -15,6 +15,9 @@ Elle déclare aussi HORS LIGNE les compteurs muets depuis plus de 2 min : sans e
 cette détection n'avait lieu qu'à l'arrivée d'une télémétrie ou à l'ouverture d'un
 tableau de bord, donc jamais si plus aucun compteur n'émettait.
 
+Enfin, elle fait EXPIRER les commandes de relais restées en cours au-delà de leur délai
+de validité (24 h) : un compteur injoignable ne les recevra plus, l'abonné en est averti.
+
 Sortie : un JSON d'une ligne (compteurs examinés, alertes créées, messages
 notifiés) — lisible directement dans un journal de planificateur.
 """
@@ -22,7 +25,8 @@ import json
 
 from django.core.management.base import BaseCommand
 
-from energy.services import check_heartbeats, sweep_credit_alerts
+from energy.relay_commands import expire_overdue
+from energy.services import check_heartbeats, notify_telemetry_refresh, sweep_credit_alerts
 
 
 class Command(BaseCommand):
@@ -32,4 +36,8 @@ class Command(BaseCommand):
         offline = check_heartbeats(force=True)
         summary = sweep_credit_alerts()
         summary["meters_gone_offline"] = [meter.meter_id for meter in offline]
+        expired = expire_overdue()
+        summary["relay_commands_expired"] = len(expired)
+        for meter in {alert.meter for alert in expired}:
+            notify_telemetry_refresh(meter)  # le tableau de bord ouvert affiche l'expiration
         self.stdout.write(json.dumps(summary, ensure_ascii=False))

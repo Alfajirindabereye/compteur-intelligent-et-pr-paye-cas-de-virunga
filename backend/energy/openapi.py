@@ -42,6 +42,10 @@ SIGNATURE_HEADER = OpenApiParameter("X-Virunga-Signature", str, OpenApiParameter
 PAGE = [OpenApiParameter("page", int, description="Page demandée (1 par défaut)."),
         OpenApiParameter("page_size", int, description="Lignes par page (200 au plus).")]
 
+IDEMPOTENCY_KEY = OpenApiParameter(
+    "Idempotency-Key", str, OpenApiParameter.HEADER, required=False,
+    description="Clé choisie par le client (1 à 64 caractères : lettres, chiffres, - ou _). Même clé = même commande "
+                "(réessai sans doublon) ; réutilisée pour un autre état : 422.")
 PLAN_ID = OpenApiParameter("id", int, OpenApiParameter.PATH, description="Identifiant du programme d'énergie.")
 
 DOCUMENTATION = {
@@ -82,7 +86,10 @@ DOCUMENTATION = {
                                   "post": op(SUBSCRIBER, "Modifier les coordonnées de contact", s.SubscriberProfileSerializer)},
     views.DeviceListView: {"get": op(SUBSCRIBER, "Appareils connectés au compteur")},
     views.AlertAcknowledgeView: {"post": op(SUBSCRIBER, "Marquer une alerte comme lue")},
-    views.RelayCommandView: {"post": op(SUBSCRIBER, "Couper ou rétablir le courant", s.RelayCommandRequestSerializer)},
+    views.RelayCommandView: {
+        "get": op(SUBSCRIBER, "Historique des commandes de relais (paginé, avec les opérations de chacune)", parameters=PAGE),
+        "post": op(SUBSCRIBER, "Couper ou rétablir le courant (202 créée, 200 déjà enregistrée)", s.RelayCommandRequestSerializer,
+                   parameters=[IDEMPOTENCY_KEY])},
     views.AssistantView: {"post": op(SUBSCRIBER, "Question à l'assistant", s.AssistantQuestionSerializer)},
     views.NotificationTestView: {"post": op(SUBSCRIBER, "Message d'essai sur les canaux configurés")},
     views.ManualTokenApplyView: {"post": op(SUBSCRIBER, "Saisir un token de recharge", s.ManualTokenApplySerializer)},

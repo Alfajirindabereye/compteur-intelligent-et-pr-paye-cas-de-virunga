@@ -83,6 +83,22 @@ rétabli après la recharge suivante.
 **Couper le courant** puis confirmer : le compteur exécute l'ordre en quelques secondes. Le
 courant reste coupé jusqu'à **Rétablir le courant**. Le solde, lui, n'est pas consommé.
 
+Pendant le trajet de l'ordre, le panneau **Relais / Alimentation** affiche son statut :
+
+| Statut | Signification |
+| --- | --- |
+| En attente | demande enregistrée, le compteur ne l'a pas encore reçue |
+| Envoyée | transmise au compteur (renvoyée toutes les quelques secondes jusqu'à l'exécution) |
+| Reçue | le compteur l'a reçue et va l'exécuter |
+| Exécutée | le relais est dans l'état demandé |
+| Échouée | transmise plusieurs fois sans effet : vérifier le relais ou réessayer |
+| Expirée | le compteur, injoignable, ne l'a pas reçue en 24 h : elle n'est plus envoyée, la renouveler si besoin |
+| Remplacée | une demande plus récente l'a remplacée |
+
+Un clic répété ou une connexion qui coupe pendant l'envoi ne crée jamais deux demandes.
+**Historique des commandes**, sous le bouton, liste chaque demande avec son identifiant et
+toutes ses étapes datées.
+
 ## 2. Revendeur
 
 ### Devenir revendeur

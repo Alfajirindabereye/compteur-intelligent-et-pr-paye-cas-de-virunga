@@ -20,7 +20,7 @@ from django.utils import timezone
 
 from .accounts import sync_meter_identity
 from .models import (Alert, AuthSession, BudgetSetting, Broadcast, EnergyPlan, ManualToken, Meter, NewsArticle,
-                     NotificationLog, PaymentEvent, Recharge, RelayCommand, Reseller, ResellerSale, Sector, Subscriber,
+                     NotificationLog, PaymentEvent, Recharge, RelayCommand, RelayCommandEvent, Reseller, ResellerSale, Sector, Subscriber,
                      Telemetry)
 
 admin.site.site_header = "Virunga Smart Energy — gestion"
@@ -240,11 +240,30 @@ class AlertAdmin(HistoryAdmin):
     search_fields = ("meter__meter_id", "kind", "message")
 
 
+class RelayCommandEventInline(admin.TabularInline):
+    """Historique de la commande, en lecture seule."""
+
+    model = RelayCommandEvent
+    fields = ("at", "status", "detail")
+    readonly_fields = fields
+    extra = 0
+    can_delete = False
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
 @admin.register(RelayCommand)
 class RelayCommandAdmin(HistoryAdmin):
-    list_display = ("created_at", "meter", "requested_state", "status", "requested_by", "acknowledged_at")
+    list_display = ("created_at", "meter", "requested_state", "status", "delivery_count", "requested_by", "acknowledged_at")
     list_filter = ("status", "requested_state")
-    search_fields = ("meter__meter_id",)
+    search_fields = ("meter__meter_id", "uuid")
+    readonly_fields = ("uuid", "meter", "requested_state", "status", "requested_by", "idempotency_key", "created_at",
+                       "expires_at", "sent_at", "delivery_count", "received_at", "acknowledged_at")
+    inlines = [RelayCommandEventInline]
 
 
 @admin.register(Broadcast)

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { newIdempotencyKey } from "@/lib/relayCommands";
 
 const SUBSCRIBER_TOKEN_KEY = "virunga-subscriber-token";
 
@@ -80,11 +81,42 @@ export type DjangoSnapshot = {
     paid_amount?: number | null;
     paid_currency?: "CDF" | "USD" | null;
   }>;
-  relay_command?: {
-    id: number;
-    desired_state: "ON" | "OFF";
-    status: "PENDING" | "APPLIED" | "SUPERSEDED" | "FAILED";
-  } | null;
+  /** Commande de relais en cours (en attente, envoyée ou reçue). */
+  relay_command?: RelayCommandInfo | null;
+  /** Dernière commande, quel que soit son statut (échouée ou expirée comprises). */
+  last_relay_command?: RelayCommandInfo | null;
+};
+
+/** Cycle de vie d'une commande de relais (Django : energy/relay_commands.py). */
+export type RelayCommandStatus =
+  | "PENDING"
+  | "SENT"
+  | "RECEIVED"
+  | "APPLIED"
+  | "FAILED"
+  | "EXPIRED"
+  | "SUPERSEDED";
+
+export type RelayCommandEventInfo = {
+  status: RelayCommandStatus | "CREATED";
+  at: string;
+  detail: string;
+};
+
+export type RelayCommandInfo = {
+  /** Identifiant unique (UUID) transmis au compteur. */
+  id: string;
+  number: number;
+  desired_state: "ON" | "OFF";
+  status: RelayCommandStatus;
+  requested_by?: string;
+  created_at?: string;
+  expires_at?: string | null;
+  sent_at?: string | null;
+  delivery_count?: number;
+  received_at?: string | null;
+  executed_at?: string | null;
+  events?: RelayCommandEventInfo[];
 };
 
 export type NotificationChannel = "email" | "sms" | "whatsapp";
@@ -574,21 +606,27 @@ export function getSubscriberToken() {
 
 export async function requestRelayCommand(
   accessToken: string,
-  desiredState: "ON" | "OFF"
+  desiredState: "ON" | "OFF",
+  idempotencyKey: string = newIdempotencyKey()
 ) {
   const response = await authorizedFetch(accessToken, "/api/relay/commands/", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
+      "Idempotency-Key": idempotencyKey,
     },
     body: JSON.stringify({ desired_state: desiredState }),
   });
-  return parseJson<{
-    id: number;
-    status: "PENDING";
-    desired_state: "ON" | "OFF";
-    message: string;
-  }>(response);
+  return parseJson<RelayCommandInfo & { created: boolean; message: string }>(response);
+}
+
+/** Historique des commandes de relais (les plus récentes d'abord, avec leurs opérations). */
+export async function fetchRelayCommands(accessToken: string, pageSize = 10) {
+  const response = await authorizedFetch(
+    accessToken,
+    `/api/relay/commands/?page_size=${pageSize}`
+  );
+  return parseJson<{ commands: RelayCommandInfo[] }>(response);
 }
 
 export function useDjangoDashboard(

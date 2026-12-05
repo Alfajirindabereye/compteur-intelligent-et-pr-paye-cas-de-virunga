@@ -41,7 +41,8 @@ const dashboard = {
 
 const mocks = vi.hoisted(() => ({
   loginSubscriber: vi.fn().mockResolvedValue({ accessToken: "subscriber-token", subscriber: { firstName: "Amani", lastName: "Kambale", meterId: "VSF-000001", meterCode: "12345678901234567890" } }),
-  requestRelayCommand: vi.fn().mockResolvedValue({ id: 1, status: "PENDING", desired_state: "OFF" }),
+  requestRelayCommand: vi.fn().mockResolvedValue({ id: "6f1c2b9e-0d3a-4f6e-9b1a-2c3d4e5f6a7b", number: 1, status: "PENDING", desired_state: "OFF", created: true }),
+  fetchRelayCommands: vi.fn().mockResolvedValue({ commands: [] }),
   refreshSubscriberSession: vi.fn().mockRejectedValue(new Error("Aucune session persistante")),
   registerSubscriber: vi.fn().mockResolvedValue({ accessToken: "subscriber-token", subscriber: { firstName: "Ndabereye", lastName: "Alfajiri", meterId: "VSF-DEMO-ALF-001", meterCode: "16985283225789916672" } }),
   acknowledgeAlert: vi.fn().mockResolvedValue({ acknowledged: true, open_alerts: 0 }),
@@ -63,7 +64,8 @@ vi.mock("@/lib/djangoEnergy", () => ({
   loginSubscriber: mocks.loginSubscriber,
   registerSubscriber: mocks.registerSubscriber,
   requestRelayCommand: mocks.requestRelayCommand,
-  useDjangoDashboard: () => ({ data: { ...dashboard, ...mocks.extra, relay_command: mocks.requestRelayCommand.mock.calls.length ? { id: 1, status: "PENDING", desired_state: "OFF" } : null }, isLoading: false, error: null }),
+  fetchRelayCommands: mocks.fetchRelayCommands,
+  useDjangoDashboard: () => ({ data: { ...dashboard, ...mocks.extra, relay_command: mocks.requestRelayCommand.mock.calls.length ? { id: "6f1c2b9e-0d3a-4f6e-9b1a-2c3d4e5f6a7b", number: 1, status: "PENDING", desired_state: "OFF" } : null }, isLoading: false, error: null }),
   useDjangoDevices: () => ({ data: null, isLoading: false, error: null }),
   useDjangoConsumption: () => ({ data: null, isLoading: false, error: null }),
   useDjangoEnergyPlans: () => ({
@@ -119,6 +121,7 @@ afterEach(() => {
   mocks.loginSubscriber.mockClear();
   mocks.registerSubscriber.mockClear();
   mocks.requestRelayCommand.mockClear();
+  mocks.fetchRelayCommands.mockClear();
   mocks.refreshSubscriberSession.mockReset();
   mocks.extra = {};
   mocks.acknowledgeAlert.mockClear();
@@ -223,7 +226,8 @@ describe("public and subscriber UI", () => {
     await user.click(await screen.findByRole("button", { name: "Demander l’isolement" }));
     expect(screen.getByText("Confirmer la demande relais")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Confirmer l’isolement" }));
-    expect(mocks.requestRelayCommand).toHaveBeenCalledWith("subscriber-token", "OFF");
+    // Clé d'idempotence jointe : un réessai ne crée pas de seconde commande côté serveur.
+    expect(mocks.requestRelayCommand).toHaveBeenCalledWith("subscriber-token", "OFF", expect.stringMatching(/^relais-/));
     expect(await screen.findByText(/COMMANDE EN ATTENTE/)).toBeInTheDocument();
   });
 
@@ -310,6 +314,40 @@ describe("public and subscriber UI", () => {
       return !handled && props?.type !== "submit";
     });
     expect(dead.map(button => button.textContent)).toEqual([]);
+  });
+
+  it("lists every relay command with its status and its operations", async () => {
+    mocks.fetchRelayCommands.mockResolvedValue({
+      commands: [{
+        id: "6f1c2b9e-0d3a-4f6e-9b1a-2c3d4e5f6a7b", number: 1, desired_state: "OFF", status: "APPLIED", created_at: "2026-12-05T10:00:00Z",
+        events: [
+          { status: "CREATED", at: "2026-12-05T10:00:00Z", detail: "Demande de coupure enregistrée." },
+          { status: "SENT", at: "2026-12-05T10:00:05Z", detail: "Transmise au compteur." },
+          { status: "APPLIED", at: "2026-12-05T10:00:10Z", detail: "Exécution accusée par le compteur." },
+        ],
+      }],
+    });
+    const user = userEvent.setup();
+    render(<Home />);
+    await user.click(screen.getByRole("button", { name: /Espace Abonné/i }));
+    await signIn(user);
+    await user.click(await screen.findByRole("button", { name: "Historique des commandes" }));
+    expect(mocks.fetchRelayCommands).toHaveBeenCalledWith("subscriber-token");
+    // Statut de la commande (badge) et opération d'exécution dans son historique.
+    expect(await screen.findAllByText("Exécutée")).toHaveLength(2);
+    expect(screen.getByText("Transmise au compteur.")).toBeInTheDocument();
+    expect(screen.getByText(/6f1c2b9e-0d3a-4f6e-9b1a-2c3d4e5f6a7b/)).toBeInTheDocument();
+  });
+
+  it("tells the subscriber when the last command expired", async () => {
+    mocks.extra = { last_relay_command: { id: "6f1c2b9e-0d3a-4f6e-9b1a-2c3d4e5f6a7b", number: 1, desired_state: "OFF", status: "EXPIRED" } };
+    const user = userEvent.setup();
+    render(<Home />);
+    await user.click(screen.getByRole("button", { name: /Espace Abonné/i }));
+    await signIn(user);
+    expect(await screen.findByText(/dernière demande a expiré/)).toBeInTheDocument();
+    // Pas de commande en cours : l'abonné peut la renouveler.
+    expect(screen.getByRole("button", { name: "Demander l’isolement" })).toBeEnabled();
   });
 
   it("presents the public landing page without empty sections", () => {

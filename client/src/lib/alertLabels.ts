@@ -15,6 +15,9 @@ const FIXED: Record<string, string> = {
   DEPASSEMENT_BUDGET: "Budget dépassé",
   PERTE_COMMUNICATION: "Compteur injoignable",
   TOKEN_REUTILISE: "Réutilisation de token refusée",
+  COMMUNICATION_RETABLIE: "Communication rétablie",
+  COMMANDE_NON_EXECUTEE: "Commande non exécutée",
+  COMMANDE_EXPIREE: "Commande expirée",
 };
 
 export function alertTitle(kind: string | null | undefined): string {

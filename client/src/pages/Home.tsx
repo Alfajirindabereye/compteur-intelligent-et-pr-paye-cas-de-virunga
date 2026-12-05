@@ -1,6 +1,8 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { alertTitle } from "@/lib/alertLabels";
+import { isActiveRelayStatus, newIdempotencyKey, RELAY_STATUS_LABEL } from "@/lib/relayCommands";
+import { RelayCommandHistory } from "@/components/vse/RelayCommandHistory";
 import {
   Dialog,
   DialogContent,
@@ -2126,6 +2128,9 @@ function Dashboard({
   const [optimisticCommand, setOptimisticCommand] = useState<
     "ON" | "OFF" | null
   >(null);
+  // Clé d'idempotence de la demande en cours : un réessai après une erreur réseau garde la
+  // même clé, donc le serveur ne crée jamais deux commandes pour un seul clic.
+  const relayKey = useRef<string | null>(null);
   const [search, setSearch] = useState("");
   const [activeView, setActiveView] = useState<NavId>("dashboard");
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -2188,7 +2193,13 @@ function Dashboard({
   }
   const relayOn = data.meter.relay_status;
   const pending =
-    Boolean(optimisticCommand) || data.relay_command?.status === "PENDING";
+    Boolean(optimisticCommand) || isActiveRelayStatus(data.relay_command?.status);
+  // Dernière commande terminée sans effet : l'abonné doit le savoir (et pouvoir réessayer).
+  const lastCommand = data.last_relay_command;
+  const lastCommandProblem =
+    !pending && lastCommand && (lastCommand.status === "FAILED" || lastCommand.status === "EXPIRED")
+      ? lastCommand
+      : null;
   const demoTag = data.mode === "DEMO";
   const telemetry = data.telemetry;
   const spark = (arr: { kwh: number }[] | null | undefined) =>
@@ -2240,11 +2251,14 @@ function Dashboard({
       return;
     }
     setSubmittingCommand(true);
+    relayKey.current ??= newIdempotencyKey();
     try {
       const command = await requestRelayCommand(
         subscriber.accessToken,
-        relayOn ? "OFF" : "ON"
+        relayOn ? "OFF" : "ON",
+        relayKey.current
       );
+      relayKey.current = null; // demande aboutie : la prochaine aura sa propre clé
       setOptimisticCommand(command.desired_state);
       setConfirm(false);
     } catch (cause) {
@@ -2657,10 +2671,21 @@ function Dashboard({
                             ? t("Alimentation active")
                             : t("Alimentation coupée")}
                       </p>
+                      {data.relay_command && isActiveRelayStatus(data.relay_command.status) && (
+                        <p className="mt-0.5 text-[11px] text-muted-foreground">
+                          {t("Statut")} : {t(RELAY_STATUS_LABEL[data.relay_command.status])}
+                          {data.relay_command.status === "SENT" && data.relay_command.delivery_count
+                            ? ` (${data.relay_command.delivery_count}×)`
+                            : ""}
+                        </p>
+                      )}
                     </div>
                     <Button
                       disabled={submittingCommand || pending}
-                      onClick={() => setConfirm(true)}
+                      onClick={() => {
+                        relayKey.current = null; // nouvelle demande : nouvelle clé d'idempotence
+                        setConfirm(true);
+                      }}
                       className="h-9 bg-amber-500 text-brand-navy hover:brightness-90"
                       variant="secondary"
                     >
@@ -2672,6 +2697,17 @@ function Dashboard({
                       {commandError}
                     </p>
                   )}
+                  {lastCommandProblem && (
+                    <p role="status" className="mt-2 rounded-md border border-red-500/40 bg-card p-2 text-xs text-foreground">
+                      {lastCommandProblem.status === "EXPIRED"
+                        ? t("Votre dernière demande a expiré : le compteur ne l'a pas reçue à temps. Vous pouvez la renouveler.")
+                        : t("Votre dernière demande n'a pas été exécutée par le compteur. Vérifiez le relais ou réessayez.")}
+                    </p>
+                  )}
+                  <RelayCommandHistory
+                    accessToken={subscriber.accessToken}
+                    version={`${lastCommand?.id ?? ""}:${lastCommand?.status ?? ""}`}
+                  />
                 </div>
               </div>
               <div

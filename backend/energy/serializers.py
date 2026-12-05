@@ -35,6 +35,9 @@ class TelemetryPayloadSerializer(serializers.Serializer):
     # Optionnel : identifiants des commandes de relais exécutées (accusé de réception des
     # commandes reçues dans « relay_command »). Sans accusé, l'état du relais fait foi.
     command_acks = serializers.ListField(child=serializers.CharField(max_length=40), required=False, max_length=20)
+    # Optionnel : identifiants des commandes REÇUES mais pas encore exécutées (statut RECEIVED,
+    # utile si le firmware diffère l'action, ex. attente d'un courant faible pour couper).
+    command_received = serializers.ListField(child=serializers.CharField(max_length=40), required=False, max_length=20)
 
     def validate(self, attrs):
         # Cohérence physique : P <= V x I (tolérance 15 % pour facteur de puissance)
@@ -375,7 +378,17 @@ class PaymentInitiateSerializer(serializers.Serializer):
 
 
 class RelayCommandRequestSerializer(serializers.Serializer):
+    """Corps de la demande (documenté dans /api/docs/)."""
+
     desired_state = serializers.ChoiceField(choices=["ON", "OFF"])
+
+
+class RelayCommandInputSerializer(RelayCommandRequestSerializer):
+    """Corps + en-tête Idempotency-Key (voir RelayCommandView) ; vide = pas de clé."""
+
+    idempotency_key = serializers.RegexField(
+        r"^[A-Za-z0-9_-]{1,64}$", required=False, allow_blank=True, default="",
+        error_messages={"invalid": "En-tête Idempotency-Key : 1 à 64 lettres, chiffres, « - » ou « _ »."})
 
 
 class NewsArticleSerializer(serializers.ModelSerializer):

@@ -1,3 +1,5 @@
+import uuid
+
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import F, Q
@@ -339,33 +341,84 @@ class Alert(models.Model):
 
 
 class RelayCommand(models.Model):
-    PENDING = "PENDING"        # en attente d'exécution par le compteur
+    """Ordre de coupure / rétablissement demandé par l'abonné (cycle de vie : relay_commands.py).
+
+    PENDING → SENT → RECEIVED → APPLIED, ou FAILED / EXPIRED ; SUPERSEDED si une demande plus
+    récente la remplace. Chaque passage est inscrit dans RelayCommandEvent (historique).
+    """
+
+    PENDING = "PENDING"        # en attente : enregistrée, pas encore transmise au compteur
+    SENT = "SENT"              # envoyée : partie dans une réponse au compteur
+    RECEIVED = "RECEIVED"      # reçue : le compteur en a accusé réception (command_received)
     APPLIED = "APPLIED"        # exécutée : accusée par le compteur (command_acks) ou relais constaté
+    FAILED = "FAILED"          # échouée : transmise plusieurs fois, jamais exécutée (relais en panne ?)
+    EXPIRED = "EXPIRED"        # expirée : pas exécutée dans son délai de validité (compteur injoignable)
     SUPERSEDED = "SUPERSEDED"  # remplacée par une commande plus récente de l'abonné
-    FAILED = "FAILED"          # transmise plusieurs fois, jamais exécutée (relais en panne ?)
-    STATUS_CHOICES = [(PENDING, PENDING), (APPLIED, APPLIED), (SUPERSEDED, SUPERSEDED), (FAILED, FAILED)]
+    STATUSES = [PENDING, SENT, RECEIVED, APPLIED, FAILED, EXPIRED, SUPERSEDED]
+    STATUS_CHOICES = [(value, value) for value in STATUSES]
+    # Statuts « en cours » : au plus une commande de ce type par compteur.
+    ACTIVE = [PENDING, SENT, RECEIVED]
     ON = "ON"
     OFF = "OFF"
     STATE_CHOICES = [(ON, ON), (OFF, OFF)]
 
+    # Identifiant public unique, transmis au compteur et rappelé dans ses accusés.
+    uuid = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
     meter = models.ForeignKey(Meter, on_delete=models.CASCADE, related_name="relay_commands")
     requested_state = models.CharField(max_length=3, choices=STATE_CHOICES)
     status = models.CharField(max_length=16, choices=STATUS_CHOICES, default=PENDING)
     requested_by = models.CharField(max_length=128)
+    # Clé d'idempotence fournie par le client (en-tête Idempotency-Key) : un renvoi de la
+    # même demande rend la commande déjà créée au lieu d'en créer une seconde.
+    idempotency_key = models.CharField(max_length=64, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
-    acknowledged_at = models.DateTimeField(null=True, blank=True)
+    # Au-delà, une commande non exécutée expire (le compteur était injoignable).
+    expires_at = models.DateTimeField(null=True, blank=True)
     # Transmission au compteur : première réponse qui la contenait, et nombre de transmissions.
     sent_at = models.DateTimeField(null=True, blank=True)
     delivery_count = models.PositiveIntegerField(default=0)
+    received_at = models.DateTimeField(null=True, blank=True)
+    acknowledged_at = models.DateTimeField(null=True, blank=True)  # exécution
 
     class Meta:
         ordering = ["-created_at", "-id"]
         indexes = [models.Index(fields=["meter", "status"], name="relay_meter_status_idx")]
         constraints = [
             models.CheckConstraint(condition=in_choices("requested_state", ["ON", "OFF"]), name="relay_state_valid"),
-            models.CheckConstraint(condition=in_choices("status", ["PENDING", "APPLIED", "SUPERSEDED", "FAILED"]), name="relay_status_valid"),
-            # Une seule commande en attente par compteur (la nouvelle remplace l'ancienne).
-            models.UniqueConstraint(fields=["meter"], condition=Q(status="PENDING"), name="uniq_relay_pending_per_meter"),
+            models.CheckConstraint(
+                condition=in_choices("status", ["PENDING", "SENT", "RECEIVED", "APPLIED", "FAILED", "EXPIRED", "SUPERSEDED"]),
+                name="relay_status_valid"),
+            # Une seule commande en cours par compteur (la nouvelle remplace l'ancienne).
+            models.UniqueConstraint(fields=["meter"], condition=Q(status__in=["PENDING", "SENT", "RECEIVED"]),
+                                    name="uniq_relay_active_per_meter"),
+            # Une clé d'idempotence ne désigne qu'une seule commande d'un compteur.
+            models.UniqueConstraint(fields=["meter", "idempotency_key"], condition=~Q(idempotency_key=""),
+                                    name="uniq_relay_idempotency_key"),
+        ]
+
+    def __str__(self):
+        return f"{self.meter_id} {self.requested_state} {self.status} ({self.uuid})"
+
+
+class RelayCommandEvent(models.Model):
+    """Historique d'une commande de relais : une ligne par opération, jamais modifiée."""
+
+    CREATED = "CREATED"
+    STATUSES = ["CREATED", *RelayCommand.STATUSES]
+
+    command = models.ForeignKey(RelayCommand, on_delete=models.CASCADE, related_name="events")
+    # CREATED (demande enregistrée) ou le statut atteint (SENT : aussi chaque retransmission).
+    status = models.CharField(max_length=16)
+    at = models.DateTimeField()
+    detail = models.CharField(max_length=255, blank=True, default="")
+
+    class Meta:
+        ordering = ["at", "id"]
+        indexes = [models.Index(fields=["command", "at"], name="relay_event_command_idx")]
+        constraints = [
+            models.CheckConstraint(
+                condition=in_choices("status", ["CREATED", "PENDING", "SENT", "RECEIVED", "APPLIED", "FAILED", "EXPIRED", "SUPERSEDED"]),
+                name="relay_event_status_valid"),
         ]
 
 
