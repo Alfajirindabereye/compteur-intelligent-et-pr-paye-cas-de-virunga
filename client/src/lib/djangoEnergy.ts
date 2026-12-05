@@ -864,11 +864,15 @@ export function useDjangoConsumption(
   period: "24h" | "7j" | "30j" | "custom",
   from: string,
   to: string,
-  allowDemo = false
+  allowDemo = false,
+  /** Change à chaque rafraîchissement du tableau de bord (nouvelle mesure) : la série
+   * est relue en arrière-plan, sans repasser par « Chargement… ». */
+  refreshKey: number | null = null
 ) {
   const [data, setData] = useState<DjangoConsumptionSeries | null>(null);
   const [error, setError] = useState<Error | null>(null);
   const [isLoading, setLoading] = useState(false);
+  const loadedUrl = useRef<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -939,12 +943,14 @@ export function useDjangoConsumption(
       period === "custom"
         ? `/api/consumption/?period=custom&from=${from}&to=${to}`
         : `/api/consumption/?period=${period}`;
-    setLoading(true);
+    // Indicateur de chargement seulement pour une autre période, pas pour une mise à jour.
+    if (loadedUrl.current !== url) setLoading(true);
     const load = async () => {
       try {
         const response = await authorizedFetch(accessToken, url, {});
         const next = await parseJson<DjangoConsumptionSeries>(response);
         if (!active) return;
+        loadedUrl.current = url;
         setData(next);
         setError(null);
       } catch (cause) {
@@ -962,7 +968,7 @@ export function useDjangoConsumption(
     return () => {
       active = false;
     };
-  }, [accessToken, period, from, to, allowDemo]);
+  }, [accessToken, period, from, to, allowDemo, refreshKey]);
 
   return { data, error, isLoading };
 }

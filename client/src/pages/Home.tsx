@@ -108,6 +108,7 @@ import { KpiCard, SectionCard } from "@/components/vse/SectionCard";
 import { StatusBadge } from "@/components/vse/StatusBadge";
 import { Brand, ThemeToggle, useTheme } from "@/components/vse/Brand";
 import { NAV_BY_ID, PANEL_TO_NAV, type NavId } from "@/components/vse/nav";
+import { useTweened } from "@/lib/useTweened";
 const format = (value: number, digits = 2) =>
   new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: digits }).format(
     value
@@ -584,6 +585,9 @@ function Donut({
   onActive: (index: number | null) => void;
 }) {
   const total = segments.reduce((sum, segment) => sum + segment.value, 0);
+  // Parts animées d'une mesure à l'autre ; les textes gardent les valeurs exactes.
+  const drawn = useTweened(segments.map(segment => segment.value));
+  const drawnTotal = drawn.reduce((sum, value) => sum + value, 0);
   const radius = (size - thickness) / 2;
   const circumference = 2 * Math.PI * radius;
   const visible = segments.filter(segment => segment.value > 0).length;
@@ -611,13 +615,13 @@ function Donut({
         className="stroke-muted"
         strokeWidth={thickness}
       />
-      {total > 0 &&
+      {drawnTotal > 0 &&
         segments.map((segment, index) => {
-          const fraction = segment.value / total;
+          const fraction = (drawn[index] ?? segment.value) / drawnTotal;
           const length = Math.max(0, fraction * circumference - gap);
           const offset = accumulated * circumference;
           accumulated += fraction;
-          if (segment.value <= 0) return null;
+          if ((drawn[index] ?? segment.value) <= 0) return null;
           const dimmed = active !== null && active !== index;
           return (
             <circle
@@ -639,7 +643,7 @@ function Donut({
               onMouseEnter={() => onActive(index)}
               onClick={() => onActive(active === index ? null : index)}
             >
-              <title>{`${segment.label} : ${format(segment.value)} ${unit} (${Math.round(fraction * 100)} %)`}</title>
+              <title>{`${segment.label} : ${format(segment.value)} ${unit} (${total > 0 ? Math.round((segment.value / total) * 100) : 0} %)`}</title>
             </circle>
           );
         })}
@@ -991,7 +995,7 @@ function MeterStatusHero({
 }
 
 function Sparkline({
-  values,
+  values: target,
   stroke,
   fill,
 }: {
@@ -999,6 +1003,7 @@ function Sparkline({
   stroke: string;
   fill: string;
 }) {
+  const values = useTweened(target);
   const w = 96,
     h = 30,
     pad = 2;
@@ -1098,6 +1103,9 @@ function LiveChart({ series }: { series: ConsumptionPoint[] }) {
     padB = 30;
   const iw = w - padL - padR,
     ih = h - padT - padB;
+  // Courbe animée d'une mesure à l'autre (l'heure en cours grandit en direct).
+  const shownKwh = useTweened(series.map(point => Number(point.kwh) || 0));
+  const kwhAt = (index: number) => shownKwh[index] ?? series[index].kwh;
   if (series.length === 0 || series.every(point => point.no_data))
     return (
       <p className="flex h-[200px] items-center justify-center rounded-xl bg-muted text-xs text-muted-foreground">{t("Aucune télémétrie reçue sur les dernières 24 h.")}</p>
@@ -1118,7 +1126,7 @@ function LiveChart({ series }: { series: ConsumptionPoint[] }) {
     else runs.push([index]);
   });
   const paths = runs.map(run => {
-    const line = smoothPath(run.map(index => [x(index), y(series[index].kwh)]));
+    const line = smoothPath(run.map(index => [x(index), y(kwhAt(index))]));
     const area = `${line} L ${x(run[run.length - 1]).toFixed(1)} ${baseline} L ${x(run[0]).toFixed(1)} ${baseline} Z`;
     return { line, area, single: run.length === 1 ? run[0] : null };
   });
@@ -1233,7 +1241,7 @@ function LiveChart({ series }: { series: ConsumptionPoint[] }) {
             strokeLinecap="round"
           />
           {path.single !== null && (
-            <circle cx={x(path.single)} cy={y(series[path.single].kwh)} r="3" fill="var(--brand-blue-ink)" />
+            <circle cx={x(path.single)} cy={y(kwhAt(path.single))} r="3" fill="var(--brand-blue-ink)" />
           )}
         </g>
       ))}
@@ -1243,14 +1251,14 @@ function LiveChart({ series }: { series: ConsumptionPoint[] }) {
             <g key={`recharge-${index}`}>
               <circle
                 cx={x(index)}
-                cy={y(point.kwh)}
+                cy={y(kwhAt(index))}
                 r="8"
                 fill="var(--viz-2)"
                 opacity="0.22"
               />
               <circle
                 cx={x(index)}
-                cy={y(point.kwh)}
+                cy={y(kwhAt(index))}
                 r="4.5"
                 fill="var(--viz-2)"
                 stroke="var(--card)"
@@ -1273,7 +1281,7 @@ function LiveChart({ series }: { series: ConsumptionPoint[] }) {
           />
           <circle
             cx={x(hover)}
-            cy={y(active.kwh)}
+            cy={y(kwhAt(hover ?? 0))}
             r="5"
             fill="var(--card)"
             stroke="var(--brand-blue-ink)"
@@ -1281,7 +1289,7 @@ function LiveChart({ series }: { series: ConsumptionPoint[] }) {
           />
           <ChartTooltip
             x={x(hover)}
-            y={y(active.kwh)}
+            y={y(kwhAt(hover ?? 0))}
             title={
               active.recharge
                 ? `${active.label} · ${t("recharge")} ${active.recharge === "SAISIE_MANUELLE" ? t("revendeur") : t("en ligne")}`
@@ -1316,11 +1324,13 @@ function WeeklyBars({ series }: { series: ConsumptionPoint[] }) {
     padB = 26;
   const iw = w - padL - padR,
     ih = h - padT - padB;
+  const values = series.map(point => Number(point.kwh) || 0);
+  // Barres animées d'une mesure à l'autre (le jour en cours monte en direct).
+  const drawn = useTweened(values);
   if (series.length === 0)
     return (
       <p className="flex h-[150px] items-center justify-center rounded-xl bg-muted text-xs text-muted-foreground">{t("Aucun relevé sur les 7 derniers jours.")}</p>
     );
-  const values = series.map(point => Number(point.kwh) || 0);
   const max = niceCeil(Math.max(...values, 0.001));
   const average = values.reduce((sum, v) => sum + v, 0) / values.length;
   const slot = iw / series.length;
@@ -1369,7 +1379,7 @@ function WeeklyBars({ series }: { series: ConsumptionPoint[] }) {
         kWh
       </text>
       {series.map((point, index) => {
-        const value = values[index];
+        const value = drawn[index] ?? values[index];
         const cx = padL + index * slot + slot / 2;
         const barH = (value / max) * ih;
         const today = index === series.length - 1;
@@ -1428,7 +1438,7 @@ function WeeklyBars({ series }: { series: ConsumptionPoint[] }) {
       {active && hover !== null && (
         <ChartTooltip
           x={padL + hover * slot + slot / 2}
-          y={yOf(values[hover])}
+          y={yOf(drawn[hover] ?? values[hover])}
           title={
             active.date
               ? `${active.label} ${new Date(`${active.date}T12:00:00`).toLocaleDateString(intlLocale(), { day: "2-digit", month: "2-digit" })}`
@@ -2174,12 +2184,14 @@ function Dashboard({
   // Appareils connectés et série de consommation de la période choisie.
   // Déclarés avant le retour anticipé : l'ordre des hooks reste stable.
   const devicesQuery = useDjangoDevices(subscriber.accessToken, preview);
+  // Relue à chaque mise à jour du tableau de bord : l'historique suit les mesures en direct.
   const consumptionQuery = useDjangoConsumption(
     subscriber.accessToken,
     period,
     customFrom,
     customTo,
-    preview
+    preview,
+    updatedAt ? updatedAt.getTime() : null
   );
   const { theme, toggle: toggleTheme } = useTheme();
   // Ancre demandée depuis une sous-rubrique de la barre latérale : on fait

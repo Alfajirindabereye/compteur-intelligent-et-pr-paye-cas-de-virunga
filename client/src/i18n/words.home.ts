@@ -598,4 +598,5 @@ export const WORDS_HOME: Record<string, [string, string]> = {
   "LAC KIVU · QUOTIDIEN": ["LAKE KIVU · EVERYDAY LIFE", "ZIWA KIVU · MAISHA YA KILA SIKU"],
   "Le lac Kivu, au cœur de la vie de Goma.": ["Lake Kivu, at the heart of life in Goma.", "Ziwa Kivu, kiini cha maisha ya Goma."],
   "Crédits photo": ["Photo credits", "Picha"],
+  "Exemple": ["Example", "Mfano"],
 };

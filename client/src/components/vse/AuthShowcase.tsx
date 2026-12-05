@@ -66,7 +66,10 @@ export function LiveMeter() {
           <span className="vse-auth-pulse h-1.5 w-1.5 rounded-full bg-emerald-400" />
           {t("En ligne")}
         </span>
-        <span className="font-mono text-[11px] text-white/55">1698 5283 …</span>
+        {/* Illustration (page publique) : aucune donnée réelle d'abonné n'est montrée ici. */}
+        <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white/70 ring-1 ring-white/15">
+          {t("Exemple")}
+        </span>
       </div>
       <p className="mt-4 text-[11px] font-semibold uppercase tracking-[.16em] text-white/55">{t("Solde du compteur")}</p>
       <p className="mt-1 flex items-baseline gap-2">

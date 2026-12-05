@@ -18,8 +18,15 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
 - Crédits des photos sous licence libre (Wikimedia Commons) dans le pied de page et
   `client/public/img/CREDITS.md`.
 
+- **Graphiques animés en direct** : anneaux, courbe 24 h, barres de la semaine et mini-courbes
+  glissent de l'ancienne valeur à la nouvelle à chaque mesure du compteur (0,6 s ; aucune
+  animation si le système demande moins de mouvement). Les textes gardent la valeur exacte.
+- Carte « compteur » de la page publique marquée « Exemple » (illustration, pas une mesure).
+
 ### Corrigé
 - Téléphone : le dernier point du carrousel dépassait de l'écran.
+- **Les graphiques de la page Historique restaient figés** : la série n'était lue qu'au
+  changement de période. Elle est relue à chaque nouvelle mesure, sans « Chargement… ».
 
 ## [1.2.1] — 2026-12-05
 
