@@ -134,6 +134,11 @@ backend/var/
 /App_Django_compteurs_iot_whatsapp.zip
 /videoframe_120449.png
 /image/Nouveau dossier/
+# Photos JPEG trouvées sur Internet (droits non acquis) : restent sur le poste, jamais dans
+# le dépôt. Seuls les .png / .svg du dossier image/ sont versionnés.
+/image/*.jpg
+/image/*.jpeg
+/image/*.jfif
 # Rapport de couverture des tests (backend/run_tests.py --coverage)
 .coverage
 htmlcov/

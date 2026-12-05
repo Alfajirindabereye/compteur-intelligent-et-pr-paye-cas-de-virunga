@@ -5,7 +5,7 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 CORRECTIF. Chaque version publiée porte une étiquette Git `vX.Y.Z` ; la version courante est
 dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles sont égales).
 
-## [Non publié]
+## [1.4.0] — 2026-12-05
 
 Audit de mise en production : répétition complète sur PostgreSQL 18, DEBUG désactivé, HTTPS
 derrière un mandataire, puis test de charge à 200 compteurs.
