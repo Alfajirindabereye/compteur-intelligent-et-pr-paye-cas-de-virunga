@@ -18,6 +18,8 @@ const FIXED: Record<string, string> = {
   COMMUNICATION_RETABLIE: "Communication rétablie",
   COMMANDE_NON_EXECUTEE: "Commande non exécutée",
   COMMANDE_EXPIREE: "Commande expirée",
+  BOITIER_OUVERT: "Boîtier du compteur ouvert",
+  TOKEN_INCONNU: "Code de recharge inconnu accepté",
 };
 
 export function alertTitle(kind: string | null | undefined): string {

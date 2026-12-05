@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "author": "Virunga Smart Energy",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "board-esp32-devkit-c-v4", "id": "esp", "top": 0, "left": 0, "attrs": {} },
+    { "type": "wokwi-lcd2004", "id": "lcd", "top": -230, "left": -40, "attrs": { "pins": "i2c" } },
+    { "type": "wokwi-membrane-keypad", "id": "clavier", "top": -60, "left": 260, "attrs": {} },
+    { "type": "wokwi-buzzer", "id": "buzzer", "top": 210, "left": -170, "attrs": { "volume": "0.1" } },
+    { "type": "wokwi-relay-module", "id": "relais", "top": 270, "left": 110, "attrs": {} },
+    { "type": "wokwi-led", "id": "led_verte", "top": 60, "left": -170, "attrs": { "color": "green", "label": "Courant" } },
+    { "type": "wokwi-led", "id": "led_rouge", "top": 60, "left": -120, "attrs": { "color": "red", "label": "Coupure / alerte" } },
+    { "type": "wokwi-resistor", "id": "r_verte", "top": 140, "left": -180, "rotate": 90, "attrs": { "value": "220" } },
+    { "type": "wokwi-resistor", "id": "r_rouge", "top": 140, "left": -130, "rotate": 90, "attrs": { "value": "220" } },
+    { "type": "wokwi-slide-switch", "id": "capot", "top": -20, "left": -170, "attrs": { "value": "1" } },
+    { "type": "wokwi-potentiometer", "id": "charge", "top": 300, "left": -40, "attrs": { "value": "1500" } }
+  ],
+  "connections": [
+    [ "esp:TX", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX", "$serialMonitor:TX", "", [] ],
+
+    [ "lcd:GND", "esp:GND.2", "black", [] ],
+    [ "lcd:VCC", "esp:5V", "red", [] ],
+    [ "lcd:SDA", "esp:21", "blue", [] ],
+    [ "lcd:SCL", "esp:22", "purple", [] ],
+
+    [ "clavier:R1", "esp:13", "orange", [] ],
+    [ "clavier:R2", "esp:12", "orange", [] ],
+    [ "clavier:R3", "esp:14", "orange", [] ],
+    [ "clavier:R4", "esp:27", "orange", [] ],
+    [ "clavier:C1", "esp:26", "green", [] ],
+    [ "clavier:C2", "esp:25", "green", [] ],
+    [ "clavier:C3", "esp:33", "green", [] ],
+    [ "clavier:C4", "esp:32", "green", [] ],
+
+    [ "buzzer:2", "esp:15", "gold", [] ],
+    [ "buzzer:1", "esp:GND.1", "black", [] ],
+
+    [ "relais:IN", "esp:4", "cyan", [] ],
+    [ "relais:VCC", "esp:5V", "red", [] ],
+    [ "relais:GND", "esp:GND.1", "black", [] ],
+
+    [ "led_verte:A", "esp:18", "green", [] ],
+    [ "led_verte:C", "r_verte:1", "black", [] ],
+    [ "r_verte:2", "esp:GND.1", "black", [] ],
+    [ "led_rouge:A", "esp:19", "red", [] ],
+    [ "led_rouge:C", "r_rouge:1", "black", [] ],
+    [ "r_rouge:2", "esp:GND.1", "black", [] ],
+
+    [ "capot:2", "esp:5", "violet", [] ],
+    [ "capot:1", "esp:GND.1", "black", [] ],
+
+    [ "charge:SIG", "esp:34", "magenta", [] ],
+    [ "charge:VCC", "esp:3V3", "red", [] ],
+    [ "charge:GND", "esp:GND.1", "black", [] ]
+  ],
+  "dependencies": {}
+}

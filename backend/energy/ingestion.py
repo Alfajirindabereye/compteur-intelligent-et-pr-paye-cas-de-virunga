@@ -9,7 +9,8 @@ from decimal import Decimal
 from django.utils import timezone
 
 from .models import Meter, RelayCommand, Telemetry
-from .services import (apply_relay_rule, detect_anomalies, mark_command_sent, pending_credits, settle_relay_command)
+from .services import (apply_relay_rule, credit_token_sequences, detect_anomalies, mark_command_sent, pending_credits,
+                       relay_off_reason, settle_relay_command)
 
 
 def store_reading(meter: Meter, payload: dict) -> Telemetry:
@@ -65,7 +66,7 @@ def apply_live_state(meter: Meter, payload: dict, acked_ids, command_acks=(), co
     return credits, pending_command, new_alerts
 
 
-def device_reply(meter: Meter, reported_relay, pending_command, credits, command_ref) -> dict:
+def device_reply(meter: Meter, reported_relay, pending_command, credits, command_ref, keypad_acks=()) -> dict:
     """Partie commune des réponses au compteur : ordre de relais et crédits à intégrer."""
     relay_command = None
     # Ordre renvoyé au compteur dès que son relais diffère de l'état voulu.
@@ -74,12 +75,25 @@ def device_reply(meter: Meter, reported_relay, pending_command, credits, command
             relay_command = {"command_id": str(pending_command.uuid), "desired_state": meter.relay_status, "reason": "commande_abonne"}
             mark_command_sent(pending_command)  # statut SENT, nombre de transmissions, historique
         else:
-            relay_command = {"command_id": f"auto-{command_ref}", "desired_state": meter.relay_status, "reason": "regle_solde"}
+            # Raison précise : un isolement demandé par l'abonné ne doit pas être levé par le compteur
+            # lui-même après un crédit saisi au clavier (seul le solde épuisé le permet).
+            isolated = meter.relay_status == RelayCommand.OFF and relay_off_reason(meter) == "ISOLEMENT_ABONNE"
+            relay_command = {"command_id": f"auto-{command_ref}", "desired_state": meter.relay_status,
+                             "reason": "isolement_abonne" if isolated else "regle_solde"}
     credit_kwh = sum((recharge.energy_kwh for recharge in credits), Decimal("0"))
+    sequences = credit_token_sequences(credits)
+    credit_items = []
+    for recharge in credits:
+        item = {"id": recharge.id, "energy_kwh": float(recharge.energy_kwh)}
+        if recharge.id in sequences:
+            item["token_sequence"] = sequences[recharge.id]  # même crédit qu'un code à 20 chiffres
+        credit_items.append(item)
     return {
         "relay_command": relay_command,
         # Crédits à intégrer au solde local, à accuser ensuite par `credit_acks` (une fois par id).
-        "credits": [{"id": recharge.id, "energy_kwh": float(recharge.energy_kwh)} for recharge in credits],
+        "credits": credit_items,
+        # Codes saisis au clavier bien reçus : le compteur cesse de les répéter.
+        "keypad_acks": list(keypad_acks),
         "credit_kwh": float(credit_kwh),
         "balance_kwh": float(meter.balance_kwh),
         # Heure du serveur : le compteur recale son horloge (une horloge dérivée de plus de

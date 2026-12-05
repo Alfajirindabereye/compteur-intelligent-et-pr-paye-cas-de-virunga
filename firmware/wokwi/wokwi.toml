@@ -1,0 +1,11 @@
+# Simulation Wokwi (extension VS Code « Wokwi Simulator ») du compteur, avant le vrai matériel.
+# 1. firmware/ : pio run -e wokwi          2. VS Code : « Wokwi: Start Simulator » sur ce fichier.
+[wokwi]
+version = 1
+firmware = "../.pio/build/wokwi/firmware.bin"
+elf = "../.pio/build/wokwi/firmware.elf"
+
+# Passerelle IoT privée : l'ESP32 simulé joint le serveur Django du PC à l'adresse
+# http://host.wokwi.internal:8000 (voir firmware/README.md, « Tester dans Wokwi »).
+[net]
+gateway = true

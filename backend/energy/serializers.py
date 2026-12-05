@@ -38,6 +38,13 @@ class TelemetryPayloadSerializer(serializers.Serializer):
     # Optionnel : identifiants des commandes REÇUES mais pas encore exécutées (statut RECEIVED,
     # utile si le firmware diffère l'action, ex. attente d'un courant faible pour couper).
     command_received = serializers.ListField(child=serializers.CharField(max_length=40), required=False, max_length=20)
+    # Optionnel : numéros (séquences) des codes de recharge de 20 chiffres saisis au CLAVIER du
+    # compteur et déjà crédités par lui, hors réseau. Répétés dans chaque mesure jusqu'à
+    # l'accusé du serveur (« keypad_acks » dans la réponse).
+    keypad_tokens = serializers.ListField(child=serializers.IntegerField(min_value=1, max_value=262_143),
+                                          required=False, max_length=20)
+    # Optionnel : contact d'ouverture du boîtier (vrai = capot ouvert, tentative de fraude possible).
+    tamper = serializers.BooleanField(required=False)
 
     def validate(self, attrs):
         # Cohérence physique : P <= V x I (tolérance 15 % pour facteur de puissance)

@@ -1,0 +1,1 @@
+{"message_id":"10111213-1415-4617-9819-1a1b1c1d1e1f","meter_id":"VSE-TEST-001","device_timestamp":"2026-12-05T12:00:00.000+00:00","voltage":221.4,"current":2.25,"power":480,"energy_consumed":1043.252,"balance_kwh":12.5,"relay_status":true,"signal_strength":64,"device_status":"ONLINE","firmware_version":"esp32-1.0.0","tamper":true,"credit_acks":[7],"keypad_tokens":[42]}

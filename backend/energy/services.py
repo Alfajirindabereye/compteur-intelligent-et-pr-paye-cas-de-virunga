@@ -238,6 +238,70 @@ def pending_credits(meter: Meter, acked_ids=()) -> list[Recharge]:
     return list(undelivered.order_by("id"))
 
 
+KEYPAD_REFERENCE_PREFIX = "token-seq-"
+
+
+def record_keypad_tokens(meter: Meter, sequences, now=None) -> tuple[list[int], list[Alert]]:
+    """Réconcilie les codes de 20 chiffres saisis au clavier du compteur. Rend (accusés, alertes).
+
+    À appeler dans une transaction, compteur verrouillé, AVANT ``pending_credits``. Le
+    compteur a déjà vérifié le code avec sa clé et crédité son solde local ; son solde
+    rapporté contient donc ces kWh. Ici, sans jamais toucher au solde :
+
+    - le code est marqué utilisé (il ne pourra plus servir, ni au clavier ni dans l'appli) ;
+    - code vendu (revendeur, token manuel) : une recharge « SAISIE_MANUELLE » est inscrite à
+      l'historique, déjà livrée (elle n'est donc pas renvoyée au compteur dans ``credits``) ;
+    - code de secours d'un paiement en ligne : la recharge du paiement est marquée livrée ;
+    - séquence jamais émise : alerte critique (un code valide pour la clé du compteur que le
+      serveur n'a pas émis signifie une clé compromise).
+
+    Idempotent : une séquence déjà réconciliée est simplement accusée de nouveau.
+    """
+    now = now or timezone.now()
+    acked, alerts = [], []
+    for sequence in sorted({int(value) for value in sequences or ()}):
+        acked.append(sequence)
+        token = meter.manual_tokens.filter(sequence=sequence).select_related("recharge").first()
+        if token is None:
+            if not meter.alerts.filter(kind="TOKEN_INCONNU", message__contains=f"n° {sequence} ").exists():
+                alerts.append(Alert.objects.create(
+                    meter=meter, kind="TOKEN_INCONNU", severity="CRITICAL",
+                    message=(f"Le compteur a accepté au clavier le code n° {sequence} que le serveur n'a jamais émis : "
+                             "clé du compteur à vérifier (compromise ?). Aucune recharge inscrite.")))
+            continue
+        if token.used_at is not None:
+            continue
+        token.used_at = now
+        token.save(update_fields=["used_at"])
+        if token.recharge_id is not None:
+            Recharge.objects.filter(pk=token.recharge_id, delivered_at__isnull=True).update(delivered_at=now)
+        else:
+            Recharge.objects.create(meter=meter, source=Recharge.SOURCE_MANUAL, energy_kwh=token.energy_kwh,
+                                    status=Recharge.STATUS_APPLIED, applied_at=now, delivered_at=now,
+                                    provider_reference=f"{KEYPAD_REFERENCE_PREFIX}{sequence}")
+    return acked, alerts
+
+
+def credit_token_sequences(recharges) -> dict[int, int]:
+    """Numéro du code de 20 chiffres équivalent à chaque crédit (recharge id -> séquence).
+
+    Transmis au compteur avec le crédit : s'il a déjà reçu ces kWh par ce code (saisi au
+    clavier), il accuse le crédit sans l'ajouter ; s'il reçoit d'abord le crédit, il refusera
+    ensuite le code au clavier. Une même recharge n'est ainsi jamais comptée deux fois.
+    """
+    ids = [recharge.id for recharge in recharges]
+    if not ids:
+        return {}
+    found = dict(ManualToken.objects.filter(recharge_id__in=ids).values_list("recharge_id", "sequence"))
+    for recharge in recharges:
+        reference = recharge.provider_reference or ""
+        if recharge.id not in found and reference.startswith(KEYPAD_REFERENCE_PREFIX):
+            suffix = reference[len(KEYPAD_REFERENCE_PREFIX):]
+            if suffix.isdigit():
+                found[recharge.id] = int(suffix)
+    return found
+
+
 def pending_recharge_by_reference(reference: str, meter: Meter | None = None) -> Recharge | None:
     queryset = Recharge.objects.filter(provider_reference=reference, status=Recharge.STATUS_PENDING)
     if meter is not None:
@@ -372,6 +436,9 @@ def detect_anomalies(meter: Meter, data: dict | None = None) -> list[Alert]:
         add("SOUS_TENSION", "WARNING", f"Tension {voltage} V sous le seuil {UNDERVOLTAGE_V} V.")
     if power is not None and power > SURCONSOMMATION_W:
         add("SURCONSOMMATION", "WARNING", f"Puissance {power} W au-dessus du seuil {SURCONSOMMATION_W} W.")
+    if data.get("tamper"):
+        add("BOITIER_OUVERT", "CRITICAL",
+            "Le capot du compteur est ouvert : intervention non prévue ou tentative de fraude, à vérifier sur place.")
     if meter.balance_kwh <= LOW_BALANCE_KWH:
         add("SOLDE_BAS", "WARNING", f"Solde bas : {meter.balance_kwh} kWh restants.")
     if meter.balance_kwh <= 0:

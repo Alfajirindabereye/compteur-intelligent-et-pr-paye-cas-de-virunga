@@ -85,6 +85,7 @@ from .services import (
     check_heartbeats,
     complete_pending_recharge,
     record_contact,
+    record_keypad_tokens,
     connected_devices,
     credit_status,
     deepseek_chat,
@@ -203,6 +204,9 @@ class TelemetryIngestView(APIView):
                 # Unicité du message_id : le champ est unique en base (rejet 409).
                 telemetry = store_reading(meter, payload)
                 recovered = record_contact(meter)
+                # Codes saisis au clavier : AVANT les crédits (un code de secours saisi rend sa
+                # recharge livrée, elle ne doit plus être renvoyée au compteur).
+                keypad_acks, keypad_alerts = record_keypad_tokens(meter, payload.get("keypad_tokens") or [])
                 if is_newest(meter, payload, last_known):
                     credits, pending_command, new_alerts = apply_live_state(
                         meter, payload, payload.get("credit_acks") or [], payload.get("command_acks") or [],
@@ -215,6 +219,7 @@ class TelemetryIngestView(APIView):
                         meter.relay_commands.filter(status__in=RelayCommand.ACTIVE).first(), [], None)
                 if recovered is not None:
                     new_alerts = [*new_alerts, recovered]
+                new_alerts = [*new_alerts, *keypad_alerts]
         except Meter.DoesNotExist:
             return Response({"accepted": False, "error": "Compteur inconnu."}, status=status.HTTP_404_NOT_FOUND)
         except IntegrityError:
@@ -230,7 +235,7 @@ class TelemetryIngestView(APIView):
         return Response({
             "accepted": True,
             "message_id": str(telemetry.message_id),
-            **device_reply(meter, reported_relay, pending_command, credits, telemetry.id),
+            **device_reply(meter, reported_relay, pending_command, credits, telemetry.id, keypad_acks),
         }, status=status.HTTP_202_ACCEPTED)
 
 
@@ -295,6 +300,8 @@ class TelemetryBatchIngestView(APIView):
                 acked = sorted({ack for _, payload in valid for ack in payload.get("credit_acks") or []})
                 command_acks = sorted({str(ack) for _, payload in valid for ack in payload.get("command_acks") or []})
                 command_received = sorted({str(ack) for _, payload in valid for ack in payload.get("command_received") or []})
+                keypad_acks, keypad_alerts = record_keypad_tokens(
+                    meter, {sequence for _, payload in valid for sequence in payload.get("keypad_tokens") or []})
                 recovered = record_contact(meter) if valid else None
                 newest = stored[-1] if stored else None
                 if newest and is_newest(meter, newest, last_known):
@@ -304,6 +311,7 @@ class TelemetryBatchIngestView(APIView):
                     credits = pending_credits(meter, acked)
                 if recovered is not None:
                     new_alerts = [*new_alerts, recovered]
+                new_alerts = [*new_alerts, *keypad_alerts]
         except Meter.DoesNotExist:
             return Response({"accepted": False, "error": "Compteur inconnu."}, status=status.HTTP_404_NOT_FOUND)
         except OperationalError:
@@ -323,7 +331,7 @@ class TelemetryBatchIngestView(APIView):
             "live_state_updated": live is not None,
             # Détail limité aux mesures non enregistrées (les autres sont « stored »).
             "results": [result for result in results if result["status"] != "stored"],
-            **device_reply(meter, reported_relay, pending_command, credits, last_ref),
+            **device_reply(meter, reported_relay, pending_command, credits, last_ref, keypad_acks),
         }, status=status.HTTP_202_ACCEPTED)
 
 

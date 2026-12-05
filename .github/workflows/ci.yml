@@ -5,6 +5,8 @@
 #   tests-sqlite      suite complète (base SQLite en mémoire, comme sur un poste de développement)
 #   tests-postgresql  suite complète sur PostgreSQL 16 (la version de l'image) + Redis
 #   frontend          TypeScript, Vitest, construction Vite
+#   firmware          tests natifs du cœur du compteur (vecteurs du serveur), trames à jour,
+#                     compilation ESP32 des cibles « compteur » (GSM) et « wokwi »
 #   image-docker      construction de l'image de production, puis démarrage réel avec
 #                     PostgreSQL 16 + Redis : migrations, check --deploy, /api/health/, interface
 name: CI
@@ -129,6 +131,32 @@ jobs:
         run: pnpm test
       - name: Construction de l'interface
         run: pnpm exec vite build
+
+  firmware:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: firmware
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: platformio-${{ hashFiles('firmware/platformio.ini') }}
+      - run: pip install platformio==6.2.0
+      - run: pio pkg install
+      - name: Vecteurs à jour (codes et HMAC calculés par le code du serveur)
+        run: python test/natif/vecteurs.py && git diff --exit-code -- test/natif/vecteurs.h
+      - name: Tests natifs du cœur (g++)
+        run: python test/natif/lancer.py
+      - name: Trames de référence à jour (rejouées par backend/energy/tests_firmware.py)
+        run: git diff --exit-code -- test/natif/trames
+      - name: Compilation ESP32 (GSM et Wokwi)
+        run: pio run -e compteur -e wokwi
 
   image-docker:
     runs-on: ubuntu-24.04

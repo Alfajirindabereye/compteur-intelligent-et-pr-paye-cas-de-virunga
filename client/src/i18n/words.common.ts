@@ -77,6 +77,8 @@ export const WORDS_COMMON: Record<string, [string, string]> = {
   "Archiver": ["Archive", "Hifadhi"],
   "Tentatives de fraude (30 j)": ["Fraud attempts (30 d)", "Majaribio ya udanganyifu (siku 30)"],
   "Réutilisation de token refusée": ["Token reuse refused", "Kutumia tena tokeni kumekataliwa"],
+  "Boîtier du compteur ouvert": ["Meter enclosure opened", "Kisanduku cha mita kimefunguliwa"],
+  "Code de recharge inconnu accepté": ["Unknown recharge code accepted", "Msimbo wa kuongeza usiojulikana umekubaliwa"],
   // --- Rubriques de navigation (nav.ts) ---
   "Tableau de bord": ["Dashboard", "Dashibodi"],
   "Vue d'ensemble : consommation, solde et dernières alertes.": [

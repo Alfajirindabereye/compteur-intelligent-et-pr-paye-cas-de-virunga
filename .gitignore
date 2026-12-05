@@ -142,3 +142,7 @@ backend/var/
 # Rapport de couverture des tests (backend/run_tests.py --coverage)
 .coverage
 htmlcov/
+# Firmware ESP32 : construction PlatformIO, et configuration SECRÈTE d'un compteur
+# (clés HMAC et des codes de recharge), produite par `manage.py firmware_config`.
+/firmware/.pio/
+/firmware/compteur_vse/config_compteur.h
