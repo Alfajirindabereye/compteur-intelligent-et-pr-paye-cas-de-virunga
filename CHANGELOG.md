@@ -5,12 +5,15 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 CORRECTIF. Chaque version publiée porte une étiquette Git `vX.Y.Z` ; la version courante est
 dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles sont égales).
 
-## [Non publié]
+## [1.2.1] — 2026-12-05
 
 ### Corrigé
 - Tableau de bord : juste après une demande, `relay_desired` gardait l'ancien état jusqu'à la
   mesure suivante du compteur (contradictoire avec `relay_reason`) ; il est calculé à l'instant.
   Trouvé par un essai réel (serveur + simulateur, coupure puis rétablissement).
+
+Aucune migration ni variable d'environnement nouvelle : mise à jour depuis 1.2.0 sans
+opération sur la base.
 
 ## [1.2.0] — 2026-12-05
 
