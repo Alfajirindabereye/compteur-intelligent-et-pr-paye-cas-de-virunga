@@ -39,13 +39,32 @@ class HealthEndpointTests(TestCase):
             self.assertEqual(self.client.get("/api/health/").json()["realtime"], "local")
 
 
+class AsgiEntryPointTests(SimpleTestCase):
+    def test_daphne_can_load_the_application_in_a_fresh_process(self):
+        # Le conteneur lance « daphne config.asgi:application » sans passer par
+        # manage.py : le module doit initialiser Django lui-même avant les modèles.
+        import subprocess
+        import sys
+
+        from django.conf import settings
+
+        env = {k: v for k, v in os.environ.items() if k != "DJANGO_SETTINGS_MODULE"}
+        env["DJANGO_TESTING"] = "true"
+        result = subprocess.run(
+            [sys.executable, "-c", "import config.asgi as a; print(type(a.application).__name__)"],
+            cwd=settings.BASE_DIR, env=env, capture_output=True, text=True, timeout=120)
+        self.assertEqual(result.returncode, 0, result.stderr[-800:])
+        self.assertIn("ProtocolTypeRouter", result.stdout)
+
+
 class SettingsHostsTests(SimpleTestCase):
     def test_settings_always_accept_internal_hosts(self):
         from django.conf import settings
         self.assertTrue("*" in settings.ALLOWED_HOSTS or "127.0.0.1" in settings.ALLOWED_HOSTS)
 
 
-PROD = {"REDIS_URL": "redis://redis:6379/0", "PAWAPAY_ENV": "production", "FLUTTERWAVE_SECRET_KEY": "FLWSECK-reelle-X"}
+PROD = {"REDIS_URL": "redis://redis:6379/0", "PAWAPAY_ENV": "production", "PAWAPAY_API_TOKEN": "jeton-reel",
+        "PAWAPAY_SANDBOX_TOKEN": "", "FLUTTERWAVE_SECRET_KEY": "FLWSECK-reelle-X"}
 POSTGRES = {"default": {"ENGINE": "django.db.backends.postgresql", "NAME": "vse"}}
 
 
@@ -75,6 +94,15 @@ class ProductionChecksTests(SimpleTestCase):
         self.assertIn("energy.W002", self.ids(REDIS_URL=""))
         self.assertIn("energy.W004", self.ids(PAWAPAY_ENV="sandbox"))
         self.assertIn("energy.W004", self.ids(FLUTTERWAVE_SECRET_KEY="FLWSECK_TEST-x"))
+
+    def test_unconfigured_payment_provider_is_not_called_test_mode(self):
+        # Flutterwave réel seul : PawaPay désactivé, ce n'est pas un « bac à sable ».
+        self.assertEqual(self.ids(PAWAPAY_API_TOKEN="", PAWAPAY_ENV="sandbox"), set())
+
+    def test_no_payment_provider_is_reported(self):
+        found = self.ids(PAWAPAY_API_TOKEN="", FLUTTERWAVE_SECRET_KEY="")
+        self.assertIn("energy.W005", found)
+        self.assertNotIn("energy.W004", found)
 
     @override_settings(DEBUG=True)
     def test_development_is_not_concerned(self):

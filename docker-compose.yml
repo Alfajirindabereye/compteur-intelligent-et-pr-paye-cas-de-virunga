@@ -93,8 +93,11 @@ services:
       DATABASE_URL: postgres://vse:${POSTGRES_PASSWORD}@db:5432/vse
       REDIS_URL: redis://redis:6379/0
       DJANGO_DEBUG: "false"
+    # Attendre que « app » soit SAIN : ses migrations sont alors appliquées (sinon le
+    # premier balayage pouvait tourner sur une base pas encore à jour).
     depends_on:
-      - app
+      app:
+        condition: service_healthy
     command: ["sh", "-c", "while true; do python manage.py alert_sweep; sleep 300; done"]
     healthcheck:
       disable: true
@@ -115,8 +118,9 @@ services:
       DJANGO_DEBUG: "false"
       BACKUP_DIR: /data/backups
       BACKUP_KEEP: "14"
+    # Première sauvegarde après les migrations (« app » sain), jamais sur une base vide.
     depends_on:
-      db:
+      app:
         condition: service_healthy
     volumes:
       - media:/data/media

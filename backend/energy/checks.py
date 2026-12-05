@@ -94,7 +94,16 @@ def production_infrastructure(app_configs, **kwargs):
         problems.append(CheckWarning(
             "DJANGO_CSRF_TRUSTED_ORIGINS est vide : la connexion au back-office /gestion/ sera refusée en HTTPS.",
             hint=f"DJANGO_CSRF_TRUSTED_ORIGINS=https://{domains[0]}", id="energy.W003"))
-    if os.getenv("PAWAPAY_ENV", "sandbox") != "production" or os.getenv("FLUTTERWAVE_SECRET_KEY", "").startswith("FLWSECK_TEST"):
+    # Seuls les moyens de paiement CONFIGURÉS sont jugés : sans clé, un fournisseur est
+    # simplement désactivé (503), ce n'est pas un « mode test ».
+    pawapay_token = os.getenv("PAWAPAY_API_TOKEN") or os.getenv("PAWAPAY_SANDBOX_TOKEN", "")
+    flutterwave_key = os.getenv("FLUTTERWAVE_SECRET_KEY", "")
+    if not pawapay_token and not flutterwave_key:
+        problems.append(CheckWarning(
+            "Aucun moyen de paiement configuré : les recharges en ligne répondront 503 (seuls les revendeurs et les tokens manuels fonctionnent).",
+            hint="PAWAPAY_API_TOKEN (+ PAWAPAY_ENV=production) et/ou FLUTTERWAVE_SECRET_KEY dans backend/.env.", id="energy.W005"))
+    elif ((pawapay_token and os.getenv("PAWAPAY_ENV", "sandbox") != "production")
+          or flutterwave_key.startswith("FLWSECK_TEST")):
         problems.append(CheckWarning(
             "Paiements en mode test (bac à sable PawaPay et/ou clé Flutterwave de test) : aucun argent réel n'est encaissé.",
             hint="PAWAPAY_ENV=production + jeton de production ; clé Flutterwave FLWSECK- (sans _TEST).", id="energy.W004"))

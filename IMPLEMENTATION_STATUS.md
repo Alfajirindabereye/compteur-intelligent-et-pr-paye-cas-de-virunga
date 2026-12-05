@@ -402,7 +402,7 @@ lecture du code (création d'un compte administrateur temporaire refusée).
 - **Hébergement** : bug corrigé — le contrôle de santé Docker recevait 400 en production
   (hôte 127.0.0.1 refusé). Ajoutés : Caddy (HTTPS Let's Encrypt automatique), port 8000
   non publié, domaine déclaré une fois (`VSE_DOMAIN`), journaux Docker bornés, Redis dans
-  `/api/health/`, contrôles `check --deploy` E005/E006/W002–W004, `.dockerignore` complété.
+  `/api/health/`, contrôles `check --deploy` E005/E006/W002–W005, `.dockerignore` complété.
   Non vérifié ici : un déploiement Docker réel (Docker absent du poste de développement) ;
   le fichier compose est validé syntaxiquement.
 - **Maintenance** : version unique 1.1.0 (`energy/version.py` = `package.json`, testée),

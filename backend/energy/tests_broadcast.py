@@ -130,3 +130,26 @@ class PurgeDemoTests(TestCase):
         self.assertFalse(Reseller.objects.filter(is_demo=True).exists())
         self.assertTrue(Meter.objects.filter(meter_id="VSF-REEL-1").exists())
         self.assertEqual(demo_accounts_absent(None), [])
+
+    def test_account_seeded_by_migrations_is_purged_on_a_fresh_database(self):
+        # Base neuve (production) : le compte ALFAJIRI au code public vient des
+        # migrations, pas du simulateur. Il était épargné par purge_demo.
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        from .accounts import authenticate_by_name
+        from .checks import demo_accounts_absent
+        from .models import Meter, Subscriber
+
+        meter = Meter.objects.get(meter_id="VSF-DEMO-ALF-001")
+        self.assertTrue(meter.is_demo)
+        account, check = authenticate_by_name(Subscriber, "ALFAJIRI", "Ndabereye", "Vse@2026")
+        self.assertTrue(account is not None and check.ok)  # le code public ouvre bien le compte
+        self.assertEqual(demo_accounts_absent(None)[0].id, "energy.E001")
+        call_command("purge_demo", "--confirm", stdout=StringIO())
+        self.assertFalse(Meter.objects.filter(meter_id="VSF-DEMO-ALF-001").exists())
+        self.assertFalse(Subscriber.objects.filter(meter=meter).exists())
+        account, check = authenticate_by_name(Subscriber, "ALFAJIRI", "Ndabereye", "Vse@2026")
+        self.assertIsNone(account)
+        self.assertEqual(demo_accounts_absent(None), [])

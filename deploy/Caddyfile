@@ -20,8 +20,9 @@
 		max_size 12MB
 	}
 
+	# Caddy transmet X-Forwarded-For (vraie IP cliente, lue par « daphne --proxy-headers »)
+	# et X-Forwarded-Proto (Django sait que la requête est arrivée en HTTPS).
 	reverse_proxy app:8000 {
-		# Le compteur et le navigateur voient la vraie IP cliente dans les journaux Django.
 		header_up X-Forwarded-Proto {scheme}
 	}
 

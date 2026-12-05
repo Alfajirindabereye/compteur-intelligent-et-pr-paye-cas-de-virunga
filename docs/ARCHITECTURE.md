@@ -46,7 +46,7 @@ backend/
     openapi.py       documentation de chaque route (/api/docs/)
     device_storage.py  mémoire flash / EEPROM et renvoi par lots (côté compteur)
     management/commands/  simulate_meter, alert_sweep, backup_db, restore_db, purge_demo…
-    migrations/      24 migrations, toutes réversibles
+    migrations/      25 migrations, toutes réversibles
     tests_*.py       tests par thème (docs/TESTS.md)
 client/src/
   pages/             Home.tsx (accueil + tableau de bord abonné), Reseller.tsx, Admin.tsx

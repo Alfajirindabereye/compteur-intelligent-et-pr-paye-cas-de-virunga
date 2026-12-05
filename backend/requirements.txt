@@ -8,4 +8,4 @@ PyJWT==2.10.1
 cryptography==44.0.1
 drf-spectacular==0.28.0
 # Production : PostgreSQL (DATABASE_URL) et Redis (REDIS_URL, via channels-redis)
-psycopg[binary]==3.2.3
+psycopg[binary]==3.2.13

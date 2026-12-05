@@ -20,7 +20,7 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
   listes, envois aux prestataires en arrière-plan.
 - **Hébergement** : reverse-proxy HTTPS Caddy (certificat Let's Encrypt automatique), port
   applicatif fermé, journaux Docker bornés, Redis contrôlé par `/api/health/`, contrôles
-  `check --deploy` E005/E006/W002–W004, images versionnées (`VSE_VERSION`).
+  `check --deploy` E005/E006/W002–W005, images versionnées (`VSE_VERSION`).
 - **Tests** : communication réelle compteur ↔ serveur par HTTP, parcours de paiement
   complets, configuration de production, migrations réversibles ; lanceur par catégorie
   `backend/run_tests.py`.
@@ -43,6 +43,17 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
 - Le contrôle de santé Docker recevait 400 en production (hôte `127.0.0.1` refusé).
 - Une alerte « Compteur injoignable » périmée restait affichée à côté d'un compteur en ligne.
 - Paiement PawaPay refusé faute de `customerMessage` (API v2).
+- **Le conteneur de production ne démarrait pas** : `config/asgi.py` importait les modèles
+  avant d'initialiser Django (masqué en développement par `manage.py runserver`).
+- **Compte de démonstration ALFAJIRI conservé en production** : créé par les migrations
+  avant l'existence de `is_demo`, il n'était ni supprimé par `purge_demo` ni signalé par
+  `energy.E001` (migration 0025).
+- `psycopg[binary]` 3.2.3 ne s'installait pas avec Python 3.13+ : passé en 3.2.13.
+- `check --deploy` annonçait des « paiements en mode test » sans aucune clé configurée :
+  nouvel avertissement `energy.W005` (aucun moyen de paiement), `W004` réservé aux
+  prestataires configurés en mode test.
+- docker-compose : balayage des alertes et sauvegardes démarrés seulement après les
+  migrations (service `app` sain).
 
 ## [1.0.0] — 2026-12-03
 
