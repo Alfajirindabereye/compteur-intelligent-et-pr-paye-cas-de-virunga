@@ -421,6 +421,17 @@ button:not(:disabled):not(.vse-subnav-item):active,
     radial-gradient(120% 80% at 0% 0%, rgb(40 91 156 / 0.55), transparent 60%),
     linear-gradient(180deg, rgb(6 12 26 / 0.55) 0%, rgb(6 12 26 / 0.82) 55%, rgb(4 8 18 / 0.96) 100%);
 }
+/* Bandeau d'accueil : texte lisible à gauche (et en bas sur téléphone), photo claire ailleurs. */
+.vse-hero-veil {
+  background:
+    linear-gradient(90deg, rgb(6 12 26 / 0.86) 0%, rgb(6 12 26 / 0.62) 38%, rgb(6 12 26 / 0.18) 70%, rgb(6 12 26 / 0.08) 100%),
+    linear-gradient(180deg, rgb(6 12 26 / 0.25) 0%, transparent 22%, transparent 78%, rgb(6 12 26 / 0.7) 100%);
+}
+@media (max-width: 1023px) {
+  .vse-hero-veil {
+    background: linear-gradient(180deg, rgb(6 12 26 / 0.55) 0%, rgb(6 12 26 / 0.7) 55%, rgb(6 12 26 / 0.88) 100%);
+  }
+}
 .vse-auth-glow {
   position: absolute;
   border-radius: 9999px;

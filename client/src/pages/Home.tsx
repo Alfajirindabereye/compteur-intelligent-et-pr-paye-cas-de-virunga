@@ -108,14 +108,6 @@ import { KpiCard, SectionCard } from "@/components/vse/SectionCard";
 import { StatusBadge } from "@/components/vse/StatusBadge";
 import { Brand, ThemeToggle, useTheme } from "@/components/vse/Brand";
 import { NAV_BY_ID, PANEL_TO_NAV, type NavId } from "@/components/vse/nav";
-const assets = {
-  logo: "/img/vse-mark.svg",
-  territory: "/img/hydro-matebe-aerien.jpg",
-  conservation: "/media/virunga-conservation-gorilla-monkey.svg",
-  smartMeter: "/img/techniciens-poteau.jpg",
-  solution: "/img/centralien-pylone.jpg",
-  technicians: "/img/electrification-rurale.jpg",
-};
 const format = (value: number, digits = 2) =>
   new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: digits }).format(
     value
@@ -132,11 +124,14 @@ function PublicView({ login }: { login: () => void }) {
   // Les actualités n'apparaissent que si l'équipe en a publié : pas de rubrique vide.
   const { data: news } = useLocalNews();
   const hasNews = news.length > 0;
+  // Fond du bandeau : photos nettes (≥ 2048 px, version 1280 px pour les téléphones).
+  // Sources et licences : client/public/img/CREDITS.md.
   const slides = [
-    [assets.territory, "MATEBE · RUTSHURU", "Une infrastructure pensée pour le Nord-Kivu."],
-    [assets.smartMeter, "GOMA · PRÉPAYÉ", "Recharger simplement. Suivre précisément."],
-    [assets.technicians, "RÉSEAU · TERRAIN", "Des techniciens au plus près du réseau."],
-    [assets.solution, "RÉSEAU · TERRITOIRE", "Voir l'énergie, agir avec confiance."],
+    ["/img/hero-matebe-prise-eau.jpg", "MATEBE · RUTSHURU", "Une infrastructure pensée pour le Nord-Kivu."],
+    ["/img/hero-goma-lac-kivu.jpg", "GOMA · PRÉPAYÉ", "Recharger simplement. Suivre précisément."],
+    ["/img/hero-pylone-foret.jpg", "RÉSEAU · TERRAIN", "Une énergie qui traverse le territoire sans le défigurer."],
+    ["/img/hero-virunga-paysage.jpg", "VIRUNGA · TERRITOIRE", "Voir l'énergie, agir avec confiance."],
+    ["/img/hero-coucher-lac-kivu.jpg", "LAC KIVU · QUOTIDIEN", "Le lac Kivu, au cœur de la vie de Goma."],
   ];
   const current = slides[index];
   // Défilement automatique du fond, suspendu au survol pour laisser le temps de lire.
@@ -169,8 +164,8 @@ function PublicView({ login }: { login: () => void }) {
   ];
   const impact = [
     { image: "/img/centrale-matebe.jpg", icon: Zap, title: "Énergie durable", text: "Des infrastructures et un suivi qui rendent l’accès à l’énergie plus lisible." },
-    { image: "/img/gorille-brousse.jpg", icon: Leaf, title: "Conservation active", text: "Une vision qui reconnaît les paysages et le vivant du Virunga." },
-    { image: "/img/techniciens-poteau.jpg", icon: Cpu, title: "Comptage intelligent", text: "Crédit, consommation et état du compteur dans un espace sécurisé." },
+    { image: "/img/gorille-trekking.jpg", icon: Leaf, title: "Conservation active", text: "Une vision qui reconnaît les paysages et le vivant du Virunga." },
+    { image: "/img/hero-goma-lac-kivu-1280.jpg", icon: Cpu, title: "Comptage intelligent", text: "Crédit, consommation et état du compteur dans un espace sécurisé." },
   ];
   const gallery = [
     { image: "/img/hydro-matebe-aerien.jpg", badge: "Production", title: "Matebe, l'énergie qui coule de source" },
@@ -234,15 +229,18 @@ function PublicView({ login }: { login: () => void }) {
             <img
               key={slide[0]}
               src={slide[0]}
+              srcSet={`${slide[0].replace(/\.jpg$/, "-1280.jpg")} 1280w, ${slide[0]} 2400w`}
+              sizes="100vw"
               alt={position === index ? t(slide[2]) : ""}
               aria-hidden={position !== index}
-              className={`absolute inset-0 -z-20 h-full w-full object-cover transition-all duration-[1400ms] ease-out ${position === index ? "scale-100 opacity-60" : "scale-110 opacity-0"}`}
+              loading={position === 0 ? "eager" : "lazy"}
+              decoding="async"
+              className={`absolute inset-0 -z-20 h-full w-full object-cover transition-all duration-[1400ms] ease-out ${position === index ? "scale-100 opacity-100" : "scale-105 opacity-0"}`}
             />
           ))}
-          <div aria-hidden className="vse-auth-veil absolute inset-0 -z-10" />
-          <div aria-hidden className="vse-auth-grid absolute inset-0 -z-10" />
+          {/* Voile foncé seulement sous le texte : la photo reste claire à droite. */}
+          <div aria-hidden className="vse-hero-veil absolute inset-0 -z-10" />
           <div aria-hidden className="vse-auth-glow vse-auth-glow--blue -left-24 top-10 -z-10 h-96 w-96" />
-          <div aria-hidden className="vse-auth-glow vse-auth-glow--amber -right-10 bottom-24 -z-10 h-72 w-72" />
 
           <div className="mx-auto grid max-w-7xl items-center gap-14 px-4 pb-16 pt-14 sm:px-5 lg:grid-cols-[1.15fr_.85fr] lg:px-8 lg:pb-24 lg:pt-24">
             <div className="vse-auth-in">
@@ -314,12 +312,12 @@ function PublicView({ login }: { login: () => void }) {
                   <a href="https://energies.virunga.org" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-white">energies.virunga.org</a>
                 </p>
               </div>
-              <div className="flex items-center gap-4">
-                <div className="min-w-0 text-right">
+              <div className="flex min-w-0 max-w-full items-center justify-end gap-4">
+                <div className="min-w-0 flex-1 text-right">
                   <p key={`tag-${index}`} className="carousel-caption text-[10px] font-bold tracking-[.16em] text-sky-200">{t(current[1])}</p>
                   <p key={`cap-${index}`} className="carousel-caption max-w-xs truncate text-sm font-semibold text-white/85">{t(current[2])}</p>
                 </div>
-                <div className="flex items-center gap-1">
+                <div className="flex shrink-0 items-center gap-1">
                   {slides.map((slide, position) => (
                     <button
                       key={slide[0]}
@@ -541,7 +539,17 @@ function PublicView({ login }: { login: () => void }) {
         <div className="border-t border-white/10">
           <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-6 text-xs leading-5 sm:px-5 md:flex-row md:justify-between lg:px-8">
             <p>© 2026 Virunga Smart Energy · {t("Projet académique, sans affiliation officielle avec Virunga Energies.")}</p>
-            <p className="max-w-md md:text-right">{t("Les visuels locaux sont des illustrations éditoriales et ne constituent pas des preuves photographiques documentaires.")}</p>
+            <div className="max-w-md space-y-1 md:text-right">
+              <p>{t("Les visuels locaux sont des illustrations éditoriales et ne constituent pas des preuves photographiques documentaires.")}</p>
+              {/* Exigé par les licences CC BY / CC BY-SA (détail : /img/CREDITS.md). */}
+              <p>
+                {t("Crédits photo")} : Ericnkurunziza (
+                <a className="underline hover:text-white" href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a>
+                ), Michael Walsh (
+                <a className="underline hover:text-white" href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noreferrer">CC BY 3.0</a>
+                ), Wikimedia Commons.
+              </p>
+            </div>
           </div>
         </div>
       </footer>

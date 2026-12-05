@@ -5,6 +5,20 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 CORRECTIF. Chaque version publiée porte une étiquette Git `vX.Y.Z` ; la version courante est
 dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles sont égales).
 
+## [Non publié]
+
+### Modifié
+- **Accueil : photos du bandeau nettes et claires.** Cinq photos en haute définition (≥ 2048 px,
+  version 1280 px chargée sur téléphone) : prise d'eau de Matebe, Goma et le lac Kivu, pylône
+  en forêt, paysage du Virunga, coucher de soleil sur le lac Kivu. Photo affichée à 100 % (au
+  lieu de 60 % sous un voile sombre) ; voile foncé seulement sous le texte.
+- Section « Impact » : les deux images floues (588 et 560 px) remplacées.
+- Crédits des photos sous licence libre (Wikimedia Commons) dans le pied de page et
+  `client/public/img/CREDITS.md`.
+
+### Corrigé
+- Téléphone : le dernier point du carrousel dépassait de l'écran.
+
 ## [1.2.1] — 2026-12-05
 
 ### Corrigé

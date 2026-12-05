@@ -593,4 +593,9 @@ export const WORDS_HOME: Record<string, [string, string]> = {
   "Le compteur coupera le courant à sa prochaine communication (quelques secondes s'il est en ligne). Votre solde est préservé.": ["The meter will cut power at its next contact (a few seconds if online). Your balance is kept.", "Mita itakata umeme itakapowasiliana tena (sekunde chache ikiwa mtandaoni). Salio lako linahifadhiwa."],
   "Le compteur rétablira le courant à sa prochaine communication (quelques secondes s'il est en ligne).": ["The meter will switch power back on at its next contact (a few seconds if online).", "Mita itarejesha umeme itakapowasiliana tena (sekunde chache ikiwa mtandaoni)."],
   "Le compteur est hors ligne : la demande lui sera transmise à son retour, ou expirera après 24 h.": ["The meter is offline: the request will reach it when it reconnects, or expire after 24 h.", "Mita haiko mtandaoni: ombi litaifikia itakaporudi, au litaisha baada ya saa 24."],
+  "Une énergie qui traverse le territoire sans le défigurer.": ["Energy that crosses the land without scarring it.", "Nishati inayopita katika eneo bila kuliharibu."],
+  "VIRUNGA · TERRITOIRE": ["VIRUNGA · TERRITORY", "VIRUNGA · ENEO"],
+  "LAC KIVU · QUOTIDIEN": ["LAKE KIVU · EVERYDAY LIFE", "ZIWA KIVU · MAISHA YA KILA SIKU"],
+  "Le lac Kivu, au cœur de la vie de Goma.": ["Lake Kivu, at the heart of life in Goma.", "Ziwa Kivu, kiini cha maisha ya Goma."],
+  "Crédits photo": ["Photo credits", "Picha"],
 };
