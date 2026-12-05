@@ -13,7 +13,7 @@ def _groups_for_token(token: str) -> list[str]:
 
     - abonné : uniquement le groupe de SON compteur (claim ``meter_id``) ;
     - administrateur : le groupe de supervision (tous les compteurs) ;
-    - sans jeton valide : aucun groupe (le client ne reçoit que l'annonce).
+    - sans jeton valide : aucun groupe (connexion refusée par ``connect``).
     """
     if not token:
         return []
@@ -34,6 +34,11 @@ class MeterTelemetryConsumer(AsyncWebsocketConsumer):
     async def connect(self):
         query = parse_qs(self.scope.get("query_string", b"").decode("utf-8", "ignore"))
         self.groups_joined = _groups_for_token((query.get("token") or [""])[0])
+        if not self.groups_joined:
+            # Sans jeton d'accès valide : poignée de main refusée (403). Une socket anonyme ne
+            # recevrait jamais rien ; l'accepter ne servirait qu'à occuper le serveur.
+            await self.close(code=4401)
+            return
         for group in self.groups_joined:
             await self.channel_layer.group_add(group, self.channel_name)
         await self.accept()

@@ -5,6 +5,38 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 CORRECTIF. Chaque version publiée porte une étiquette Git `vX.Y.Z` ; la version courante est
 dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles sont égales).
 
+## [Non publié]
+
+Audit de mise en production : répétition complète sur PostgreSQL 18, DEBUG désactivé, HTTPS
+derrière un mandataire, puis test de charge à 200 compteurs.
+
+### Corrigé
+- **Base de données saturée sous charge** : avec les connexions persistantes (`CONN_MAX_AGE=60`)
+  sous ASGI, chaque fil gardait sa connexion ouverte. Résultat à 200 compteurs : « too many clients »,
+  62 % des mesures refusées (503), connexions jamais rendues après la charge. Remplacé par le pool
+  psycopg borné (`DATABASE_POOL_MAX_SIZE`, 10 par processus) : 0 erreur.
+- **Débit insuffisant** : un seul processus Daphne traitait 23 mesures/s, alors que 200 compteurs
+  à 5 s en demandent 40. Le serveur de production devient uvicorn avec `WEB_CONCURRENCY`
+  processus (4 par défaut). Mesuré : 53 mesures/s en rafale ; en charge réelle (200 compteurs et
+  20 tableaux de bord, 40 s), 1 601 mesures sans erreur.
+- **WebSocket anonymes acceptés** : aucune donnée n'était transmise, mais chaque connexion
+  occupait le serveur. Sans jeton d'accès valide, la poignée de main est désormais refusée.
+- **Dépendances vulnérables** :
+  - Python : `cryptography` 51.0.1, `PyJWT` 2.15.1, `djangorestframework` 3.18.3 ;
+    `daphne` (twisted, autobahn, pyopenssl) n'est plus installé en production.
+    `pip-audit` : aucune faille connue.
+  - Navigateur : `@trpc` 11.8, `dompurify`, `mermaid`, `katex`, `lodash`, `mdast-util-to-hast`
+    forcés en versions corrigées. `pnpm audit --prod` : plus aucune faille sur ce qui part dans
+    le navigateur.
+
+### Modifié
+- Historique de consommation sur 7 ou 30 jours : relu au plus une fois par minute, au lieu
+  d'une fois par mesure. Pour 30 jours de mesures, l'agrégation prend environ 0,9 s.
+- Nouveaux contrôles de déploiement :
+  - `energy.E007` : plusieurs processus sans Redis. Les verrouillages et le temps réel ne
+    seraient pas partagés entre processus.
+  - `energy.W006` : processus × pool au-delà de `max_connections`.
+
 ## [1.3.0] — 2026-12-05
 
 ### Modifié

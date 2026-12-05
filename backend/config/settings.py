@@ -1,3 +1,4 @@
+import importlib.util
 import os
 import secrets
 import warnings
@@ -117,8 +118,9 @@ EMAIL_TIMEOUT = 15
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "") or EMAIL_HOST_USER or "no-reply@virunga-smart-energy.demo"
 
 INSTALLED_APPS = [
-    # En tête de liste : `manage.py runserver` sert alors l'ASGI (HTTP + WebSocket /ws/telemetry/).
-    "daphne",
+    # Développement seulement (requirements-dev.txt) : en tête de liste, `manage.py runserver`
+    # sert l'ASGI (HTTP + WebSocket /ws/telemetry/). La production lance uvicorn (Dockerfile).
+    *(["daphne"] if importlib.util.find_spec("daphne") else []),
     # Back-office d'exploitation (/gestion/) : secteurs, compteurs, abonnés, historiques.
     "django.contrib.admin",
     "django.contrib.auth",
@@ -190,10 +192,19 @@ elif parsed and parsed.scheme in ("postgres", "postgresql"):
             "PASSWORD": parsed.password or "",
             "HOST": parsed.hostname or "",
             "PORT": parsed.port or "",
-            # Connexions réutilisées (évite d'ouvrir une connexion par requête) et vérifiées.
-            "CONN_MAX_AGE": int(os.getenv("DATABASE_CONN_MAX_AGE", "60")),
-            "CONN_HEALTH_CHECKS": True,
-            "OPTIONS": {"connect_timeout": 10},
+            # Serveur ASGI (Daphne) : les connexions persistantes (CONN_MAX_AGE > 0) fuient, une
+            # par fil d'exécution, jusqu'à « too many clients » (constaté : 62 % de mesures en 503
+            # sous 200 compteurs). Pool de connexions borné à la place : une requête attend une
+            # connexion libre (au plus `timeout` s) au lieu de saturer PostgreSQL.
+            "CONN_MAX_AGE": 0,
+            "OPTIONS": {
+                "connect_timeout": 10,
+                "pool": {
+                    "min_size": int(os.getenv("DATABASE_POOL_MIN_SIZE", "2")),
+                    "max_size": int(os.getenv("DATABASE_POOL_MAX_SIZE", "10")),
+                    "timeout": int(os.getenv("DATABASE_POOL_TIMEOUT", "10")),
+                },
+            },
         }
     }
 else:

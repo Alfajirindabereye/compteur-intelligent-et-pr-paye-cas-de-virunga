@@ -2185,13 +2185,20 @@ function Dashboard({
   // Déclarés avant le retour anticipé : l'ordre des hooks reste stable.
   const devicesQuery = useDjangoDevices(subscriber.accessToken, preview);
   // Relue à chaque mise à jour du tableau de bord : l'historique suit les mesures en direct.
+  // 24 h : à chaque mesure. Périodes longues : au plus une fois par minute (30 jours de mesures
+  // coûtent ≈ 0,9 s à agréger, et une mesure de 5 s n'y change presque rien).
+  const consumptionRefreshKey = updatedAt
+    ? period === "24h"
+      ? updatedAt.getTime()
+      : Math.floor(updatedAt.getTime() / 60_000)
+    : null;
   const consumptionQuery = useDjangoConsumption(
     subscriber.accessToken,
     period,
     customFrom,
     customTo,
     preview,
-    updatedAt ? updatedAt.getTime() : null
+    consumptionRefreshKey
   );
   const { theme, toggle: toggleTheme } = useTheme();
   // Ancre demandée depuis une sous-rubrique de la barre latérale : on fait

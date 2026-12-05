@@ -40,7 +40,7 @@ Compteur (ou simulateur)                 Backend Django                    Navig
 ```bash
 cd backend
 python -m venv .venv
-.venv\Scripts\pip install -r requirements.txt      # Linux/macOS : .venv/bin/pip
+.venv\Scripts\pip install -r requirements-dev.txt  # Linux/macOS : .venv/bin/pip ; daphne pour runserver
 copy .env.example .env                              # puis renseigner les secrets
 .venv\Scripts\python manage.py migrate
 .venv\Scripts\python manage.py runserver            # API + WebSocket sur http://127.0.0.1:8000

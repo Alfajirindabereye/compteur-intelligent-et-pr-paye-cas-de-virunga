@@ -1,3 +1,6 @@
 # Outils de développement et de test (pas nécessaires en production).
 -r requirements.txt
+# `manage.py runserver` en ASGI (HTTP + WebSocket) ; jamais installé dans l'image de production
+# (twisted / autobahn / pyopenssl : failles connues, inutiles avec uvicorn).
+daphne==4.1.2
 coverage>=7.6

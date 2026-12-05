@@ -134,24 +134,23 @@ class ReceiptIdTests(SecurityBaseTest):
 class WebSocketIsolationTests(SecurityBaseTest):
     def test_subscriber_only_receives_signals_for_their_own_meter(self):
         other = Meter.objects.create(meter_id="VSF-000002", sector=self.sector, device_status="ONLINE")
-        access, _ = issue_subscriber_tokens(self.user, self.meter)
+        access, refresh = issue_subscriber_tokens(self.user, self.meter)
 
         async def run():
             mine = WebsocketCommunicator(application, f"/ws/telemetry/?token={access}")
-            anonymous = WebsocketCommunicator(application, "/ws/telemetry/")
             self.assertTrue((await mine.connect())[0])
-            self.assertTrue((await anonymous.connect())[0])
             self.assertTrue((await mine.receive_json_from())["subscribed"])
-            self.assertFalse((await anonymous.receive_json_from())["subscribed"])
+            # Sans jeton, jeton faux ou refresh token : poignée de main refusée.
+            for path in ("/ws/telemetry/", "/ws/telemetry/?token=faux", f"/ws/telemetry/?token={refresh}"):
+                stranger = WebsocketCommunicator(application, path)
+                self.assertFalse((await stranger.connect())[0], path)
 
             await sync_to_async_notify(other)
             self.assertTrue(await mine.receive_nothing(timeout=0.2))      # autre compteur : rien
             await sync_to_async_notify(self.meter)
             message = await mine.receive_json_from()
             self.assertEqual(message["meter_id"], "VSF-000001")
-            self.assertTrue(await anonymous.receive_nothing(timeout=0.2))  # anonyme : jamais rien
             await mine.disconnect()
-            await anonymous.disconnect()
 
         async_to_sync(run)()
 

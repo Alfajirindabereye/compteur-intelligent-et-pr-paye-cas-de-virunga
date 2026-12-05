@@ -81,6 +81,22 @@ def production_infrastructure(app_configs, **kwargs):
         problems.append(Error(
             "La base de données est SQLite : réservée au développement (un seul écrivain, pas de sauvegarde à chaud).",
             hint="Définir DATABASE_URL=postgres://… (docker-compose le fait pour vous).", id="energy.E005"))
+    workers = int(os.getenv("WEB_CONCURRENCY", "1") or 1)
+    if workers > 1 and not os.getenv("REDIS_URL"):
+        problems.append(Error(
+            f"WEB_CONCURRENCY={workers} sans REDIS_URL : chaque processus aurait ses propres verrouillages "
+            "(5 essais par processus au lieu de 5 au total) et ses propres WebSocket (signaux perdus).",
+            hint="REDIS_URL=redis://redis:6379/0 (service « redis » de docker-compose), ou WEB_CONCURRENCY=1.", id="energy.E007"))
+    database = settings.DATABASES["default"]
+    pool = (database.get("OPTIONS") or {}).get("pool")
+    if isinstance(pool, dict):
+        needed = workers * int(pool.get("max_size", 0)) + 10  # + balayage, sauvegarde, administration
+        if needed > int(os.getenv("POSTGRES_MAX_CONNECTIONS", "100")):
+            problems.append(CheckWarning(
+                f"{workers} processus × {pool.get('max_size')} connexions (+ tâches de fond) = {needed} : au-delà des "
+                f"{os.getenv('POSTGRES_MAX_CONNECTIONS', '100')} connexions de PostgreSQL, des requêtes échoueront.",
+                hint="Réduire DATABASE_POOL_MAX_SIZE ou WEB_CONCURRENCY (ou augmenter max_connections et POSTGRES_MAX_CONNECTIONS).",
+                id="energy.W006"))
     if not os.getenv("REDIS_URL"):
         problems.append(CheckWarning(
             "REDIS_URL n'est pas défini : temps réel et limites d'essais ne fonctionnent que dans un seul processus.",

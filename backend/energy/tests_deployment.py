@@ -104,6 +104,18 @@ class ProductionChecksTests(SimpleTestCase):
         self.assertIn("energy.W005", found)
         self.assertNotIn("energy.W004", found)
 
+    def test_several_processes_require_redis(self):
+        # Verrouillages et WebSocket par processus : 4 processus sans Redis = 4 × 5 essais.
+        self.assertIn("energy.E007", self.ids(WEB_CONCURRENCY="4", REDIS_URL=""))
+        self.assertNotIn("energy.E007", self.ids(WEB_CONCURRENCY="1", REDIS_URL=""))
+        self.assertNotIn("energy.E007", self.ids(WEB_CONCURRENCY="4"))
+
+    @override_settings(DATABASES={"default": {**POSTGRES["default"], "OPTIONS": {"pool": {"max_size": 10}}}})
+    def test_pool_larger_than_postgresql_is_reported(self):
+        self.assertNotIn("energy.W006", self.ids(WEB_CONCURRENCY="4"))  # 4 × 10 + 10 ≤ 100
+        self.assertIn("energy.W006", self.ids(WEB_CONCURRENCY="12"))    # 130 > 100
+        self.assertNotIn("energy.W006", self.ids(WEB_CONCURRENCY="12", POSTGRES_MAX_CONNECTIONS="200"))
+
     @override_settings(DEBUG=True)
     def test_development_is_not_concerned(self):
         self.assertEqual(self.ids(REDIS_URL=""), set())

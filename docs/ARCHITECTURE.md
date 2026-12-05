@@ -11,7 +11,7 @@ Compteur ESP32 + GSM (ou simulateur)          Serveur Django (source unique de v
                                                   /ws/telemetry/ ── « rafraîchir » ──────────────▶ (WebSocket)
 ```
 
-- **Un seul backend** : Django 5.2 + Django REST Framework + Channels (ASGI, Daphne).
+- **Un seul backend** : Django 5.2 + Django REST Framework + Channels (ASGI : uvicorn en production, `WEB_CONCURRENCY` processus ; Daphne pour `runserver` en développement).
   Toutes les données affichées viennent de l'application `energy`.
 - **Une seule interface** : React 19 + Vite + Tailwind 4, construite dans `dist/public` et
   servie par Django. Le dossier `server/` (Node/Express/tRPC/Drizzle) est un reste du gabarit

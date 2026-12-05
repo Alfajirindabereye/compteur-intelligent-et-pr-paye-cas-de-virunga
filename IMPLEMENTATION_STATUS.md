@@ -120,7 +120,7 @@ cd backend
 python -m venv .venv && .venv/Scripts/pip install -r requirements.txt
 export VIRUNGA_IOT_HMAC_SECRET=votre-secret   # obligatoire (signature IoT)
 python manage.py migrate
-python manage.py runserver                    # API + WebSocket (daphne en prod)
+python manage.py runserver                    # API + WebSocket (uvicorn en prod)
 python manage.py simulate_meter --meter VSF-DEMO-ALF-001   # données DEMO
 ```
 
@@ -128,6 +128,52 @@ Compte de démonstration (seed de migration) : prénom `Ndabereye`, nom
 `ALFAJIRI`, code compteur `16985283225789916672` → compteur
 `VSF-DEMO-ALF-001` (is_demo).
 
+
+## Audit de mise en production (05/12/2026)
+
+Répétition sur une copie de la version 1.3.0, avec PostgreSQL 18 neuf, `DEBUG` désactivé, HTTPS
+derrière un mandataire jouant Caddy, et des secrets générés.
+
+**Vérifié par exécution :**
+- `migrate`, `purge_demo`, `collectstatic` ; `check --deploy` ne signale que W002 (pas de Redis
+  ici) et W005 (pas de clés de paiement).
+- Infrastructure (18 contrôles) : en-têtes, CSP, cookies `Secure` et `HttpOnly`, hôte inconnu
+  refusé, documentation fermée.
+- Exploitant via `/gestion/` : création d'un secteur et d'un compteur ; solde non modifiable ;
+  clé propre au compteur.
+- Parcours métier complet, 48 vérifications, avec Daphne puis avec uvicorn :
+  - inscription, mesures signées, rejeu (409), cohérence P = V·I, horloge ;
+  - revendeur en attente, puis approuvé, puis vente, token, anti-rejeu ;
+  - crédit livré une seule fois ; coupure et rétablissement idempotents ;
+  - isolement des rôles ; jeton falsifié refusé ; verrouillage après 5 codes faux ; déconnexion.
+- `alert_sweep` : compteur muet passé hors ligne. `backup_db`, puis perte simulée, puis
+  `restore_db` (empreintes vérifiées). `purge_sessions`.
+- Charge, 200 compteurs à 5 s :
+  - avant correction : 62 % de 503 et une fuite de connexions ;
+  - après le pool et 4 processus uvicorn : 1 601 mesures sur 40 s, 0 erreur, p95 2,4 s ;
+    20 tableaux de bord en parallèle, médiane 0,75 s.
+- Volume : 518 000 mesures pour un compteur (30 jours à 5 s) :
+  - tableau de bord 0,29 s ; série 24 h 0,05 s ; 7 jours 0,2 s ; 30 jours 0,86 s ;
+  - les longues périodes sont maintenant relues au plus une fois par minute.
+- Dépendances : `pip-audit`, aucune faille ; `pnpm audit --prod`, aucune faille dans le code
+  livré au navigateur.
+- Tests : 324 tests backend, sur SQLite et sur PostgreSQL avec le pool ; 89 tests frontend ;
+  `tsc` sans erreur ; OpenAPI sans avertissement.
+
+**Vérifié par lecture du code seulement :**
+- Le Dockerfile, avec uvicorn et `WEB_CONCURRENCY`, n'a pas été construit : pas de Docker ici.
+- Les notifications partent dans un pool de fils en mémoire : un envoi en cours est perdu si le
+  processus redémarre. Les alertes restent visibles dans le tableau de bord et dans
+  `NotificationLog`.
+
+**Impossible à vérifier ici :**
+- Redis : plusieurs processus avec temps réel partagé (`energy.E007` l'exige).
+- Paiements réels PawaPay et Flutterwave ; envois réels WhatsApp, SMS et e-mail.
+- Certificat TLS et domaine réels ; ESP32 et modem GSM réels.
+
+**Reste connu :**
+- Les dépendances du serveur Node hérité (express, axios, drizzle, aws-sdk) ont des failles
+  connues. Elles ne sont pas dans l'image de production, qui ne copie que `dist/public`.
 
 ## Audit backend : API, permissions, validation, erreurs, transactions (03/12/2026, vérifié par exécution)
 

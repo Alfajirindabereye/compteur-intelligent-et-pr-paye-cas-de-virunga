@@ -921,8 +921,12 @@ class AdminNoFabricationTests(TestCase):
 
 class ChannelsIntegrationTests(TestCase):
     def test_telemetry_websocket_announces_https_ingestion(self):
+        from .accounts import issue_admin_token
+        admin = User.objects.create_user("supervision", password="x", is_staff=True)
+        token = issue_admin_token(admin)  # sans jeton valide, la connexion est refusée
+
         async def run():
-            communicator = WebsocketCommunicator(application, "/ws/telemetry/")
+            communicator = WebsocketCommunicator(application, f"/ws/telemetry/?token={token}")
             connected, _ = await communicator.connect()
             self.assertTrue(connected)
             message = await communicator.receive_json_from()

@@ -13,7 +13,8 @@ FROM python:3.12-slim AS runtime
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     DJANGO_SETTINGS_MODULE=config.settings \
-    VIRUNGA_MEDIA_ROOT=/data/media
+    VIRUNGA_MEDIA_ROOT=/data/media \
+    WEB_CONCURRENCY=4
 WORKDIR /app/backend
 
 # Client PostgreSQL 16 (même version que le serveur) : pg_dump / pg_restore pour
@@ -47,4 +48,8 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
     CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health/', timeout=4).status == 200 else 1)"
 
-CMD ["sh", "-c", "python manage.py migrate --noinput && exec daphne -b 0.0.0.0 -p 8000 --proxy-headers config.asgi:application"]
+# uvicorn : WEB_CONCURRENCY processus. Django exécute le code synchrone d'un processus ASGI dans
+# un seul fil (un processus = une requête à la fois) : mesuré sur 4 cœurs, 23 mesures/s avec un
+# processus Daphne, 53/s avec 4 processus. Dès 2 processus, REDIS_URL est exigé (energy.E007).
+# --forwarded-allow-ips '*' : seul Caddy atteint ce conteneur (port 8000 non publié).
+CMD ["sh", "-c", "python manage.py migrate --noinput && exec uvicorn config.asgi:application --host 0.0.0.0 --port 8000 --workers ${WEB_CONCURRENCY} --proxy-headers --forwarded-allow-ips '*' --no-access-log"]

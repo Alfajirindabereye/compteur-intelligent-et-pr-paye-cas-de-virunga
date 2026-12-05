@@ -1,11 +1,13 @@
 Django==5.2.18
-djangorestframework==3.16.1
+djangorestframework==3.18.3
 whitenoise==6.9.0
 channels==4.2.0
 channels-redis==4.2.1
-daphne==4.1.2
-PyJWT==2.10.1
-cryptography==44.0.1
+# Serveur ASGI de production (HTTP + WebSocket), plusieurs processus : WEB_CONCURRENCY.
+uvicorn[standard]==0.38.0
+PyJWT==2.15.1
+cryptography==51.0.1
 drf-spectacular==0.28.0
 # Production : PostgreSQL (DATABASE_URL) et Redis (REDIS_URL, via channels-redis)
-psycopg[binary]==3.2.13
+psycopg[binary,pool]==3.2.13
+psycopg-pool==3.3.3
