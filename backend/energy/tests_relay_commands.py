@@ -209,6 +209,10 @@ class RelayStateTests(RelayCommandTestCase):
     def test_dashboard_shows_the_measured_state_until_the_meter_executes(self):
         self.send(reading(relay=True, message_id="d0"))
         self.request("OFF")
+        # Dès l'acceptation, avant toute mesure : voulu et raison cohérents.
+        meter = self.api.get("/api/dashboard/").json()["meter"]
+        self.assertEqual((meter["relay_status"], meter["relay_desired"], meter["relay_reason"]),
+                         (True, False, "ISOLEMENT_ABONNE"))
         self.send(reading(relay=True, message_id="d1"))  # ordre reçu, pas encore exécuté
         meter = self.api.get("/api/dashboard/").json()["meter"]
         self.assertEqual((meter["relay_status"], meter["relay_desired"], meter["relay_reason"]),

@@ -1149,15 +1149,18 @@ class DashboardViewSet(viewsets.ViewSet):
         budget = getattr(meter, "budget", None)
         credit = credit_status(meter)
         last_telemetry = meter.telemetry.order_by("-applied_at").first()
+        relay_reason = relay_off_reason(meter)
         return Response({
             "mode": "DEMO" if meter.is_demo else "PERSISTED",
             "meter": {"id": meter.meter_id, "location": meter.sector.territory, "sector": meter.sector.name,
                       "device_status": meter.device_status,
                       # État RÉEL : celui que le compteur a mesuré (dernière mesure), pas l'état voulu.
                       "relay_status": (last_telemetry.relay_status if last_telemetry else meter.relay_status) == "ON",
-                      # État VOULU par le serveur et sa raison (SOLDE_EPUISE, ISOLEMENT_ABONNE ou null).
-                      "relay_desired": meter.relay_status == "ON",
-                      "relay_reason": relay_off_reason(meter),
+                      # État VOULU par le serveur et sa raison (SOLDE_EPUISE, ISOLEMENT_ABONNE ou null),
+                      # calculés à l'instant : une demande compte dès qu'elle est acceptée, sans
+                      # attendre la prochaine mesure du compteur.
+                      "relay_desired": relay_reason is None,
+                      "relay_reason": relay_reason,
                       "signal_strength": meter.signal_gsm, "firmware_version": meter.firmware_version},
             "telemetry": {"voltage": float(meter.voltage_v), "current": float(meter.current_a), "power": float(meter.power_w),
                           "energy_consumed": float(meter.energy_kwh)},
