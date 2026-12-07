@@ -299,7 +299,10 @@ void setup() {
   Serial.begin(115200);
   hardware.begin();
   data_lock = xSemaphoreCreateMutex();
-  flash_ok = LittleFS.begin(true);  // formate la partition au tout premier démarrage
+  // begin(true) : si le montage échoue (partition vierge au premier démarrage, « mount failed
+  // (-84) » dans la console), la partition est formatée puis remontée.
+  flash_ok = LittleFS.begin(true);
+  if (flash_ok) Serial.println("[FLASH] LittleFS prêt");
   if (!flash_ok) {
     switch_to_ram("LittleFS indisponible (partition « spiffs » absente ?)");
   } else if (!journal.open()) {
@@ -320,6 +323,14 @@ void setup() {
   hardware.flash_message("Virunga Smart", flash_ok ? "Energy" : "Energy (RAM)", 2500);
   Serial.printf("[DEMARRAGE] %s, solde %.3f kWh, %lu mesure(s) en attente\n", VSE_METER_ID, state.balance_kwh,
                 (unsigned long)journal.size());
+#ifdef VSE_WOKWI
+  // Wokwi simule le chiffrement très lentement : la poignée de main TLS occupe le cœur 0 plus de
+  // 5 s sans rendre la main, la tâche IDLE0 ne tourne plus et le chien de garde redémarre l'ESP32
+  // en boucle. Pour la simulation seulement, IDLE0 n'est plus surveillée. Sur le vrai ESP32, la
+  // surveillance reste active : la même poignée de main y prend moins d'une seconde de calcul,
+  // et toutes les attentes réseau (modem, réponse HTTP) passent par delay(), qui rend la main.
+  disableCore0WDT();
+#endif
   xTaskCreatePinnedToCore(network_task, "reseau", 16384, nullptr, 1, nullptr, 0);
 }
 

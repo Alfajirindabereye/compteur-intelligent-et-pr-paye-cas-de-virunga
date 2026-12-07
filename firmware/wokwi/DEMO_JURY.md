@@ -89,6 +89,7 @@ Au-dessus de 5 000 W, l'alerte « Surconsommation » s'ajoute.
 |---|---|
 | `--` en fin de 2e ligne (touche B : `Hors reseau`), rien dans l'application | Tunnel arrêté ou adresse changée (relancer `firmware_config` + `preparer_web.py`) |
 | Application « Hors ligne » pendant que Wokwi tourne | Lire la console Wokwi : `[RESEAU] Wi-Fi … connecté`, puis `[ENVOI] … acceptée(s)` attendus. Sinon `[RESEAU] connexion … impossible : <raison TLS>` ou `[SERVEUR] HTTP <code> : <motif>` donnent la cause |
+| Console : `task_wdt: … IDLE0 (CPU 0) … reseau` puis `Rebooting...` | Ancien `sketch.ino` : le recopier (la version actuelle coupe ce chien de garde dans Wokwi, où le TLS est très lent) |
 | Moniteur série : échec HTTP 401 | Ancienne clé : réimporter `config_compteur.h` à jour |
 | Moniteur série : échec HTTP 0 | Le serveur ne répond pas (backend ou tunnel arrêté) |
 | Console : `partition "spiffs" could not be found` | `partitions.csv` absent du projet wokwi.com : l'importer. En attendant, le compteur passe en **mode RAM** (accueil `Energy (RAM)`) et envoie quand même ses mesures |

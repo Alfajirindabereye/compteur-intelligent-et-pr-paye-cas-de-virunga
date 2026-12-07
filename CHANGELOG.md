@@ -31,6 +31,9 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
   (fins de ligne LF).
 
 ### Corrigé
+- Wokwi : redémarrage en boucle par le chien de garde (`task_wdt` IDLE0) pendant la poignée
+  de main TLS, très lente dans le simulateur. IDLE0 n'est plus surveillée dans la cible Wokwi
+  seulement ; le vrai compteur garde la surveillance.
 - Tableau de bord : « Rétablir le courant » restait bloqué (« Commande en cours… ») tant qu'une
   coupure attendait un compteur hors ligne. La demande inverse est maintenant possible : le
   serveur remplace la coupure en attente (SUPERSEDED).
