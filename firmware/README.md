@@ -170,6 +170,20 @@ Projet sur **wokwi.com** (navigateur) :
 le projet Wokwi privé (ou supprimer `config_compteur.h` du projet après la démonstration). Une
 nouvelle adresse de tunnel demande de relancer ces deux commandes.
 
+TLS dans Wokwi : le processeur émulé rend les calculs sur courbes elliptiques très lents, et
+Cloudflare fermait la connexion pendant la négociation (« SSL - The connection indicated an
+EOF »). La cible Wokwi utilise donc son propre client TLS 1.2 (`vse_tls_wokwi.cpp`, mbedTLS) qui
+propose d'abord les suites à **échange de clés RSA** : seulement des opérations RSA à clé
+publique côté ESP32. Le certificat reste vérifié (GTS Root R1) et le nom du serveur est envoyé
+(SNI). Essayé sur PC avec mbedTLS 3.6 contre le tunnel : négociation en ≈ 2 s. La console
+affiche la durée de chaque négociation (`[TLS] …`). Le vrai compteur garde SSLClient et les
+suites par défaut (ECDHE : confidentialité persistante).
+
+HTTP simple : `firmware_config --server http://…` donne `VSE_USE_TLS 0` (port 80), mais un
+tunnel `*.trycloudflare.com` redirige toujours HTTP vers HTTPS (301) : cette option demande un
+autre tunnel, et ne sert qu'aux essais (la signature HMAC protège les mesures, pas leur
+confidentialité ni les réponses du serveur).
+
 Dans **VS Code** (extension Wokwi Simulator) : `pio run -e wokwi`, puis « Wokwi: Start
 Simulator » sur `wokwi/wokwi.toml`. La puce doit alors être compilée en WebAssembly
 (`pzem-004t.chip.wasm`) avec l'en-tête officiel `wokwi-api.h` de Wokwi ; wokwi.com, lui, la

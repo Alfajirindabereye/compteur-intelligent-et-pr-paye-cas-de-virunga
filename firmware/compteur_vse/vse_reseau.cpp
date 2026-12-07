@@ -7,7 +7,7 @@
 
 #ifdef VSE_WOKWI
 #include <WiFi.h>
-#include <WiFiClientSecure.h>
+#include "vse_tls_wokwi.h"
 #else
 #include <SSLClient.h>
 #include <TinyGsmClient.h>
@@ -22,7 +22,7 @@ char response[kResponseCapacity];
 
 #ifdef VSE_WOKWI
 WiFiClient plain_client;
-WiFiClientSecure secure_client;
+WokwiTls secure_client;  // TLS allégé pour l'émulation (vse_tls_wokwi.h)
 #else
 HardwareSerial gsm_serial(2);
 TinyGsm modem(gsm_serial);
@@ -192,8 +192,7 @@ bool Network::open_connection() {
   // compteur_vse.ino dès que l'heure est connue (réseau mobile, NTP ou serveur).
   if (client.connect(VSE_SERVER_HOST, VSE_SERVER_PORT) == 1) return true;
 #if defined(VSE_WOKWI) && VSE_USE_TLS
-  char reason[128] = "";
-  secure_client.lastError(reason, sizeof(reason));
+  const char* reason = secure_client.last_error();
   Serial.printf("[RESEAU] connexion à %s:%d impossible : %s\n", VSE_SERVER_HOST, VSE_SERVER_PORT,
                 reason[0] ? reason : "pas de réponse");
 #else

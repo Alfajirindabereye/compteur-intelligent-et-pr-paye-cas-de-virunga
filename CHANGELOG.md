@@ -31,6 +31,11 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
   (fins de ligne LF).
 
 ### Corrigé
+- Wokwi : « SSL - The connection indicated an EOF » à chaque envoi. Les calculs sur courbes
+  elliptiques sont trop lents dans l'émulation : Cloudflare fermait la négociation. Client TLS
+  propre à la cible Wokwi (`vse_tls_wokwi.cpp`) : suites à échange de clés RSA d'abord,
+  certificat vérifié, SNI, durée de négociation affichée. Essayé sur PC (mbedTLS 3.6) contre le
+  tunnel. Vrai compteur inchangé.
 - Wokwi : « esp_task_wdt_reset(707): task not found » toutes les ~5 ms (simulation à 2 %, aucun
   envoi). Sous ESP-IDF 5, disableCore0WDT() retire la tâche IDLE0 mais laisse son crochet, qui
   réarme un chien de garde dont elle n'est plus abonnée. Remplacé par esp_task_wdt_reconfigure
