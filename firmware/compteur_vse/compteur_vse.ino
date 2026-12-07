@@ -13,6 +13,8 @@
 
 #include <LittleFS.h>
 #include <esp_random.h>
+#include <esp_idf_version.h>
+#include <esp_task_wdt.h>
 #include <esp_timer.h>
 #include <sys/time.h>
 
@@ -295,6 +297,30 @@ void take_measure(bool tamper) {
 }
 
 
+#ifdef VSE_WOKWI
+// Wokwi simule le chiffrement très lentement : la poignée de main TLS occupe le cœur 0 plus de
+// 5 s sans rendre la main ; si la tâche IDLE0 est surveillée, le chien de garde redémarre l'ESP32
+// en boucle. Pour la simulation seulement : délai porté à 60 s et tâches IDLE plus surveillées.
+// Sur ESP-IDF 5 (Arduino 3.x, wokwi.com), il faut reconfigurer le chien de garde : il retire alors
+// aussi le crochet de la tâche IDLE. disableCore0WDT() ne retire que la tâche, et le crochet qui
+// reste appelle esp_task_wdt_reset() à chaque tour d'IDLE0 (« task not found » en boucle, la
+// simulation s'effondre). Le vrai compteur n'appelle pas cette fonction : surveillance d'origine.
+void configure_wokwi_watchdog() {
+#if ESP_IDF_VERSION_MAJOR >= 5
+  esp_task_wdt_config_t config = {};
+  config.timeout_ms = 60000;
+  config.idle_core_mask = 0;  // aucune tâche IDLE surveillée
+  config.trigger_panic = true;
+  esp_err_t error = esp_task_wdt_reconfigure(&config);
+  if (error == ESP_ERR_INVALID_STATE) error = esp_task_wdt_init(&config);  // pas encore démarré
+  if (error != ESP_OK) Serial.printf("[DEMARRAGE] chien de garde non reconfiguré (%d)\n", (int)error);
+#else
+  // ESP-IDF 4 : retirer la tâche IDLE0 suffit (le crochet restant ne signale rien).
+  disableCore0WDT();
+#endif
+}
+#endif
+
 void setup() {
   Serial.begin(115200);
   hardware.begin();
@@ -324,12 +350,7 @@ void setup() {
   Serial.printf("[DEMARRAGE] %s, solde %.3f kWh, %lu mesure(s) en attente\n", VSE_METER_ID, state.balance_kwh,
                 (unsigned long)journal.size());
 #ifdef VSE_WOKWI
-  // Wokwi simule le chiffrement très lentement : la poignée de main TLS occupe le cœur 0 plus de
-  // 5 s sans rendre la main, la tâche IDLE0 ne tourne plus et le chien de garde redémarre l'ESP32
-  // en boucle. Pour la simulation seulement, IDLE0 n'est plus surveillée. Sur le vrai ESP32, la
-  // surveillance reste active : la même poignée de main y prend moins d'une seconde de calcul,
-  // et toutes les attentes réseau (modem, réponse HTTP) passent par delay(), qui rend la main.
-  disableCore0WDT();
+  configure_wokwi_watchdog();
 #endif
   xTaskCreatePinnedToCore(network_task, "reseau", 16384, nullptr, 1, nullptr, 0);
 }

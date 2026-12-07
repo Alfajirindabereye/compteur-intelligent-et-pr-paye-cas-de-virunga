@@ -31,6 +31,10 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
   (fins de ligne LF).
 
 ### Corrigé
+- Wokwi : « esp_task_wdt_reset(707): task not found » toutes les ~5 ms (simulation à 2 %, aucun
+  envoi). Sous ESP-IDF 5, disableCore0WDT() retire la tâche IDLE0 mais laisse son crochet, qui
+  réarme un chien de garde dont elle n'est plus abonnée. Remplacé par esp_task_wdt_reconfigure
+  (60 s, aucune tâche IDLE surveillée) dans la cible Wokwi seulement ; vrai compteur inchangé.
 - Accueil : page publique pour tous (abonnés, revendeurs, visiteurs). Plus d'aperçu chiffré ni
   de nom d'abonné ; l'espace abonné ne s'ouvre plus tout seul au chargement, seulement par
   « Espace Abonné » (session gardée reprise, sinon connexion par nom, prénom et code secret).
