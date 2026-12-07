@@ -23,6 +23,9 @@ de langue en haut de page), en thème clair ou sombre.
 sur cet appareil ; le décocher sur un téléphone partagé. Après **5 codes faux**, le compte
 est bloqué 15 minutes.
 
+L'accueil est public (abonnés, revendeurs, visiteurs) : il ne montre aucune donnée de compteur.
+Même avec « Rester connecté », l'espace abonné ne s'ouvre qu'en cliquant sur **Espace Abonné**.
+
 Code oublié : se présenter en agence avec une pièce d'identité.
 
 ### Le tableau de bord

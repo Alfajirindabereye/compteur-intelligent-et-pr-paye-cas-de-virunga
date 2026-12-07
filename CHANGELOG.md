@@ -31,6 +31,9 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
   (fins de ligne LF).
 
 ### Corrigé
+- Accueil : page publique pour tous (abonnés, revendeurs, visiteurs). Plus d'aperçu chiffré ni
+  de nom d'abonné ; l'espace abonné ne s'ouvre plus tout seul au chargement, seulement par
+  « Espace Abonné » (session gardée reprise, sinon connexion par nom, prénom et code secret).
 - Wokwi : redémarrage en boucle par le chien de garde (`task_wdt` IDLE0) pendant la poignée
   de main TLS, très lente dans le simulateur. IDLE0 n'est plus surveillée dans la cible Wokwi
   seulement ; le vrai compteur garde la surveillance.

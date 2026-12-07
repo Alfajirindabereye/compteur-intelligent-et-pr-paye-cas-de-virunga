@@ -337,4 +337,5 @@ export const WORDS_COMMON: Record<string, [string, string]> = {
   "Hors ligne": ["Offline", "Nje ya mtandao"],
   "Confirmer l’isolement": ["Confirm disconnection", "Thibitisha kukata"],
   "Objectif de la journée, remis à zéro chaque minuit.": ["Daily goal, reset every midnight.", "Lengo la siku, linaanza upya kila usiku wa manane."],
+  "client du revendeur": ["reseller customer", "mteja wa muuzaji"],
 };

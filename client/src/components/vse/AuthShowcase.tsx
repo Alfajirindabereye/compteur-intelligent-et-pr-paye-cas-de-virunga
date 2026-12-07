@@ -45,7 +45,7 @@ function TokenTicket() {
         <span className="text-4xl font-black tracking-tight">4,0</span>
         <span className="text-lg font-bold text-white/70">kWh</span>
       </p>
-      <p className="text-sm text-white/65">10 000 FC · N. ALFAJIRI</p>
+      <p className="text-sm text-white/65">10 000 FC · {t("client du revendeur")}</p>
       <div className="vse-auth-shine mt-4 rounded-2xl border border-dashed border-white/25 bg-black/25 px-3 py-2.5">
         <p className="truncate font-mono text-xs tracking-wide text-sky-200">4821 0937 5512 8846 3071</p>
       </div>

@@ -47,6 +47,7 @@ import {
   ArrowRight,
   BarChart3,
   BellRing,
+  LockKeyhole,
   Bolt,
   Bot,
   CheckCircle2,
@@ -102,7 +103,6 @@ import { EmptyState } from "@/components/vse/EmptyState";
 import { EnergyPlanPanel } from "@/components/vse/EnergyPlanPanel";
 import { RechargePanel } from "@/components/vse/RechargePanel";
 import { SubscriberAuthDialog } from "@/components/vse/SubscriberAuthDialog";
-import { LiveMeter } from "@/components/vse/AuthShowcase";
 import { PeriodTabs, type PeriodKey } from "@/components/vse/PeriodTabs";
 import { KpiCard, SectionCard } from "@/components/vse/SectionCard";
 import { StatusBadge } from "@/components/vse/StatusBadge";
@@ -278,20 +278,28 @@ function PublicView({ login }: { login: () => void }) {
                 })}
               </ul>
             </div>
-            {/* Aperçu produit : le compteur en direct et les notifications reçues */}
-            <div aria-hidden className="relative mx-auto hidden w-full max-w-[360px] sm:block">
-              <LiveMeter />
-              <div className="vse-auth-glass absolute -left-14 -bottom-16 flex w-64 items-center gap-3 rounded-2xl p-3.5 text-white shadow-2xl">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-400/20 text-emerald-300"><CheckCircle2 className="h-5 w-5" /></span>
-                <span className="min-w-0">
-                  <span className="block text-sm font-bold">{t("Recharge reçue")}</span>
-                  <span className="block text-xs text-white/65">+4,0 kWh · Airtel Money</span>
-                </span>
-              </div>
-              <div className="vse-auth-glass absolute -right-8 -top-8 flex items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-white shadow-2xl">
-                <BellRing className="h-4 w-4 text-amber-300" />
-                <span className="text-xs font-semibold">{t("Alerte WhatsApp · crédit à 15 %")}</span>
-              </div>
+            {/* Accueil public : aucun chiffre ni nom d'abonné, seulement les portes d'entrée. */}
+            <div className="vse-auth-glass relative mx-auto hidden w-full max-w-[360px] rounded-3xl p-6 text-white sm:block">
+              <p className="text-[11px] font-semibold uppercase tracking-[.16em] text-white/60">{t("Bienvenue")}</p>
+              <p className="mt-2 text-xl font-bold leading-snug">{t("Choisissez votre espace")}</p>
+              <ul className="mt-5 space-y-3 text-sm">
+                {[
+                  [GaugeIcon, "Abonné : votre compteur, après connexion avec votre nom et votre code secret"],
+                  [Store, "Revendeur agréé : vente de crédit à vos clients"],
+                  [BellRing, "Visiteur : découvrez le service et les actualités du réseau"],
+                ].map(([Icon, label]) => {
+                  const I = Icon as typeof Zap;
+                  return (
+                    <li key={label as string} className="flex items-start gap-3">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10 text-sky-200"><I aria-hidden className="h-4 w-4" /></span>
+                      <span className="leading-6 text-white/80">{t(label as string)}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+              <Button onClick={login} className="mt-6 h-11 w-full rounded-xl bg-white font-bold text-[#0b1630] hover:bg-sky-50">
+                <LockKeyhole aria-hidden className="mr-2 h-4 w-4" />{t("Se connecter à mon compteur")}
+              </Button>
             </div>
           </div>
 
@@ -372,7 +380,7 @@ function PublicView({ login }: { login: () => void }) {
           </ol>
         </section>
 
-        {/* L'espace abonné : fonctions et aperçu réel du tableau de bord */}
+        {/* L'espace abonné : fonctions ; les données ne se voient qu'après connexion */}
         <section className="border-y border-border bg-card">
           <div className="mx-auto max-w-7xl px-4 py-20 sm:px-5 lg:px-8 lg:py-28">
             <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
@@ -380,31 +388,19 @@ function PublicView({ login }: { login: () => void }) {
                 <p className={eyebrow}>{t("Espace abonné")}</p>
                 <h2 className={heading}>{t("Tout votre compteur, sur un seul écran.")}</h2>
               </div>
-              <p className="max-w-md text-sm leading-6 text-muted-foreground">{t("Le même tableau de bord que celui de nos abonnés : solde, autonomie, état du courant et recharge en un geste.")}</p>
+              <p className="max-w-md text-sm leading-6 text-muted-foreground">{t("Solde, autonomie, état du courant et recharge en un geste, dans un espace réservé à chaque abonné.")}</p>
             </div>
-            <div className="mt-12 overflow-hidden rounded-3xl border border-border bg-background p-2 shadow-2xl shadow-slate-900/10 sm:p-3">
-              <div aria-hidden className="flex items-center gap-1.5 px-3 pb-3 pt-1.5">
-                <span className="h-2.5 w-2.5 rounded-full bg-red-400/80" />
-                <span className="h-2.5 w-2.5 rounded-full bg-amber-400/80" />
-                <span className="h-2.5 w-2.5 rounded-full bg-emerald-400/80" />
-                <span className="ml-3 truncate rounded-md bg-muted px-3 py-1 font-mono text-[11px] text-muted-foreground">virunga-smart-energy · {t("Tableau de bord")}</span>
+            <div className="mt-12 flex flex-col items-start justify-between gap-6 rounded-3xl border border-border bg-background p-8 sm:flex-row sm:items-center">
+              <div className="flex items-start gap-4">
+                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-brand-blue-wash text-brand-blue-ink ring-1 ring-brand-blue-ink/15"><LockKeyhole aria-hidden className="h-5 w-5" /></span>
+                <div>
+                  <p className="text-lg font-bold text-foreground">{t("Vos informations restent privées")}</p>
+                  <p className="mt-1 max-w-xl text-sm leading-6 text-muted-foreground">{t("Le solde, la consommation et l'état de votre compteur ne s'affichent qu'après connexion avec votre nom, votre prénom et votre code secret.")}</p>
+                </div>
               </div>
-              <MeterStatusHero
-                label="Aperçu du tableau de bord abonné"
-                balanceKwh={24.6}
-                balanceCdf={61500}
-                balanceUsd={24.6}
-                creditPercent={62}
-                daysLeft={9}
-                avgDaily={2.7}
-                relayOn
-                online
-                lastSeen={t("il y a 5 s")}
-                signal={78}
-                low={false}
-                onRecharge={login}
-                onRelay={login}
-              />
+              <Button onClick={login} className="h-11 shrink-0 rounded-xl px-6 font-semibold">
+                {t("Accéder à mon compteur")}<ArrowRight aria-hidden className="ml-2 h-4 w-4" />
+              </Button>
             </div>
             <div className="mt-14 grid gap-x-10 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
               {features.map(({ icon: Icon, title, text }) => (
@@ -3144,31 +3140,26 @@ export default function Home() {
       accessToken: session.accessToken,
     });
   };
-  // Reconnexion automatique : le cookie HTTP-only vse_refresh rouvre la session après
-  // un rechargement de page, sans ressaisir le code compteur.
-  useEffect(() => {
-    if (previewMode || !hasSessionHint("subscriber")) return;
-    let active = true;
-    refreshSubscriberSession()
-      .then(session => {
-        if (!active) return;
-        setSubscriber(
-          current =>
-            current ?? {
-              firstName: session.subscriber.firstName,
-              lastName: session.subscriber.lastName,
-              meterCode: session.subscriber.meterCode,
-              accessToken: session.accessToken,
-            }
-        );
-      })
-      .catch(() => {
-        // Aucune session persistante : l'accueil public reste affiché.
-      });
-    return () => {
-      active = false;
-    };
-  }, [previewMode]);
+  // L'accueil est public : personne n'entre dans un espace abonné sans le demander. Le bouton
+  // « Espace Abonné » reprend la session gardée (« Rester connecté », cookie HTTP-only
+  // vse_refresh) ; sans session valable, il ouvre la connexion (nom, prénom, code secret).
+  const openSubscriberSpace = async () => {
+    if (!previewMode && hasSessionHint("subscriber")) {
+      try {
+        const session = await refreshSubscriberSession();
+        setSubscriber({
+          firstName: session.subscriber.firstName,
+          lastName: session.subscriber.lastName,
+          meterCode: session.subscriber.meterCode,
+          accessToken: session.accessToken,
+        });
+        return;
+      } catch {
+        // Session expirée ou révoquée : connexion demandée.
+      }
+    }
+    setOpen(true);
+  };
   const leave = () => {
     // Efface aussi le cookie de session côté serveur, sinon la reconnexion
     // automatique rouvrirait l'espace abonné après « Se déconnecter ».
@@ -3185,7 +3176,7 @@ export default function Home() {
           exit={leave}
         />
       ) : (
-        <PublicView login={() => setOpen(true)} />
+        <PublicView login={() => void openSubscriberSpace()} />
       )}
       <SubscriberAuthDialog
         open={open}

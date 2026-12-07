@@ -128,6 +128,12 @@ afterEach(() => {
   mocks.refreshSubscriberSession.mockRejectedValue(new Error("Aucune session persistante"));
 });
 
+// L'accueil est public : l'abonné entre dans son espace par le bouton « Espace Abonné », qui
+// reprend la session gardée (cookie) ou ouvre la connexion.
+async function enterSubscriberSpace() {
+  await userEvent.setup().click(screen.getAllByRole("button", { name: /Espace Abonné/i })[0]);
+}
+
 describe("public and subscriber UI", () => {
   it("opens the public login, validates the code and requests a Django subscriber session", async () => {
     const user = userEvent.setup();
@@ -321,9 +327,20 @@ describe("public and subscriber UI", () => {
     ).toBeInTheDocument();
   });
 
+  it("keeps the public home page for everyone, even with a saved session", async () => {
+    mocks.refreshSubscriberSession.mockResolvedValue({ accessToken: "refreshed-token", subscriber: { firstName: "Amani", lastName: "Kambale", meterId: "VSF-000001" } });
+    render(<Home />);
+    // Aucune entrée automatique, aucune donnée d'abonné sur l'accueil.
+    expect(await screen.findByText("Choisissez votre espace")).toBeInTheDocument();
+    expect(mocks.refreshSubscriberSession).not.toHaveBeenCalled();
+    expect(screen.queryByRole("region", { name: "Mon compteur" })).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/kWh/);
+  });
+
   it("reopens the subscriber dashboard from the persistent session cookie", async () => {
     mocks.refreshSubscriberSession.mockResolvedValue({ accessToken: "refreshed-token", subscriber: { firstName: "Amani", lastName: "Kambale", meterId: "VSF-000001" } });
     render(<Home />);
+    await enterSubscriberSpace();
 
     expect(
       await screen.findByRole("heading", { name: "Tableau de bord" })
@@ -336,6 +353,7 @@ describe("public and subscriber UI", () => {
   it("shows today's estimated cost from consumption, not the remaining balance", async () => {
     mocks.refreshSubscriberSession.mockResolvedValue({ accessToken: "refreshed-token", subscriber: { firstName: "Amani", lastName: "Kambale", meterId: "VSF-000001" } });
     render(<Home />);
+    await enterSubscriberSpace();
 
     const label = await screen.findByText("Coût du jour");
     // 4,9 kWh consommés × (18 420 FC / 18,42 kWh = 1 000 FC/kWh) = 4 900 FC — et non le solde
@@ -350,6 +368,7 @@ describe("public and subscriber UI", () => {
     };
     const user = userEvent.setup();
     render(<Home />);
+    await enterSubscriberSpace();
 
     const level = await screen.findByRole("status", { name: "Niveau de crédit" });
     expect(level).toHaveTextContent("4,2 %");
@@ -362,6 +381,7 @@ describe("public and subscriber UI", () => {
   it("leaves no dashboard button without an action", async () => {
     mocks.refreshSubscriberSession.mockResolvedValue({ accessToken: "refreshed-token", subscriber: { firstName: "Amani", lastName: "Kambale", meterId: "VSF-000001" } });
     render(<Home />);
+    await enterSubscriberSpace();
     await screen.findByRole("heading", { name: "Tableau de bord" });
 
     // React attache le gestionnaire dans les props internes du nœud DOM.
@@ -436,6 +456,7 @@ describe("public and subscriber UI", () => {
     mocks.refreshSubscriberSession.mockResolvedValue({ accessToken: "refreshed-token", subscriber: { firstName: "Amani", lastName: "Kambale", meterId: "VSF-000001" } });
     mocks.extra = { meter: { ...dashboard.meter, relay_status: false, relay_desired: false, relay_reason: "ISOLEMENT_ABONNE" } };
     render(<Home />);
+    await enterSubscriberSpace();
 
     const summary = await screen.findByRole("region", { name: "Mon compteur" });
     expect(summary).toHaveTextContent("Solde disponible");
