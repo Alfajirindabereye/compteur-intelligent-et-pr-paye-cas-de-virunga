@@ -162,7 +162,9 @@ Projet sur **wokwi.com** (navigateur) :
 
 2. Sur wokwi.com, nouveau projet **ESP32 (Arduino)**, puis importer **tous** les fichiers de
    `firmware/wokwi/web/` (menu des fichiers → « Upload file(s)… »), en remplaçant `sketch.ino` et
-   `diagram.json`. Démarrer la simulation (▶).
+   `diagram.json`. Démarrer la simulation (▶). `partitions.csv` donne à LittleFS sa partition
+   « spiffs » (absente de la table par défaut de Wokwi) ; sans elle, ou si la flash fait défaut,
+   le compteur garde ses mesures et son état en RAM (500 mesures) et continue d'envoyer.
 
 `web/` contient les **clés** du compteur (`config_compteur.h`) : dossier exclu du dépôt ; garder
 le projet Wokwi privé (ou supprimer `config_compteur.h` du projet après la démonstration). Une

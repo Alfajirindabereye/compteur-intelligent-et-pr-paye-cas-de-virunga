@@ -1,6 +1,7 @@
 #include "vse_journal.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #if defined(ARDUINO) || defined(__unix__) || defined(__APPLE__)
 #include <unistd.h>
@@ -44,6 +45,18 @@ Journal::Journal(const char* path, uint32_t capacity)
     : capacity_(capacity ? capacity : 1), head_(0), count_(0), dropped_(0) {
   snprintf(path_, sizeof(path_), "%s", path);
   snprintf(pointer_path_, sizeof(pointer_path_), "%s.ptr", path);
+}
+
+Journal::~Journal() { free(memory_); }
+
+bool Journal::use_memory(uint32_t capacity) {
+  free(memory_);
+  capacity_ = capacity ? capacity : 1;
+  memory_ = static_cast<Reading*>(calloc(capacity_, sizeof(Reading)));
+  memory_start_ = 0;
+  head_ = 0;
+  count_ = 0;
+  return memory_ != nullptr;
 }
 
 bool Journal::save_head() const {
@@ -93,6 +106,16 @@ bool Journal::open() {
 }
 
 bool Journal::append(const Reading& reading) {
+  if (memory_) {
+    if (count_ == capacity_) {  // file pleine : la plus ancienne est abandonnée
+      memory_start_ = (memory_start_ + 1) % capacity_;
+      --count_;
+      ++dropped_;
+    }
+    memory_[(memory_start_ + count_) % capacity_] = reading;
+    ++count_;
+    return true;
+  }
   Slot slot;
   slot.reading = reading;
   slot.crc = crc32(&slot.reading, sizeof(slot.reading));
@@ -115,6 +138,10 @@ bool Journal::append(const Reading& reading) {
 
 bool Journal::peek(uint32_t index, Reading* out) const {
   if (index >= count_) return false;
+  if (memory_) {
+    *out = memory_[(memory_start_ + index) % capacity_];
+    return true;
+  }
   FILE* file = fopen(path_, "rb");
   if (!file) return false;
   Slot slot;
@@ -127,6 +154,11 @@ bool Journal::peek(uint32_t index, Reading* out) const {
 
 bool Journal::drop(uint32_t count) {
   if (count > count_) count = count_;
+  if (memory_) {
+    memory_start_ = (memory_start_ + count) % capacity_;
+    count_ -= count;
+    return true;
+  }
   head_ += count;
   count_ -= count;
   if (count_ == 0 || head_ >= kCompactAfter) return rewrite(0, false, false);
@@ -134,6 +166,15 @@ bool Journal::drop(uint32_t count) {
 }
 
 bool Journal::shift_time(int64_t delta_ms, bool only_provisional) {
+  if (memory_) {
+    for (uint32_t i = 0; i < count_; ++i) {
+      Reading& reading = memory_[(memory_start_ + i) % capacity_];
+      if (only_provisional && !(reading.flags & kFlagProvisional)) continue;
+      reading.timestamp_ms += delta_ms;
+      reading.flags &= (uint8_t)~kFlagProvisional;
+    }
+    return true;
+  }
   return rewrite(delta_ms, true, only_provisional);
 }
 

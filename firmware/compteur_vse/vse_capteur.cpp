@@ -1,6 +1,7 @@
 #include "vse_capteur.h"
 
 #include <PZEM004Tv30.h>
+#include <esp_log.h>
 
 #include "config.h"
 
@@ -14,7 +15,14 @@ PZEM004Tv30* pzem = nullptr;
 }  // namespace
 
 void Sensor::begin() {
+  // Le pilote UART d'ESP-IDF (uart_set_pin) demande toujours un pull-up sur la broche RX. GPIO 35
+  // est une entrée seule, sans pull-up interne : ESP-IDF affiche alors « gpio_pullup_en(85): GPIO
+  // number error (input-only pad) », sans conséquence (le PZEM pilote lui-même sa ligne TX). Ce
+  // message est masqué pendant l'ouverture du port seulement ; toute autre erreur GPIO reste visible.
+  esp_log_level_t gpio_level = esp_log_level_get("gpio");
+  esp_log_level_set("gpio", ESP_LOG_NONE);
   pzem = new PZEM004Tv30(pzem_serial, PIN_PZEM_RX, PIN_PZEM_TX);
+  esp_log_level_set("gpio", gpio_level);
   last_ms_ = millis();
 }
 

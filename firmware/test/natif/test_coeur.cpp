@@ -132,6 +132,32 @@ static void test_journal() {
   remove(pointer);
 }
 
+// Secours sans système de fichiers (partition absente dans Wokwi) : file en RAM, même interface.
+static void test_journal_in_memory() {
+  vse::Journal journal("/dossier/inexistant/mesures.bin", 100);
+  CHECK(!journal.open());  // pas de système de fichiers
+  CHECK(journal.use_memory(3) && journal.in_memory() && journal.size() == 0);
+  vse::Reading reading = {};
+  for (int i = 0; i < 5; ++i) {  // 5 mesures pour 3 places : les 2 plus anciennes abandonnées
+    reading.timestamp_ms = 1000 + i;
+    reading.flags = i == 4 ? vse::kFlagProvisional : 0;
+    CHECK(journal.append(reading));
+  }
+  CHECK(journal.size() == 3 && journal.dropped() == 2);
+  vse::Reading out;
+  CHECK(journal.peek(0, &out) && out.timestamp_ms == 1002);
+  CHECK(journal.peek(2, &out) && out.timestamp_ms == 1004);
+  CHECK(!journal.peek(3, &out));
+  CHECK(journal.shift_time(500, true));  // seulement la mesure provisoire
+  CHECK(journal.peek(0, &out) && out.timestamp_ms == 1002);
+  CHECK(journal.peek(2, &out) && out.timestamp_ms == 1504 && !(out.flags & vse::kFlagProvisional));
+  CHECK(journal.drop(2) && journal.size() == 1 && journal.peek(0, &out) && out.timestamp_ms == 1504);
+  reading.timestamp_ms = 2000;
+  CHECK(journal.append(reading) && journal.size() == 2);  // l'anneau repasse par le début
+  CHECK(journal.peek(1, &out) && out.timestamp_ms == 2000);
+  CHECK(journal.drop(10) && journal.size() == 0);
+}
+
 static void test_state() {
   const char* path = "etat_test.bin";
   remove(path);
@@ -164,6 +190,7 @@ int main() {
   test_codes();
   test_ledger();
   test_journal();
+  test_journal_in_memory();
   test_state();
   printf("%d vérifications, %d échec(s)\n", checks, failures);
   return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;

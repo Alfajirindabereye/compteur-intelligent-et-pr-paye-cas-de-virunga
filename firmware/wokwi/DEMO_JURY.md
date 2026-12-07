@@ -90,5 +90,6 @@ Au-dessus de 5 000 W, l'alerte « Surconsommation » s'ajoute.
 | `--` en fin de 2e ligne (touche B : `Hors reseau`), rien dans l'application | Tunnel arrêté ou adresse changée (relancer `firmware_config` + `preparer_web.py`) |
 | Moniteur série : échec HTTP 401 | Ancienne clé : réimporter `config_compteur.h` à jour |
 | Moniteur série : échec HTTP 0 | Le serveur ne répond pas (backend ou tunnel arrêté) |
+| Console : `partition "spiffs" could not be found` | `partitions.csv` absent du projet wokwi.com : l'importer. En attendant, le compteur passe en **mode RAM** (accueil `Energy (RAM)`) et envoie quand même ses mesures |
 | `PZEM muet` | Puce PZEM absente du projet (fichiers `pzem-004t.chip.*`) ou mal reliée (TX→35, RX←23) |
 | Pas de WhatsApp | Prestataire non configuré : l'alerte reste visible dans l'application |

@@ -36,7 +36,7 @@ def main() -> int:
     config = (SOURCES / "config.h").read_text(encoding="utf-8")
     entete = "// Projet wokwi.com : cible Wokwi (Wi-Fi Wokwi-GUEST, puce PZEM-004T simulée).\n#define VSE_WOKWI 1\n"
     (SORTIE / "config.h").write_text(entete + config, encoding="utf-8", newline="\n")
-    for nom in ("diagram.json", "libraries.txt", "pzem-004t.chip.json", "pzem-004t.chip.c"):
+    for nom in ("diagram.json", "libraries.txt", "partitions.csv", "pzem-004t.chip.json", "pzem-004t.chip.c"):
         shutil.copy(ICI / nom, SORTIE / nom)
     fichiers = sorted(chemin.name for chemin in SORTIE.iterdir())
     print(f"{len(fichiers)} fichiers écrits dans {SORTIE} :")

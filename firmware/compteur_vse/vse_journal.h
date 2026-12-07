@@ -11,6 +11,9 @@
 // - État écrit dans un fichier temporaire puis renommé : jamais de version à moitié écrite.
 //
 // Fonctions C standard (fopen…) : LittleFS sur l'ESP32 (chemin /littlefs/…), disque sur PC.
+// Secours sans système de fichiers (partition absente, flash en défaut) : file en mémoire RAM
+// (use_memory), mêmes fonctions ; les mesures sont envoyées normalement mais perdues si le
+// courant est coupé avant leur envoi.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
@@ -42,7 +45,13 @@ uint32_t crc32(const void* data, size_t length, uint32_t crc = 0);
 class Journal {
  public:
   Journal(const char* path, uint32_t capacity);
+  ~Journal();
+  Journal(const Journal&) = delete;
+  Journal& operator=(const Journal&) = delete;
   bool open();
+  // Bascule la file en mémoire RAM (`capacity` mesures, les plus anciennes abandonnées au-delà).
+  bool use_memory(uint32_t capacity);
+  bool in_memory() const { return memory_ != nullptr; }
   bool append(const Reading& reading);
   uint32_t size() const { return count_; }
   uint32_t dropped() const { return dropped_; }
@@ -65,6 +74,8 @@ class Journal {
   uint32_t head_;    // enregistrements du fichier déjà confirmés ou abandonnés
   uint32_t count_;   // enregistrements en attente
   uint32_t dropped_;
+  Reading* memory_ = nullptr;  // file en RAM (secours), sinon nullptr
+  uint32_t memory_start_ = 0;
 };
 
 const int kMaxCredits = 50;        // = max_length de credit_acks côté serveur

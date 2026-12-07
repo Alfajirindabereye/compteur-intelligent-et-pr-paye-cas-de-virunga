@@ -75,10 +75,24 @@ void set_system_time(int64_t epoch_ms) {
   settimeofday(&now, nullptr);  // mbedTLS vérifie les dates du certificat avec cette heure
 }
 
+// Faux si LittleFS ne fonctionne pas (partition absente, flash en défaut) : la file des mesures
+// et l'état restent alors en RAM, le compteur continue de mesurer, couper et envoyer.
+bool flash_ok = false;
+
+void switch_to_ram(const char* reason) {  // verrou tenu, ou avant le démarrage des tâches
+  flash_ok = false;
+  if (!journal.use_memory(RAM_JOURNAL_CAPACITY)) Serial.println("[FLASH] mémoire RAM insuffisante");
+  Serial.printf("[FLASH] %s : mesures et état gardés en RAM (%lu mesures au plus)\n", reason,
+                (unsigned long)RAM_JOURNAL_CAPACITY);
+}
+
 void save_now() {
-  if (!save_state(kStatePath, state)) Serial.println("[ETAT] écriture impossible en flash");
   state_dirty = false;
   last_save_ms = millis();
+  if (!flash_ok) return;  // mode RAM : l'état vit en mémoire
+  if (!save_state(kStatePath, state)) {
+    switch_to_ram("écriture de l'état impossible");
+  }
 }
 
 void new_message_id(uint8_t id[16]) {
@@ -250,7 +264,10 @@ void take_measure(bool tamper) {
   reading.balance_kwh = state.balance_kwh;
   reading.relay_on = state.relay_on;
   reading.signal_percent = (uint8_t)signal_percent;
-  if (!journal.append(reading)) Serial.println("[FLASH] mesure non enregistrée");
+  if (!journal.append(reading)) {
+    if (!journal.in_memory()) switch_to_ram("écriture d'une mesure impossible");
+    if (!journal.append(reading)) Serial.println("[FLASH] mesure non enregistrée");
+  }
   last_power_w = reading.power_w;
   last_voltage_v = reading.voltage_v;
   // Seuil de crédit franchi (15, 10, 5, 3, 1 %) : annoncé une fois par cycle de recharge.
@@ -278,11 +295,13 @@ void setup() {
   Serial.begin(115200);
   hardware.begin();
   data_lock = xSemaphoreCreateMutex();
-  if (!LittleFS.begin(true)) {  // formate la partition au tout premier démarrage
-    hardware.flash_message("Memoire flash", "en defaut", 10000);
+  flash_ok = LittleFS.begin(true);  // formate la partition au tout premier démarrage
+  if (!flash_ok) {
+    switch_to_ram("LittleFS indisponible (partition « spiffs » absente ?)");
+  } else if (!journal.open()) {
+    switch_to_ram("file des mesures illisible");
   }
-  if (!journal.open()) Serial.println("[FLASH] file des mesures illisible");
-  if (!load_state(kStatePath, &state)) {
+  if (!flash_ok || !load_state(kStatePath, &state)) {
     // Premier démarrage : solde nul, courant coupé ; les recharges déjà payées arrivent du
     // serveur dans « credits » à la première connexion.
     state = MeterState();
@@ -294,7 +313,7 @@ void setup() {
   hardware.set_relay(state.relay_on);
   sensor.begin();
   new_credit_cycle();  // référence des seuils : le solde au démarrage
-  hardware.flash_message("Virunga Smart", "Energy", 2500);
+  hardware.flash_message("Virunga Smart", flash_ok ? "Energy" : "Energy (RAM)", 2500);
   Serial.printf("[DEMARRAGE] %s, solde %.3f kWh, %lu mesure(s) en attente\n", VSE_METER_ID, state.balance_kwh,
                 (unsigned long)journal.size());
   xTaskCreatePinnedToCore(network_task, "reseau", 16384, nullptr, 1, nullptr, 0);

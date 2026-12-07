@@ -31,6 +31,10 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
   (fins de ligne LF).
 
 ### Corrigé
+- Wokwi : `partitions.csv` (partition « spiffs » pour LittleFS) ajouté au projet wokwi.com ;
+  secours sans système de fichiers : file des mesures et état en RAM, les mesures partent quand
+  même. Message ESP-IDF sans conséquence `gpio_pullup_en … input-only pad` (pull-up demandé par
+  le pilote UART sur GPIO 35) masqué pendant l'ouverture du port du PZEM.
 - Alertes de crédit : chaque seuil franchi a son alerte (créée et envoyée), même quand une seule
   mesure en franchit plusieurs (forte charge) ; avant, seul le plus bas partait.
 - « Solde épuisé » : une alerte par cycle de recharge (une coupure suivant une nouvelle recharge
