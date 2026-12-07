@@ -31,6 +31,8 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
   (fins de ligne LF).
 
 ### Corrigé
+- Firmware : la console dit enfin où l'envoi bloque (Wi-Fi connecté, heure connue, raison
+  d'un échec TLS, motif d'un refus du serveur, mesures acceptées).
 - Wokwi : `partitions.csv` (partition « spiffs » pour LittleFS) ajouté au projet wokwi.com ;
   secours sans système de fichiers : file des mesures et état en RAM, les mesures partent quand
   même. Message ESP-IDF sans conséquence `gpio_pullup_en … input-only pad` (pull-up demandé par

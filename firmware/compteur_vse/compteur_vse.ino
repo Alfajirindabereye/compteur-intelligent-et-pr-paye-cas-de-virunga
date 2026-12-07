@@ -137,6 +137,7 @@ void network_task(void*) {
           journal.shift_time(delta, true);  // mesures prises avant de connaître l'heure
           unlock_data();
           set_system_time(true_time);
+          Serial.println("[HORLOGE] heure connue (réseau)");
         }
       }
       lock_data();
@@ -144,6 +145,9 @@ void network_task(void*) {
       network_ok = connected;
       if (connected && forwarder.ready(uptime_ms())) {
         FlushReport report = forwarder.flush(&network, &replies, &state, uptime_ms(), esp_random());
+        if (report.sent) Serial.printf("[ENVOI] %lu mesure(s) acceptée(s) par le serveur\n", (unsigned long)report.sent);
+        if (report.discarded) Serial.printf("[ENVOI] %lu mesure(s) refusée(s) par le serveur (HTTP %d)\n",
+                                            (unsigned long)report.discarded, report.last_status);
         if (!report.ok) Serial.printf("[ENVOI] échec (HTTP %d), %lu mesure(s) gardée(s)\n", report.last_status,
                                       (unsigned long)journal.size());
         if (report.clock_shift) Serial.printf("[HORLOGE] recalée de %lld ms\n", (long long)report.clock_shift);

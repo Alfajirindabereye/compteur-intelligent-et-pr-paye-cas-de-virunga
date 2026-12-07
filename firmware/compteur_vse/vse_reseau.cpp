@@ -115,7 +115,15 @@ void Network::begin() {
 
 bool Network::ensure_connected() {
 #ifdef VSE_WOKWI
-  connected_ = WiFi.status() == WL_CONNECTED;
+  bool now_connected = WiFi.status() == WL_CONNECTED;
+  if (now_connected != connected_) {  // changement d'état annoncé une fois (diagnostic Wokwi)
+    if (now_connected) {
+      Serial.printf("[RESEAU] Wi-Fi Wokwi-GUEST connecté, adresse %s\n", WiFi.localIP().toString().c_str());
+    } else {
+      Serial.println("[RESEAU] Wi-Fi perdu");
+    }
+  }
+  connected_ = now_connected;
   return connected_;
 #else
   if (modem.isGprsConnected()) {
@@ -182,7 +190,16 @@ bool Network::open_connection() {
   client.stop();
   // En TLS, mbedTLS vérifie les dates du certificat avec l'heure du système, réglée par
   // compteur_vse.ino dès que l'heure est connue (réseau mobile, NTP ou serveur).
-  return client.connect(VSE_SERVER_HOST, VSE_SERVER_PORT) == 1;
+  if (client.connect(VSE_SERVER_HOST, VSE_SERVER_PORT) == 1) return true;
+#if defined(VSE_WOKWI) && VSE_USE_TLS
+  char reason[128] = "";
+  secure_client.lastError(reason, sizeof(reason));
+  Serial.printf("[RESEAU] connexion à %s:%d impossible : %s\n", VSE_SERVER_HOST, VSE_SERVER_PORT,
+                reason[0] ? reason : "pas de réponse");
+#else
+  Serial.printf("[RESEAU] connexion à %s:%d impossible\n", VSE_SERVER_HOST, VSE_SERVER_PORT);
+#endif
+  return false;
 }
 
 HttpResult Network::post(const char* path, const char* body, size_t length, const char* signature) {
@@ -245,6 +262,8 @@ HttpResult Network::post(const char* path, const char* body, size_t length, cons
     }
     response[result.length] = '\0';
     if (close_after) client.stop();
+    // Refus du serveur : motif affiché (un 400 « trop ancien » au démarrage est normal : il donne l'heure).
+    if (result.status >= 400) Serial.printf("[SERVEUR] HTTP %d : %.200s\n", result.status, response);
   } else {
     result.status = 0;  // pas de réponse exploitable : la connexion repart de zéro
     client.stop();
