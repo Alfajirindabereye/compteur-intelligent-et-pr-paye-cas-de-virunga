@@ -65,7 +65,7 @@ vi.mock("@/lib/djangoEnergy", () => ({
   registerSubscriber: mocks.registerSubscriber,
   requestRelayCommand: mocks.requestRelayCommand,
   fetchRelayCommands: mocks.fetchRelayCommands,
-  useDjangoDashboard: () => ({ data: { ...dashboard, ...mocks.extra, relay_command: mocks.requestRelayCommand.mock.calls.length ? { id: "6f1c2b9e-0d3a-4f6e-9b1a-2c3d4e5f6a7b", number: 1, status: "PENDING", desired_state: "OFF" } : null }, isLoading: false, error: null }),
+  useDjangoDashboard: () => ({ data: { ...dashboard, ...mocks.extra, relay_command: mocks.extra.relay_command !== undefined ? mocks.extra.relay_command : mocks.requestRelayCommand.mock.calls.length ? { id: "6f1c2b9e-0d3a-4f6e-9b1a-2c3d4e5f6a7b", number: 1, status: "PENDING", desired_state: "OFF" } : null }, isLoading: false, error: null }),
   useDjangoDevices: () => ({ data: null, isLoading: false, error: null }),
   useDjangoConsumption: () => ({ data: null, isLoading: false, error: null }),
   useDjangoEnergyPlans: () => ({
@@ -274,7 +274,28 @@ describe("public and subscriber UI", () => {
     expect(summary).toHaveTextContent("Fourni");
     expect(summary).toHaveTextContent("Coupure en cours");
     // La prochaine demande possible est le rétablissement (sens tiré de l'état voulu).
-    expect(screen.getByRole("button", { name: "Rétablir le courant", hidden: false })).toBeInTheDocument();
+    expect(within(summary).getByRole("button", { name: "Rétablir le courant" })).toBeEnabled();
+  });
+
+  it("restores power while a cut still waits for an offline meter", async () => {
+    // Coupure demandée, compteur hors ligne : la commande reste « en attente ». Le bouton ne doit
+    // pas rester bloqué : « Rétablir » envoie la demande inverse, qui remplace la coupure.
+    mocks.extra = {
+      meter: { ...dashboard.meter, device_status: "OFFLINE", relay_status: true, relay_desired: false, relay_reason: "ISOLEMENT_ABONNE" },
+      relay_command: { id: "6f1c2b9e-0d3a-4f6e-9b1a-2c3d4e5f6a7b", number: 1, status: "PENDING", desired_state: "OFF" },
+    };
+    const user = userEvent.setup();
+    render(<Home />);
+    await user.click(screen.getByRole("button", { name: /Espace Abonné/i }));
+    await signIn(user);
+
+    const summary = await screen.findByRole("region", { name: "Mon compteur" });
+    const restore = within(summary).getByRole("button", { name: "Rétablir le courant" });
+    expect(restore).toBeEnabled();
+    await user.click(restore);
+    expect(screen.getByText(/hors ligne : la demande lui sera transmise/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Confirmer le rétablissement" }));
+    expect(mocks.requestRelayCommand).toHaveBeenCalledWith("subscriber-token", "ON", expect.stringMatching(/^relais-/));
   });
 
   it("renders the daily consumption and recharge-origin donuts with totals", async () => {

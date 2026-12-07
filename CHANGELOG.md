@@ -31,6 +31,9 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
   (fins de ligne LF).
 
 ### Corrigé
+- Tableau de bord : « Rétablir le courant » restait bloqué (« Commande en cours… ») tant qu'une
+  coupure attendait un compteur hors ligne. La demande inverse est maintenant possible : le
+  serveur remplace la coupure en attente (SUPERSEDED).
 - Firmware : la console dit enfin où l'envoi bloque (Wi-Fi connecté, heure connue, raison
   d'un échec TLS, motif d'un refus du serveur, mesures acceptées).
 - Wokwi : `partitions.csv` (partition « spiffs » pour LittleFS) ajouté au projet wokwi.com ;

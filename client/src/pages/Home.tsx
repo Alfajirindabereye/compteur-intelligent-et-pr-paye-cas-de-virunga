@@ -864,6 +864,7 @@ function MeterStatusHero({
   onRelay,
   relayReason = null,
   relayPending = false,
+  relayDesiredOn,
 }: {
   label?: string;
   className?: string;
@@ -882,11 +883,16 @@ function MeterStatusHero({
   onRelay: () => void;
   /** Raison d'une coupure voulue (serveur) ; null = courant voulu. */
   relayReason?: "SOLDE_EPUISE" | "ISOLEMENT_ABONNE" | null;
-  /** Une commande est en cours : pas de seconde demande. */
+  /** Demande en cours d'envoi au serveur : pas de double clic. */
   relayPending?: boolean;
+  /** État voulu (une commande acceptée mais pas encore exécutée compte déjà). */
+  relayDesiredOn?: boolean;
 }) {
+  // Sens de la prochaine demande : tiré de l'état VOULU. Une coupure qui attend le compteur
+  // (hors ligne) peut donc être annulée par « Rétablir » : le serveur la remplace.
+  const wantOn = relayDesiredOn ?? relayOn;
   // Rétablir est impossible tant que le crédit est épuisé : seul « Recharger » a un sens.
-  const restoreBlocked = relayReason === "SOLDE_EPUISE" || (!relayOn && balanceKwh <= 0);
+  const restoreBlocked = relayReason === "SOLDE_EPUISE" || (!wantOn && balanceKwh <= 0);
   const percent = Math.max(0, Math.min(100, creditPercent));
   const barTone = percent <= 15 || low ? "bg-amber-400" : "bg-sky-300";
   // Autonomie : au rythme instantané si du courant passe, sinon à la moyenne de la semaine.
@@ -970,7 +976,7 @@ function MeterStatusHero({
             <Power className="mr-2 h-4 w-4" />
             {relayPending
               ? t("Commande en cours…")
-              : relayOn
+              : wantOn
                 ? t("Couper le courant")
                 : t("Rétablir le courant")}
           </Button>
@@ -2179,8 +2185,11 @@ function Dashboard({
   const [ackBusy, setAckBusy] = useState<number | null>(null);
   const [alertError, setAlertError] = useState("");
   useEffect(() => {
-    if (!data?.relay_command) setOptimisticCommand(null);
-  }, [data?.relay_command]);
+    // Demande optimiste oubliée dès que le serveur la reflète (ou qu'il n'y a plus de commande).
+    if (!data?.relay_command || data.meter.relay_desired === (optimisticCommand === "ON")) {
+      setOptimisticCommand(null);
+    }
+  }, [data?.relay_command, data?.meter.relay_desired, optimisticCommand]);
   // Appareils connectés et série de consommation de la période choisie.
   // Déclarés avant le retour anticipé : l'ordre des hooks reste stable.
   const devicesQuery = useDjangoDevices(subscriber.accessToken, preview);
@@ -2241,15 +2250,20 @@ function Dashboard({
   // État RÉEL (mesuré par le compteur) pour l'affichage ; état VOULU pour décider du sens
   // de la prochaine demande (une coupure acceptée mais pas encore exécutée compte déjà).
   const relayOn = data.meter.relay_status;
-  const relayDesiredOn = data.meter.relay_desired ?? relayOn;
+  // Juste après une demande, avant le rafraîchissement : l'état demandé fait foi.
+  const relayDesiredOn = optimisticCommand
+    ? optimisticCommand === "ON"
+    : (data.meter.relay_desired ?? relayOn);
   const relayReason = data.meter.relay_reason ?? null;
   const pending =
     Boolean(optimisticCommand) || isActiveRelayStatus(data.relay_command?.status);
   // Crédit épuisé : le serveur refuse le rétablissement (409), seule la recharge le rétablit.
   const restoreBlocked =
     !relayDesiredOn && (relayReason === "SOLDE_EPUISE" || (data.balance.kwh ?? 0) <= 0);
+  // Une commande qui attend le compteur (hors ligne, par exemple) ne bloque pas la demande
+  // inverse : le serveur la remplace (SUPERSEDED). Seul l'envoi en cours empêche un double clic.
   const openRelayConfirm = () => {
-    if (pending || restoreBlocked) return;
+    if (submittingCommand || restoreBlocked) return;
     relayKey.current = null; // nouvelle demande : nouvelle clé d'idempotence
     setCommandError("");
     setConfirm(true);
@@ -2600,7 +2614,8 @@ function Dashboard({
             onRecharge={() => setView("recharges")}
             onRelay={openRelayConfirm}
             relayReason={relayReason}
-            relayPending={pending}
+            relayPending={submittingCommand}
+            relayDesiredOn={relayDesiredOn}
           />
           {/* Indicateurs clés */}
           <div
@@ -2743,7 +2758,7 @@ function Dashboard({
                       )}
                     </div>
                     <Button
-                      disabled={submittingCommand || pending || restoreBlocked}
+                      disabled={submittingCommand || restoreBlocked}
                       onClick={openRelayConfirm}
                       className="h-9 bg-amber-500 text-brand-navy hover:brightness-90"
                       variant="secondary"
