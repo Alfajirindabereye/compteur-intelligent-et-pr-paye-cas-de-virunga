@@ -11,7 +11,7 @@
 // --- Broches (ESP32 DevKit) ----------------------------------------------------------------
 #define PIN_GSM_RX 16      // ESP32 reçoit  <- TX du SIM800L
 #define PIN_GSM_TX 17      // ESP32 envoie  -> RX du SIM800L
-#define PIN_PZEM_RX 35     // ESP32 reçoit  <- TX du PZEM-004T (35 : entrée seule, suffit)
+#define PIN_PZEM_RX 35     // ESP32 reçoit  <- TX du PZEM-004T (35 : entrée seule, suffit ; PZEM en 3,3 V : sans diviseur)
 #define PIN_PZEM_TX 23     // ESP32 envoie  -> RX du PZEM-004T
 #define PIN_LCD_SDA 21
 #define PIN_LCD_SCL 22
@@ -28,13 +28,13 @@
 #define PIN_LED_GREEN 18
 #define PIN_LED_RED 19
 #define PIN_TAMPER 5       // contact du capot : fermé = relié à la masse ; ouvert = HIGH (pull-up)
-#define PIN_LOAD_POT 34    // Wokwi seulement : potentiomètre qui simule la charge de la maison
 
-// Niveau qui ferme le relais : HIGH (Wokwi, modules à transistor) ; LOW pour la plupart des modules à optocoupleur.
+// Niveau qui ferme le relais : HIGH (module réglé sur « High », et Wokwi) ; LOW pour un module réglé sur « Low ».
 #define RELAY_ACTIVE_LEVEL HIGH
+// Écran LCD 16x2 I2C (adaptateur PCF8574, adresse 0x27 ; 0x3F sur certains modules).
 #define LCD_I2C_ADDRESS 0x27
-#define LCD_COLUMNS 20
-#define LCD_ROWS 4
+#define LCD_COLUMNS 16
+#define LCD_ROWS 2
 
 // --- Rythmes --------------------------------------------------------------------------------
 // GSM : une mesure toutes les 15 s, envoyées par lots toutes les 60 s sur une connexion TLS
@@ -48,9 +48,6 @@
 #define MEASURE_INTERVAL_MS 15000UL
 #define UPLINK_INTERVAL_MS 60000UL
 #endif
-// Wokwi : la consommation est accélérée (× 60 : une minute simulée débite une heure) pour voir le
-// solde baisser et la coupure arriver en quelques minutes. 1 = temps réel.
-#define WOKWI_TIME_FACTOR 60.0f
 #define STATE_SAVE_INTERVAL_MS 60000UL   // solde écrit en flash au plus une fois par minute (usure)
 #define JOURNAL_CAPACITY 15000UL         // mesures gardées sans réseau (≈ 62 h à 15 s ; 960 Ko)
 #define HTTP_TIMEOUT_MS 30000UL          // GSM 2G : une réponse peut prendre plusieurs secondes

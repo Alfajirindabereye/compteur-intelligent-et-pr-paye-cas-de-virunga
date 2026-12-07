@@ -38,6 +38,10 @@ if PRODUCTION and (not ALLOWED_HOSTS or "*" in ALLOWED_HOSTS):
     if os.getenv("DJANGO_ALLOW_ANY_HOST") != "true":
         warnings.warn("DJANGO_ALLOWED_HOSTS n'est pas défini : seul l'accès local est autorisé.", stacklevel=1)
         ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
+# Tests : tous les hôtes, comme en développement, même quand le .env du poste limite
+# DJANGO_ALLOWED_HOSTS (tunnel, nom de domaine) : les résultats ne dépendent pas du poste.
+if TESTING:
+    ALLOWED_HOSTS = ["*"]
 # Le contrôle de santé de Docker appelle http://127.0.0.1:8000 depuis le conteneur même :
 # sans ces hôtes, il recevait 400 et le conteneur restait « unhealthy ». Le port 8000 n'est
 # pas publié (seul le reverse-proxy y accède, avec l'en-tête Host du vrai domaine).

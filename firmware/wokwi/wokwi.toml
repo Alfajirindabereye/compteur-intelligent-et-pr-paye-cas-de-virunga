@@ -1,11 +1,18 @@
-# Simulation Wokwi (extension VS Code « Wokwi Simulator ») du compteur, avant le vrai matériel.
+# Simulation Wokwi dans VS Code (extension « Wokwi Simulator »). Sur wokwi.com, utiliser plutôt
+# preparer_web.py (voir firmware/README.md, « Démonstration Wokwi »).
 # 1. firmware/ : pio run -e wokwi          2. VS Code : « Wokwi: Start Simulator » sur ce fichier.
 [wokwi]
 version = 1
 firmware = "../.pio/build/wokwi/firmware.bin"
 elf = "../.pio/build/wokwi/firmware.elf"
 
+# Puce PZEM-004T simulée (appareils de la maison) : à compiler en WebAssembly avec l'en-tête
+# officiel wokwi-api.h (voir firmware/README.md). wokwi.com la compile tout seul.
+[[chip]]
+name = "pzem-004t"
+binary = "pzem-004t.chip.wasm"
+
 # Passerelle IoT privée : l'ESP32 simulé joint le serveur Django du PC à l'adresse
-# http://host.wokwi.internal:8000 (voir firmware/README.md, « Tester dans Wokwi »).
+# http://host.wokwi.internal:8000.
 [net]
 gateway = true

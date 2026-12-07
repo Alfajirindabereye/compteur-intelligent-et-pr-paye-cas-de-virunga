@@ -400,6 +400,7 @@ def credit_status(meter: Meter) -> dict:
         "percent": round(percent, 1) if percent is not None else None,
         # Seuil le plus bas franchi (le plus urgent), ou None au-dessus de 15 %.
         "threshold": min(crossed) if crossed else None,
+        "crossed": crossed,  # tous les seuils franchis, du plus haut au plus bas
         "since": since,
     }
 
@@ -441,20 +442,28 @@ def detect_anomalies(meter: Meter, data: dict | None = None) -> list[Alert]:
             "Le capot du compteur est ouvert : intervention non prévue ou tentative de fraude, à vérifier sur place.")
     if meter.balance_kwh <= LOW_BALANCE_KWH:
         add("SOLDE_BAS", "WARNING", f"Solde bas : {meter.balance_kwh} kWh restants.")
-    if meter.balance_kwh <= 0:
-        add("SOLDE_EPUISE", "CRITICAL", "Solde épuisé : courant coupé automatiquement.")
 
-    # Alertes dégressives 15 / 10 / 5 / 3 / 1 % : une seule par seuil et par cycle de recharge.
+    # Alertes dégressives 15 / 10 / 5 / 3 / 1 % : une par seuil et par cycle de recharge.
+    # Chaque seuil franchi a la sienne, même si une seule mesure en franchit plusieurs (forte
+    # charge : fer à repasser, cuisinière) : l'abonné voit la descente 15 → 10 → 5 → 3 → 1 %.
     credit = credit_status(meter)
-    if credit["threshold"] is not None:
-        kind = f"CREDIT_SEUIL_{credit['threshold']}"
-        if not meter.alerts.filter(kind=kind, created_at__gte=credit["since"]).exists():
-            severity = "CRITICAL" if credit["threshold"] <= 5 else "WARNING"
-            created.append(Alert.objects.create(
-                meter=meter, kind=kind, severity=severity,
-                message=(f"Crédit à {credit['percent']:.0f} % (seuil {credit['threshold']} %) : il vous reste "
-                         f"{Decimal(str(meter.balance_kwh)):.2f} kWh. Pensez à recharger."),
-            ))
+    already_sent = set(meter.alerts.filter(kind__startswith="CREDIT_SEUIL_", created_at__gte=credit["since"])
+                       .values_list("kind", flat=True))
+    for threshold in credit["crossed"]:
+        kind = f"CREDIT_SEUIL_{threshold}"
+        if kind in already_sent:
+            continue
+        severity = "CRITICAL" if threshold <= 5 else "WARNING"
+        created.append(Alert.objects.create(
+            meter=meter, kind=kind, severity=severity,
+            message=(f"Crédit à {credit['percent']:.0f} % (seuil {threshold} %) : il vous reste "
+                     f"{Decimal(str(meter.balance_kwh)):.3f} kWh. Pensez à recharger."),
+        ))
+    # Solde épuisé : une fois par cycle de recharge (la coupure suivante, après une nouvelle
+    # recharge, est de nouveau signalée, même moins de 15 minutes plus tard).
+    if meter.balance_kwh <= 0 and not meter.alerts.filter(kind="SOLDE_EPUISE", created_at__gte=credit["since"]).exists():
+        created.append(Alert.objects.create(meter=meter, kind="SOLDE_EPUISE", severity="CRITICAL",
+                                            message="Solde épuisé : courant coupé automatiquement."))
 
     budget = getattr(meter, "budget", None)
     if budget is not None and budget.limit_kwh > 0:

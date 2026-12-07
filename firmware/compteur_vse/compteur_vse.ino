@@ -29,7 +29,8 @@ using namespace vse;
 
 const char kJournalPath[] = "/littlefs/mesures.bin";
 const char kStatePath[] = "/littlefs/etat.bin";
-const double kLowCreditKwh = 1.0;
+// Seuils d'alerte du crédit, en % de la dernière recharge : les mêmes que le serveur.
+const int kCreditThresholds[] = {15, 10, 5, 3, 1};
 
 SemaphoreHandle_t data_lock;
 void lock_data() { xSemaphoreTake(data_lock, portMAX_DELAY); }
@@ -53,6 +54,19 @@ bool network_ok = false;
 float last_power_w = 0, last_voltage_v = 0;
 bool state_dirty = false;
 uint32_t last_save_ms = 0;
+// Crédit en % de la dernière recharge (le « plein » du cycle), pour les alertes à l'écran.
+double credit_peak_kwh = 0;
+int last_threshold = 101;  // dernier seuil annoncé dans ce cycle
+
+void new_credit_cycle() {  // verrou tenu
+  credit_peak_kwh = state.balance_kwh;
+  last_threshold = 101;
+}
+
+int credit_percent() {  // verrou tenu ; -1 si aucune recharge connue
+  if (credit_peak_kwh <= 0) return -1;
+  return (int)(state.balance_kwh * 100.0 / credit_peak_kwh + 0.5);
+}
 
 uint64_t uptime_ms() { return (uint64_t)(esp_timer_get_time() / 1000); }
 
@@ -78,6 +92,7 @@ class Replies : public ReplySink {
   void on_reply(const Reply& reply) override {  // appelé par la tâche réseau, verrou tenu
     ReplyEffects effects = apply_reply(&state, reply);
     credit_event_kwh += effects.credited_kwh;
+    if (effects.credited_kwh > 0) new_credit_cycle();
     if (effects.relay_changed) {
       hardware.set_relay(state.relay_on);
       relay_event = true;
@@ -140,6 +155,7 @@ void handle_code() {
   KeypadResult result = enter_code(&state, VSE_KEYPAD_KEY, entry);
   if (result.outcome == KeypadOutcome::kCredited) {
     hardware.set_relay(state.relay_on);
+    new_credit_cycle();
     save_now();
     flush_requested = true;  // le serveur est prévenu sans attendre le prochain envoi
   } else if (result.outcome == KeypadOutcome::kInvalid || result.outcome == KeypadOutcome::kLocked) {
@@ -150,7 +166,7 @@ void handle_code() {
   switch (result.outcome) {
     case KeypadOutcome::kCredited:
       snprintf(text, sizeof(text), "+%.3f kWh", result.energy_kwh);
-      hardware.flash_message("Recharge acceptee", text, 4000);
+      hardware.flash_message("Recharge OK", text, 4000);
       hardware.beep_ok();
       break;
     case KeypadOutcome::kWrongLength:
@@ -158,12 +174,12 @@ void handle_code() {
       hardware.beep_error();
       break;
     case KeypadOutcome::kInvalid:
-      snprintf(text, sizeof(text), "%d essai(s) restant(s)", result.remaining_attempts);
+      snprintf(text, sizeof(text), "Reste %d essai(s)", result.remaining_attempts);
       hardware.flash_message("Code invalide", text, 4000);
       hardware.beep_error();
       break;
     case KeypadOutcome::kAlreadyUsed:
-      hardware.flash_message("Code deja utilise", "Aucun credit ajoute", 4000);
+      hardware.flash_message("Code deja servi", "Aucun credit", 4000);
       hardware.beep_error();
       break;
     case KeypadOutcome::kLocked:
@@ -172,7 +188,7 @@ void handle_code() {
       hardware.beep_alarm();
       break;
     case KeypadOutcome::kFull:
-      hardware.flash_message("Reseau absent", "Reessayez plus tard", 4000);
+      hardware.flash_message("Reseau absent", "Reessayez +tard", 4000);
       hardware.beep_error();
       break;
   }
@@ -215,7 +231,6 @@ bool tamper_reported = false;
 void take_measure(bool tamper) {
   Measure measure = sensor.read(state.relay_on);
   lock_data();
-  double before = state.balance_kwh;
   bool cut = measure.ok && consume(&state, measure.delta_kwh);
   if (cut) {
     hardware.set_relay(false);
@@ -238,14 +253,22 @@ void take_measure(bool tamper) {
   if (!journal.append(reading)) Serial.println("[FLASH] mesure non enregistrée");
   last_power_w = reading.power_w;
   last_voltage_v = reading.voltage_v;
-  double after = state.balance_kwh;
+  // Seuil de crédit franchi (15, 10, 5, 3, 1 %) : annoncé une fois par cycle de recharge.
+  int percent = credit_percent();
+  int crossed = 0;
+  for (int threshold : kCreditThresholds) {
+    if (percent >= 0 && percent <= threshold && threshold < last_threshold) crossed = threshold;
+  }
+  if (crossed) last_threshold = crossed;
   unlock_data();
-  if (!measure.ok) hardware.flash_message("Capteur PZEM muet", "Verifier le cablage", 3000);
+  if (!measure.ok) hardware.flash_message("PZEM muet", "Verif. cablage", 3000);
   if (cut) {
     hardware.flash_message("Credit epuise", "Courant coupe", 6000);
     hardware.beep_alarm();
-  } else if (before >= kLowCreditKwh && after < kLowCreditKwh) {
-    hardware.flash_message("Credit faible", "Rechargez bientot", 6000);
+  } else if (crossed) {
+    char text[24];
+    snprintf(text, sizeof(text), "Credit a %d%%", percent);
+    hardware.flash_message(text, "Rechargez vite", 5000);
     hardware.beep_alarm();
   }
 }
@@ -270,7 +293,8 @@ void setup() {
   if (state.keypad_failures >= kMaxKeypadFailures) locked_since = millis();  // blocage gardé au redémarrage
   hardware.set_relay(state.relay_on);
   sensor.begin();
-  hardware.flash_message("Virunga Smart Energy", VSE_METER_ID, 2500);
+  new_credit_cycle();  // référence des seuils : le solde au démarrage
+  hardware.flash_message("Virunga Smart", "Energy", 2500);
   Serial.printf("[DEMARRAGE] %s, solde %.3f kWh, %lu mesure(s) en attente\n", VSE_METER_ID, state.balance_kwh,
                 (unsigned long)journal.size());
   xTaskCreatePinnedToCore(network_task, "reseau", 16384, nullptr, 1, nullptr, 0);
@@ -291,7 +315,7 @@ void loop() {
 
   bool tamper = hardware.tamper_open();
   if (tamper && !tamper_reported) {
-    hardware.flash_message("CAPOT OUVERT", "Intervention signalee", 5000);
+    hardware.flash_message("CAPOT OUVERT", "Fraude signalee", 5000);
     hardware.beep_alarm();
     lock_data();
     flush_requested = true;
@@ -312,7 +336,7 @@ void loop() {
   relay_event = false;
   Display display = {state.balance_kwh, state.energy_kwh, last_power_w, last_voltage_v, state.relay_on,
                      state.cut_reason, signal_percent, network_ok, journal.size(), tamper, meter_clock.known(),
-                     meter_clock.known() ? meter_clock.now_ms(uptime_ms()) : 0};
+                     meter_clock.known() ? meter_clock.now_ms(uptime_ms()) : 0, credit_percent()};
   unlock_data();
 
   if (credit > 0) {
@@ -322,7 +346,7 @@ void loop() {
     hardware.beep_ok();
   } else if (relay_changed) {
     hardware.flash_message(display.relay_on ? "Courant retabli" : "Courant coupe",
-                           display.relay_on ? "" : "par le service", 4000);
+                           display.relay_on ? "Bonne journee" : "par le service", 4000);
   }
   if (screen != Screen::kHome && now >= screen_until) screen = Screen::kHome;
   if (entering) {
@@ -330,6 +354,7 @@ void loop() {
   } else {
     hardware.show(display, screen, VSE_METER_ID);
   }
-  hardware.update_leds(display.relay_on, tamper || display.balance_kwh < kLowCreditKwh, now);
+  bool low_credit = display.credit_percent >= 0 && display.credit_percent <= 15;
+  hardware.update_leds(display.relay_on, tamper || low_credit, now);
   delay(10);
 }

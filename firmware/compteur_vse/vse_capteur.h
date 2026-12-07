@@ -1,4 +1,4 @@
-// Mesure électrique : PZEM-004T v3 (compteur réel) ou charge simulée par un potentiomètre (Wokwi).
+// Mesure électrique : PZEM-004T v3 (compteur réel, ou puce simulée équivalente dans Wokwi).
 #pragma once
 #include <Arduino.h>
 

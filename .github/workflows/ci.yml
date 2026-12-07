@@ -151,7 +151,7 @@ jobs:
       - run: pio pkg install
       - name: Vecteurs à jour (codes et HMAC calculés par le code du serveur)
         run: python test/natif/vecteurs.py && git diff --exit-code -- test/natif/vecteurs.h
-      - name: Tests natifs du cœur (g++)
+      - name: Tests natifs (cœur, protocole, puce PZEM Wokwi ; g++ / gcc)
         run: python test/natif/lancer.py
       - name: Trames de référence à jour (rejouées par backend/energy/tests_firmware.py)
         run: git diff --exit-code -- test/natif/trames

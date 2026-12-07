@@ -4,16 +4,29 @@
   "editor": "wokwi",
   "parts": [
     { "type": "board-esp32-devkit-c-v4", "id": "esp", "top": 0, "left": 0, "attrs": {} },
-    { "type": "wokwi-lcd2004", "id": "lcd", "top": -230, "left": -40, "attrs": { "pins": "i2c" } },
+    { "type": "wokwi-lcd1602", "id": "lcd", "top": -170, "left": -40, "attrs": { "pins": "i2c" } },
     { "type": "wokwi-membrane-keypad", "id": "clavier", "top": -60, "left": 260, "attrs": {} },
-    { "type": "wokwi-buzzer", "id": "buzzer", "top": 210, "left": -170, "attrs": { "volume": "0.1" } },
-    { "type": "wokwi-relay-module", "id": "relais", "top": 270, "left": 110, "attrs": {} },
-    { "type": "wokwi-led", "id": "led_verte", "top": 60, "left": -170, "attrs": { "color": "green", "label": "Courant" } },
-    { "type": "wokwi-led", "id": "led_rouge", "top": 60, "left": -120, "attrs": { "color": "red", "label": "Coupure / alerte" } },
-    { "type": "wokwi-resistor", "id": "r_verte", "top": 140, "left": -180, "rotate": 90, "attrs": { "value": "220" } },
-    { "type": "wokwi-resistor", "id": "r_rouge", "top": 140, "left": -130, "rotate": 90, "attrs": { "value": "220" } },
-    { "type": "wokwi-slide-switch", "id": "capot", "top": -20, "left": -170, "attrs": { "value": "1" } },
-    { "type": "wokwi-potentiometer", "id": "charge", "top": 300, "left": -40, "attrs": { "value": "1500" } }
+    { "type": "wokwi-buzzer", "id": "buzzer", "top": 230, "left": -230, "attrs": { "volume": "0.1" } },
+    { "type": "wokwi-relay-module", "id": "relais", "top": 250, "left": 110, "attrs": {} },
+    { "type": "wokwi-led", "id": "led_verte", "top": 60, "left": -230, "attrs": { "color": "green", "label": "Courant" } },
+    { "type": "wokwi-led", "id": "led_rouge", "top": 60, "left": -180, "attrs": { "color": "red", "label": "Coupure / alerte" } },
+    { "type": "wokwi-resistor", "id": "r_verte", "top": 140, "left": -240, "rotate": 90, "attrs": { "value": "220" } },
+    { "type": "wokwi-resistor", "id": "r_rouge", "top": 140, "left": -190, "rotate": 90, "attrs": { "value": "220" } },
+    { "type": "wokwi-slide-switch", "id": "capot", "top": -20, "left": -230, "attrs": {} },
+
+    { "type": "chip-pzem-004t", "id": "pzem", "top": 380, "left": -60, "attrs": {} },
+
+    { "type": "wokwi-slide-switch", "id": "inter_lampe", "top": 520, "left": -240, "attrs": {} },
+    { "type": "wokwi-led", "id": "led_lampe", "top": 440, "left": -240, "attrs": { "color": "yellow", "label": "Ampoule 100 W" } },
+    { "type": "wokwi-resistor", "id": "r_lampe", "top": 590, "left": -250, "rotate": 90, "attrs": { "value": "220" } },
+
+    { "type": "wokwi-slide-switch", "id": "inter_tv", "top": 520, "left": -120, "attrs": {} },
+    { "type": "wokwi-led", "id": "led_tv", "top": 440, "left": -120, "attrs": { "color": "blue", "label": "Television 150 W" } },
+    { "type": "wokwi-resistor", "id": "r_tv", "top": 590, "left": -130, "rotate": 90, "attrs": { "value": "220" } },
+
+    { "type": "wokwi-slide-switch", "id": "inter_fer", "top": 520, "left": 0, "attrs": {} },
+    { "type": "wokwi-led", "id": "led_fer", "top": 440, "left": 0, "attrs": { "color": "orange", "label": "Fer a repasser 2000 W" } },
+    { "type": "wokwi-resistor", "id": "r_fer", "top": 590, "left": -10, "rotate": 90, "attrs": { "value": "220" } }
   ],
   "connections": [
     [ "esp:TX", "$serialMonitor:RX", "", [] ],
@@ -50,9 +63,32 @@
     [ "capot:2", "esp:5", "violet", [] ],
     [ "capot:1", "esp:GND.1", "black", [] ],
 
-    [ "charge:SIG", "esp:34", "magenta", [] ],
-    [ "charge:VCC", "esp:3V3", "red", [] ],
-    [ "charge:GND", "esp:GND.1", "black", [] ]
+    [ "pzem:TX", "esp:35", "magenta", [] ],
+    [ "pzem:RX", "esp:23", "magenta", [] ],
+    [ "pzem:VCC", "esp:3V3", "red", [] ],
+    [ "pzem:GND", "esp:GND.1", "black", [] ],
+    [ "pzem:RELAIS", "esp:4", "cyan", [] ],
+
+    [ "inter_lampe:1", "esp:GND.1", "black", [] ],
+    [ "inter_lampe:3", "esp:3V3", "red", [] ],
+    [ "inter_lampe:2", "pzem:INTER_LAMPE", "yellow", [] ],
+    [ "pzem:LED_LAMPE", "led_lampe:A", "yellow", [] ],
+    [ "led_lampe:C", "r_lampe:1", "black", [] ],
+    [ "r_lampe:2", "esp:GND.1", "black", [] ],
+
+    [ "inter_tv:1", "esp:GND.1", "black", [] ],
+    [ "inter_tv:3", "esp:3V3", "red", [] ],
+    [ "inter_tv:2", "pzem:INTER_TV", "blue", [] ],
+    [ "pzem:LED_TV", "led_tv:A", "blue", [] ],
+    [ "led_tv:C", "r_tv:1", "black", [] ],
+    [ "r_tv:2", "esp:GND.1", "black", [] ],
+
+    [ "inter_fer:1", "esp:GND.1", "black", [] ],
+    [ "inter_fer:3", "esp:3V3", "red", [] ],
+    [ "inter_fer:2", "pzem:INTER_FER", "orange", [] ],
+    [ "pzem:LED_FER", "led_fer:A", "orange", [] ],
+    [ "led_fer:C", "r_fer:1", "black", [] ],
+    [ "r_fer:2", "esp:GND.1", "black", [] ]
   ],
   "dependencies": {}
 }

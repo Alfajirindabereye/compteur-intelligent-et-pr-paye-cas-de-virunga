@@ -49,8 +49,8 @@ type Currency = "CDF" | "USD";
 // Montants rapides et bornes par devise : les bornes couvrent tous les réseaux (M-Pesa :
 // 500 FC ou 0,50 US$ minimum ; 1 000 000 FC ou 400 US$ au plus, soit le même plafond).
 const CURRENCIES: Record<Currency, { presets: number[]; initial: number; min: number; max: number; digits: number; symbol: string }> = {
-  CDF: { presets: [2500, 5000, 10000, 20000, 50000], initial: 10000, min: 500, max: 1_000_000, digits: 0, symbol: "FC" },
-  USD: { presets: [1, 2, 5, 10, 20], initial: 5, min: 0.5, max: 400, digits: 2, symbol: "US$" },
+  CDF: { presets: [500, 2500, 5000, 10000, 20000, 50000], initial: 10000, min: 500, max: 1_000_000, digits: 0, symbol: "FC" },
+  USD: { presets: [0.5, 1, 2, 5, 10, 20], initial: 5, min: 0.5, max: 400, digits: 2, symbol: "US$" },
 };
 const PENDING_TIMEOUT_MS = 3 * 60 * 1000;
 const POLL_MS = 3000;

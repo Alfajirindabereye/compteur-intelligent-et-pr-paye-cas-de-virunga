@@ -1,0 +1,94 @@
+# Démonstration devant le jury : alertes et coupure (Wokwi)
+
+Le compteur simulé dans Wokwi parle à l'application réelle (backend Django + tunnel) par le même
+protocole que le vrai boîtier. On achète une **toute petite recharge (500 FC = 0,2 kWh)**, on
+allume les grosses charges, et le jury voit en quelques minutes les alertes 15 / 10 / 5 / 3 / 1 %,
+la coupure à 0 kWh, puis le rétablissement après une nouvelle recharge.
+
+## Durées (temps réel, aucune accélération)
+
+Tarif : 2 500 FC/kWh, donc 500 FC = **0,200 kWh**. Une mesure toutes les 5 secondes.
+
+| Charges allumées | Puissance | 15 % | 10 % | 5 % | 3 % | 1 % | **Coupure** |
+|---|---|---|---|---|---|---|---|
+| Ampoule + télévision + fer + curseur à 20 A | ≈ 6 650 W | 1 min 32 | 1 min 37 | 1 min 43 | 1 min 45 | 1 min 47 | **1 min 48** |
+| Ampoule + télévision + fer | 2 250 W | 4 min 32 | 4 min 48 | 5 min 04 | 5 min 10 | 5 min 17 | **5 min 20** |
+| Fer seul | 2 000 W | 5 min 06 | 5 min 24 | 5 min 42 | 5 min 49 | 5 min 56 | **6 min 00** |
+
+Durées comptées depuis l'arrivée de la recharge sur le compteur. Chaque alerte arrive au plus
+5 s après le seuil (rythme des mesures) ; avec toutes les charges, deux seuils proches (3 % et
+1 %) peuvent arriver dans la même mesure : les deux alertes sont quand même créées et envoyées.
+Au-dessus de 5 000 W, l'alerte « Surconsommation » s'ajoute.
+
+**Démonstration complète avec toutes les charges : environ 4 minutes.**
+
+- 15 s : premier achat de 500 FC, crédit reçu par le compteur.
+- 10 s : mise en route des appareils.
+- 1 min 48 : descente du crédit, avec les 5 alertes puis la coupure.
+- 30 s : nouvel achat et rétablissement.
+- Environ 1 min : explications.
+
+## Avant le jury (répétition, 15 minutes avant)
+
+1. Backend et tunnel lancés dans vos fenêtres. Si l'adresse du tunnel a changé :
+
+   ```bash
+   cd backend
+   .venv\Scripts\python manage.py firmware_config --meter VSF-DEMO-ALF-001 --server https://<nouvelle-adresse>.trycloudflare.com
+   cd ..
+   python firmware/wokwi/preparer_web.py
+   ```
+
+   puis réimporter `firmware/wokwi/web/config_compteur.h` dans le projet wokwi.com.
+2. Ne pas faire tourner `simulate_meter` sur `VSF-DEMO-ALF-001` en même temps : un seul compteur
+   par identifiant.
+3. Démarrer la simulation Wokwi une première fois. Le compteur Wokwi démarre à **0 kWh** (sa
+   mémoire est vierge à chaque lancement) : l'application aligne le solde sur lui (le compteur
+   fait autorité) et le montre coupé. Les alertes de cette remise à zéro arrivent maintenant,
+   pas devant le jury : les acquitter dans l'application.
+4. Vérifier : écran `Solde   0.000kWh` / `COUPE: rechargez`, LED rouge fixe ; dans
+   l'application (compte ALFAJIRI), solde 0 kWh et courant coupé.
+5. Préparer le moyen de recharge :
+   - **dans l'application** : bouton **500 FC**. Le paiement mobile money demande des clés PawaPay
+     (bac à sable) dans `backend/.env` ; sans elles, l'application répond « paiement
+     indisponible » ;
+   - **par code** (fonctionne toujours) : espace administrateur → code de recharge de **0,2 kWh**
+     pour `VSF-DEMO-ALF-001`, ou espace revendeur (`KAHINDO`) → vente de **500 FC**. Préparer
+     2 codes (un par recharge) ; chaque code ne sert qu'une fois.
+
+## Devant le jury
+
+1. **Présenter** côte à côte Wokwi (compteur, 3 appareils, puce PZEM) et l'application ouverte
+   sur le tableau de bord de l'abonné. Le compteur est coupé, solde 0 kWh.
+2. **Recharger 500 FC** : bouton 500 FC dans l'application, ou taper le code de 20 chiffres au
+   clavier Wokwi puis `#`. En 5 s au plus : `Recharge recue` / `+0.200 kWh`, bips, LED verte,
+   relais fermé ; l'application affiche 0,200 kWh et le courant rétabli.
+3. **Allumer** l'ampoule, la télévision et le fer (interrupteurs : leurs LED s'allument), puis
+   cliquer sur la puce PZEM et pousser **« Charge supplémentaire »** à **20 A**. L'écran affiche
+   ≈ 6 650 W ; l'application montre la puissance en direct.
+4. **Commenter la descente** (≈ 1 min 30) : la courbe et le solde baissent en direct.
+5. **Alertes** de 1 min 32 à 1 min 47 : 15 %, 10 %, 5 %, 3 %, 1 %. À chacune :
+   - dans l'application, une nouvelle alerte ; elle est aussi envoyée par WhatsApp / e-mail si
+     les prestataires sont configurés (journal : `/api/admin/notifications/`) ;
+   - sur le compteur, `Credit a 10%` / `Rechargez vite` et 3 bips ; la LED rouge clignote
+     sous 15 %.
+6. **Coupure** à 1 min 48 :
+   - le compteur affiche `Credit epuise` / `Courant coupe` ;
+   - le relais s'ouvre, la LED rouge est fixe et les LED des appareils s'éteignent ;
+   - l'application montre un solde de 0 kWh, le courant coupé et l'alerte « Solde épuisé ».
+
+   Insister : le compteur coupe **seul**, même sans réseau.
+7. **Rétablissement** : nouvelle recharge de 500 FC (application ou second code). En 5 s au plus,
+   le courant revient (LED verte, appareils rallumés) et l'application le montre.
+   - Pour rejouer la descente : laisser les charges allumées.
+   - Pour finir : éteindre les appareils.
+
+## En cas de souci
+
+| Symptôme | Cause probable |
+|---|---|
+| `--` en fin de 2e ligne (touche B : `Hors reseau`), rien dans l'application | Tunnel arrêté ou adresse changée (relancer `firmware_config` + `preparer_web.py`) |
+| Moniteur série : échec HTTP 401 | Ancienne clé : réimporter `config_compteur.h` à jour |
+| Moniteur série : échec HTTP 0 | Le serveur ne répond pas (backend ou tunnel arrêté) |
+| `PZEM muet` | Puce PZEM absente du projet (fichiers `pzem-004t.chip.*`) ou mal reliée (TX→35, RX←23) |
+| Pas de WhatsApp | Prestataire non configuré : l'alerte reste visible dans l'application |

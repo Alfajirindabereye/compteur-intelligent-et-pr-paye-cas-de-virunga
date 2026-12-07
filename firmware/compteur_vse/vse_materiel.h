@@ -1,4 +1,4 @@
-// Interface avec l'abonné et organes du compteur : écran LCD 20x4 (I2C), clavier 4x4,
+// Interface avec l'abonné et organes du compteur : écran LCD 16x2 (I2C), clavier 4x4,
 // buzzer, LED verte / rouge, relais de coupure et contact d'ouverture du boîtier.
 //
 // Clavier :  0-9 saisir un code de recharge (20 chiffres)   # valider   * effacer un chiffre
@@ -23,6 +23,7 @@ struct Display {
   bool tamper;
   bool clock_known;
   int64_t now_ms;
+  int credit_percent;  // solde en % de la dernière recharge (-1 : inconnu)
 };
 
 class Hardware {
@@ -38,7 +39,7 @@ class Hardware {
   void update_leds(bool relay_on, bool alert, uint32_t now_ms);
   void show(const Display& display, Screen screen, const char* meter_id);
   void show_entry(const char* digits);  // saisie d'un code en cours
-  // Message de 2 lignes affiché `duration_ms` à la place de l'écran courant.
+  // Message de 2 lignes (16 caractères) affiché `duration_ms` à la place de l'écran courant.
   void flash_message(const char* line1, const char* line2, uint32_t duration_ms);
   bool message_active() const { return millis() < message_until_; }
 

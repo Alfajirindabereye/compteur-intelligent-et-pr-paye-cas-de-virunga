@@ -26,15 +26,15 @@ PROGRAMMES = {
 }
 
 
-def compilateur() -> list[str]:
-    for nom in ("g++", "clang++"):
+def compilateur(langage: str = "c++") -> list[str]:
+    for nom in (("g++", "clang++") if langage == "c++" else ("gcc", "clang")):
         if shutil.which(nom):
             return [nom]
     try:
         import ziglang  # noqa: F401  (seulement pour savoir s'il est installé)
     except ImportError:
-        sys.exit("Aucun compilateur C++ : installez g++ ou `pip install ziglang`.")
-    return [sys.executable, "-m", "ziglang", "c++"]
+        sys.exit("Aucun compilateur C/C++ : installez g++ ou `pip install ziglang`.")
+    return [sys.executable, "-m", "ziglang", "c++" if langage == "c++" else "cc"]
 
 
 def arduinojson() -> Path:
@@ -62,6 +62,13 @@ def main() -> int:
             # Exécuté dans un dossier temporaire : les fichiers de test en flash y sont créés.
             if subprocess.run(arguments, cwd=travail).returncode:  # noqa: S603
                 echecs += 1
+        # Puce Wokwi « PZEM-004T » (C) : protocole Modbus et charges de la démonstration.
+        puce = Path(travail) / ("test_puce_pzem" + (".exe" if sys.platform == "win32" else ""))
+        print("== test_puce_pzem")
+        commande = [*compilateur("c"), "-std=c11", "-O1", "-Wall", "-Wextra", "-Werror", f"-I{ICI}",
+                    f"-I{FIRMWARE / 'wokwi'}", str(ICI / "test_puce_pzem.c"), "-lm", "-o", str(puce)]
+        if subprocess.run(commande).returncode or subprocess.run([str(puce)], cwd=travail).returncode:  # noqa: S603
+            echecs += 1
     print("Tests natifs : " + ("OK" if not echecs else f"{echecs} programme(s) en échec"))
     return 1 if echecs else 0
 

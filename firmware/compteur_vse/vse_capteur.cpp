@@ -1,15 +1,13 @@
 #include "vse_capteur.h"
 
-#include "config.h"
-
-#ifndef VSE_WOKWI
 #include <PZEM004Tv30.h>
-#endif
+
+#include "config.h"
 
 namespace vse {
 
-#ifndef VSE_WOKWI
-
+// Même code sur le compteur réel et dans Wokwi : dans Wokwi, la puce simulée « PZEM-004T »
+// (firmware/wokwi/pzem-004t.chip.c) répond au même protocole Modbus que le vrai module.
 namespace {
 HardwareSerial pzem_serial(1);
 PZEM004Tv30* pzem = nullptr;
@@ -40,28 +38,5 @@ Measure Sensor::read(bool relay_on) {
   last_ms_ = millis();
   return measure;
 }
-
-#else  // Wokwi : pas de PZEM, la charge de la maison se règle au potentiomètre (0 à 3 kW).
-
-void Sensor::begin() {
-  pinMode(PIN_LOAD_POT, INPUT);
-  last_ms_ = millis();
-}
-
-Measure Sensor::read(bool relay_on) {
-  uint32_t now = millis();
-  float elapsed_h = (now - last_ms_) / 3600000.0f;
-  last_ms_ = now;
-  Measure measure = {true, 0, 0, 0, 0};
-  measure.voltage_v = 220.0f + random(-40, 41) / 10.0f;
-  if (relay_on) {
-    measure.power_w = analogRead(PIN_LOAD_POT) * 3000.0f / 4095.0f;
-    measure.current_a = measure.power_w / measure.voltage_v;
-    measure.delta_kwh = measure.power_w * elapsed_h * WOKWI_TIME_FACTOR / 1000.0f;  // voir config.h
-  }
-  return measure;
-}
-
-#endif
 
 }  // namespace vse

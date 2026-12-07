@@ -1,0 +1,5 @@
+# Bibliothèques du projet sur wokwi.com (gestionnaire de bibliothèques Arduino).
+ArduinoJson
+LiquidCrystal I2C
+Keypad
+PZEM004Tv30

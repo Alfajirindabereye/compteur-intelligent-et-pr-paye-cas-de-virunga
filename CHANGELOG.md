@@ -8,6 +8,15 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
 ## [Non publié]
 
 ### Ajouté
+- **Firmware ESP32 du compteur** (`firmware/`) : même protocole que le simulateur, envoi par
+  lots adapté au GSM, TLS 1.2 fait par l'ESP32 (le SIM800L s'arrête à TLS 1.0), codes de
+  20 chiffres vérifiés hors réseau ; commande `manage.py firmware_config`.
+- **Démonstration Wokwi pour le jury** (`firmware/wokwi/DEMO_JURY.md`) : puce PZEM-004T simulée
+  (protocole Modbus réel) avec ampoule 100 W, télévision 150 W, fer 2 000 W et curseur 0–20 A,
+  mesurés seulement quand le relais donne le courant ; temps réel, sans accélération ; projet
+  wokwi.com assemblé par `preparer_web.py`. Matériel : LCD 16x2 I2C, PZEM en 3,3 V, relais sur
+  High. Le compteur affiche et bipe aux seuils 15 / 10 / 5 / 3 / 1 %.
+- Achat de 500 FC (0,2 kWh) en un clic, dans l'application et dans l'espace revendeur.
 - **Intégration continue complète** (GitHub Actions). Elle tourne sur `main`, les branches
   `travail-…`, les pull requests et les étiquettes :
   - analyse statique ruff ;
@@ -22,6 +31,11 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
   (fins de ligne LF).
 
 ### Corrigé
+- Alertes de crédit : chaque seuil franchi a son alerte (créée et envoyée), même quand une seule
+  mesure en franchit plusieurs (forte charge) ; avant, seul le plus bas partait.
+- « Solde épuisé » : une alerte par cycle de recharge (une coupure suivant une nouvelle recharge
+  est signalée, même moins de 15 minutes après la précédente).
+- Tests : indépendants de `DJANGO_ALLOWED_HOSTS` du `.env` du poste (WebSocket de test refusé).
 - Une panne du temps réel (Redis injoignable) était avalée sans trace : elle est maintenant
   journalisée.
 - Back-office : les champs modifiables d'un compteur sont une liste fermée. Le solde et l'état

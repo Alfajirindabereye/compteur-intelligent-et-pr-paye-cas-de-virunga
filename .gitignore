@@ -146,3 +146,6 @@ htmlcov/
 # (clés HMAC et des codes de recharge), produite par `manage.py firmware_config`.
 /firmware/.pio/
 /firmware/compteur_vse/config_compteur.h
+# Projet wokwi.com assemblé par firmware/wokwi/preparer_web.py : contient les clés du compteur.
+/firmware/wokwi/web/
+/firmware/wokwi/*.chip.wasm

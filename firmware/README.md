@@ -1,6 +1,6 @@
 # Firmware du compteur (ESP32, Arduino)
 
-Programme du boîtier physique : ESP32 + SIM800L (GSM) + PZEM-004T v3 + écran LCD 20x4 + clavier
+Programme du boîtier physique : ESP32 + SIM800L (GSM) + PZEM-004T v3 + écran LCD 16x2 I2C + clavier
 4x4 + relais. Il parle **exactement le même protocole** que le simulateur du serveur
 (`manage.py simulate_meter`) : mesures signées HMAC-SHA256, crédits et ordres de relais accusés,
 store & forward, codes de recharge de 20 chiffres vérifiés **hors réseau**. Contrat détaillé :
@@ -13,7 +13,7 @@ store & forward, codes de recharge de 20 chiffres vérifiés **hors réseau**. C
 | `compteur_vse/config_compteur.h` | **Secrets** du compteur (clés, serveur, APN) — généré, jamais versionné |
 | `vse_sha256`, `vse_clavier_code`, `vse_journal`, `vse_protocole`, `vse_logique`, `vse_envoi` | Cœur portable, sans Arduino, testé sur PC |
 | `vse_materiel`, `vse_capteur`, `vse_reseau` | Matériel : écran, clavier, buzzer, LED, relais, capot, PZEM, GSM / Wi-Fi |
-| `wokwi/` | Montage simulé (Wokwi) pour tester sans matériel |
+| `wokwi/` | Montage simulé (Wokwi) : schéma, puce PZEM-004T simulée avec 3 appareils, projet wokwi.com |
 | `test/natif/` | Tests du cœur sur PC, vecteurs tirés du code Python du serveur |
 
 ## Câblage
@@ -22,7 +22,7 @@ store & forward, codes de recharge de 20 chiffres vérifiés **hors réseau**. C
 |---|---|
 | SIM800L (GSM) | RX **16** ← TX du modem, TX **17** → RX du modem |
 | PZEM-004T v3 | RX **35** ← TX du PZEM, TX **23** → RX du PZEM |
-| LCD 20x4 I2C (0x27) | SDA **21**, SCL **22** |
+| LCD 16x2 I2C (0x27) | SDA **21**, SCL **22** |
 | Clavier 4x4 | lignes **13, 12, 14, 27**, colonnes **26, 25, 33, 32** |
 | Buzzer | **15** |
 | Relais de coupure | **4** |
@@ -38,9 +38,13 @@ Points d'attention :
 - **GPIO 12** (ligne 2 du clavier) est une broche de démarrage : ne pas appuyer sur le clavier
   pendant la mise sous tension.
 - **GPIO 35** est une entrée seule : elle convient pour la réception du PZEM.
-- **PZEM-004T** : côté 5 V, sa ligne TX vers la broche 35 passe par un diviseur (5 V → 3,3 V).
-- **Relais** : `RELAY_ACTIVE_LEVEL` dans `config.h` (`HIGH` par défaut ; `LOW` pour la plupart des
-  modules à optocoupleur). Le relais est ouvert tant que l'état du compteur n'est pas relu.
+- **PZEM-004T** : alimenté en **3,3 V par l'ESP32** (broches 5V/VCC du module TTL → 3V3, GND →
+  GND) : ses signaux sont alors en 3,3 V et se branchent **directement**, sans diviseur. (Alimenté
+  en 5 V, sa ligne TX vers la broche 35 demanderait un diviseur 5 V → 3,3 V.)
+- **Relais** : module réglé sur **High** (cavalier H) : `RELAY_ACTIVE_LEVEL HIGH` dans `config.h`
+  (réglé sur Low : mettre `LOW`). Le relais reste ouvert tant que l'état du compteur n'est pas relu.
+- **LCD 16x2** : adaptateur I2C PCF8574 à l'adresse **0x27** (`LCD_I2C_ADDRESS` ; certains modules
+  sont en 0x3F). Régler le contraste au potentiomètre bleu de l'adaptateur.
 
 ## Mise en service d'un compteur
 
@@ -104,35 +108,70 @@ TLS mal configuré ne permettrait pas de fabriquer une mesure.
 | `#` | Valider le code |
 | `*` | Effacer le dernier chiffre |
 | `C` | Annuler la saisie |
-| `A` | Détails : identifiant, index, tension, puissance, version |
-| `B` | Réseau : signal, mesures en attente, heure UTC |
+| `A` | Détails : identifiant du compteur, index (kWh) |
+| `B` | Réseau : état, signal, mesures en attente, heure UTC |
+
+Écran 16x2 (accueil) :
+
+```
+Solde   0.200kWh        <- solde local, au wattheure près
+2250W 220.4V ok         <- puissance, tension, réseau (ok / --)
+```
+
+La 2e ligne devient `2250W credit 12%` sous 15 % du crédit, `COUPE: rechargez` quand le solde
+est épuisé, `COUPE (demande)` après une coupure demandée par l'abonné, `! CAPOT OUVERT !` si le
+boîtier est ouvert. À chaque seuil (15, 10, 5, 3, 1 %), un message `Credit a 10%` / `Rechargez
+vite` s'affiche avec 3 bips, comme les alertes de l'application.
 
 Le code est vérifié **par le compteur seul** (pas de réseau nécessaire), crédité une seule fois,
 puis signalé au serveur à la prochaine connexion. 5 codes faux bloquent le clavier 15 minutes.
 LED verte : courant fourni ; rouge fixe : coupé ; rouge clignotante : crédit faible ou capot
 ouvert.
 
-## Tester dans Wokwi (sans matériel)
+## Démonstration Wokwi (alertes et coupure)
 
-Le montage `wokwi/diagram.json` reprend **les mêmes broches**. Seules différences de la cible
-`wokwi` : Wi-Fi `Wokwi-GUEST` au lieu du GSM, et un **potentiomètre** (GPIO 34) qui règle la
-charge de la maison (0 à 3 kW, consommation accélérée × 60 : une minute simulée débite une heure)
-au lieu du PZEM. L'interrupteur à glissière simule le capot.
+Le montage `wokwi/diagram.json` reprend **les mêmes broches** que le compteur réel (écran 16x2,
+clavier, buzzer, relais, LED, capot). Différences de la cible Wokwi : Wi-Fi `Wokwi-GUEST` au lieu
+du GSM, et une **puce PZEM-004T simulée** (`wokwi/pzem-004t.chip.c`) au lieu du vrai module.
 
-1. Démarrer le serveur : `cd backend` puis `.venv\Scripts\python manage.py runserver`.
-2. Générer la configuration vers le serveur du PC, joignable depuis Wokwi par la passerelle :
+Cette puce parle le même protocole Modbus que le vrai PZEM (le firmware ne fait pas la
+différence) et mesure les appareils de la maison simulée, **seulement quand le relais donne le
+courant** :
+
+| Appareil | Puissance | Commande |
+|---|---|---|
+| Ampoule (LED jaune) | 100 W | interrupteur à glissière |
+| Télévision (LED bleue) | 150 W | interrupteur à glissière |
+| Fer à repasser (LED orange) | 2 000 W | interrupteur à glissière |
+| Charge supplémentaire | 0 à 20 A (jusqu'à ≈ 4,4 kW) | curseur de la puce PZEM (cliquer sur la puce) |
+
+Le temps n'est **pas accéléré** : mesures réelles (220 V, P = U·I, horodatage exact), acceptées
+par le serveur. La consommation rapide vient des grosses charges. Déroulé chronométré et étapes
+devant le jury : [wokwi/DEMO_JURY.md](wokwi/DEMO_JURY.md).
+
+Projet sur **wokwi.com** (navigateur) :
+
+1. Configuration du compteur, vers l'adresse publique de l'application (tunnel) :
 
    ```bash
-   .venv\Scripts\python manage.py firmware_config --meter VSF-DEMO-ALF-001 --server http://host.wokwi.internal:8000
+   cd backend
+   .venv\Scripts\python manage.py firmware_config --meter VSF-DEMO-ALF-001 --server https://<adresse>.trycloudflare.com
+   cd ..
+   python firmware/wokwi/preparer_web.py
    ```
 
-3. Compiler : `cd firmware` puis `pio run -e wokwi`.
-4. VS Code, extension **Wokwi Simulator** : ouvrir `firmware/wokwi/wokwi.toml`, puis
-   « Wokwi: Start Simulator ». Le tableau de bord de l'abonné (`/`) montre les mesures en
-   direct ; une recharge payée sur le site arrive sur l'écran du compteur.
+2. Sur wokwi.com, nouveau projet **ESP32 (Arduino)**, puis importer **tous** les fichiers de
+   `firmware/wokwi/web/` (menu des fichiers → « Upload file(s)… »), en remplaçant `sketch.ino` et
+   `diagram.json`. Démarrer la simulation (▶).
 
-Pour tester un code de 20 chiffres : en générer un dans l'espace d'administration ou de
-revendeur pour ce compteur, puis le taper au clavier simulé et valider par `#`.
+`web/` contient les **clés** du compteur (`config_compteur.h`) : dossier exclu du dépôt ; garder
+le projet Wokwi privé (ou supprimer `config_compteur.h` du projet après la démonstration). Une
+nouvelle adresse de tunnel demande de relancer ces deux commandes.
+
+Dans **VS Code** (extension Wokwi Simulator) : `pio run -e wokwi`, puis « Wokwi: Start
+Simulator » sur `wokwi/wokwi.toml`. La puce doit alors être compilée en WebAssembly
+(`pzem-004t.chip.wasm`) avec l'en-tête officiel `wokwi-api.h` de Wokwi ; wokwi.com, lui, la
+compile tout seul.
 
 ## Tests
 
@@ -140,7 +179,7 @@ revendeur pour ce compteur, puis le taper au clavier simulé et valider par `#`.
 pip install platformio ziglang      # ziglang : compilateur C++ si g++ est absent (Windows)
 cd firmware
 pio pkg install                     # bibliothèques (ArduinoJson pour les tests natifs)
-python test/natif/lancer.py         # 175 vérifications du cœur sur PC
+python test/natif/lancer.py         # 187 vérifications sur PC (cœur, protocole, puce PZEM Wokwi)
 pio run -e compteur -e wokwi        # compilation des deux cibles
 ```
 

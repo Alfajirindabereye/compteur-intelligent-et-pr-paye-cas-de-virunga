@@ -78,8 +78,9 @@ void Hardware::update_leds(bool relay_on, bool alert, uint32_t now_ms) {
 }
 
 void Hardware::line(int row, const char* text) {
+  if (row >= LCD_ROWS) return;
   char padded[LCD_COLUMNS + 1];
-  snprintf(padded, sizeof(padded), "%-20.20s", text);
+  snprintf(padded, sizeof(padded), "%-*.*s", LCD_COLUMNS, LCD_COLUMNS, text);
   if (strcmp(padded, shown[row]) == 0) return;
   memcpy(shown[row], padded, sizeof(padded));
   lcd.setCursor(0, row);
@@ -87,70 +88,58 @@ void Hardware::line(int row, const char* text) {
 }
 
 void Hardware::flash_message(const char* line1, const char* line2, uint32_t duration_ms) {
-  line(0, "");
-  line(1, line1);
-  line(2, line2);
-  line(3, "");
+  line(0, line1);
+  line(1, line2);
   message_until_ = millis() + duration_ms;
 }
 
 void Hardware::show_entry(const char* digits) {
+  // Ligne 1 : « Code 12/20 #=OK » ; ligne 2 : les 16 derniers chiffres tapés.
   char text[24];
-  line(0, "Code de recharge");
-  snprintf(text, sizeof(text), "%u/20 chiffres", (unsigned)strlen(digits));
-  line(1, text);
-  line(2, digits);
-  line(3, "#=valider *=effacer");
+  size_t length = strlen(digits);
+  snprintf(text, sizeof(text), "Code %2u/20 #=OK", (unsigned)length);
+  line(0, text);
+  line(1, length > LCD_COLUMNS ? digits + (length - LCD_COLUMNS) : digits);
 }
 
+// Écran 16x2 :
+//   accueil   « Solde   0.200kWh » / « 2250W 220.4V 15% » (ou l'état de coupure, ou le capot)
+//   touche A  identifiant / index
+//   touche B  réseau et signal / mesures en attente et heure UTC
 void Hardware::show(const Display& display, Screen screen, const char* meter_id) {
   if (message_active()) return;
-  char text[32];
+  char text[40];
   if (screen == Screen::kDetails) {
-    snprintf(text, sizeof(text), "%s", meter_id);
-    line(0, text);
-    snprintf(text, sizeof(text), "Index %10.3f kWh", display.energy_kwh);
+    line(0, meter_id);
+    snprintf(text, sizeof(text), "Idx%9.3fkWh", display.energy_kwh);
     line(1, text);
-    snprintf(text, sizeof(text), "%.1f V  %.0f W", display.voltage_v, display.power_w);
-    line(2, text);
-    snprintf(text, sizeof(text), "Version %s", kFirmwareVersion);
-    line(3, text);
     return;
   }
   if (screen == Screen::kNetwork) {
-    line(0, display.network_ok ? "Reseau : connecte" : "Reseau : absent");
-    snprintf(text, sizeof(text), "Signal %d%%", display.signal_percent);
-    line(1, text);
-    snprintf(text, sizeof(text), "En attente : %lu", (unsigned long)display.queued);
-    line(2, text);
+    snprintf(text, sizeof(text), "%s sig %d%%", display.network_ok ? "Reseau OK" : "Hors reseau", display.signal_percent);
+    line(0, text);
     if (display.clock_known) {
       char stamp[kTimestampSize];
       format_timestamp(display.now_ms, stamp);  // « AAAA-MM-JJTHH:MM… » : HH:MM UTC
-      snprintf(text, sizeof(text), "Heure UTC %.5s", stamp + 11);
+      snprintf(text, sizeof(text), "File %-4lu %.5s", (unsigned long)display.queued, stamp + 11);
     } else {
-      snprintf(text, sizeof(text), "Heure : en attente");
+      snprintf(text, sizeof(text), "File %-4lu --:--", (unsigned long)display.queued);
     }
-    line(3, text);
+    line(1, text);
     return;
   }
-  snprintf(text, sizeof(text), "Solde %9.3f kWh", display.balance_kwh);
+  snprintf(text, sizeof(text), "Solde%8.3fkWh", display.balance_kwh);
   line(0, text);
-  snprintf(text, sizeof(text), "%5.0f W   %5.1f V", display.power_w, display.voltage_v);
-  line(1, text);
-  if (display.relay_on) {
-    snprintf(text, sizeof(text), "Courant : OUI");
-  } else if (display.cut_reason == kCutRemote) {
-    snprintf(text, sizeof(text), "Coupe a la demande");
-  } else {
-    snprintf(text, sizeof(text), "Coupe : rechargez");
-  }
-  line(2, text);
   if (display.tamper) {
-    line(3, "! CAPOT OUVERT !");
+    line(1, "! CAPOT OUVERT !");
+  } else if (!display.relay_on) {
+    line(1, display.cut_reason == kCutRemote ? "COUPE (demande)" : "COUPE: rechargez");
+  } else if (display.credit_percent >= 0 && display.credit_percent <= 15) {
+    snprintf(text, sizeof(text), "%5.0fW credit%3d%%", display.power_w, display.credit_percent);
+    line(1, text);
   } else {
-    snprintf(text, sizeof(text), "%s %3d%%  file %lu", display.network_ok ? "GSM" : "---", display.signal_percent,
-             (unsigned long)display.queued);
-    line(3, text);
+    snprintf(text, sizeof(text), "%5.0fW %5.1fV %s", display.power_w, display.voltage_v, display.network_ok ? "ok" : "--");
+    line(1, text);
   }
 }
 
