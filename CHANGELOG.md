@@ -40,6 +40,10 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
   et ses en-têtes (Server, CF-RAY…), ou la cause d'un « HTTP 0 » (délai, fermeture, erreur
   TLS) ; DNS et TCP sont distingués. Le client TLS Wokwi lit par un tampon interne au lieu
   d'une lecture mbedTLS de longueur nulle.
+- Wokwi : plantage « assert failed … :1278 » juste après la connexion Wi-Fi. La résolution DNS
+  passe par `getaddrinfo()` (verrou TCP/IP pris) au lieu de `WiFi.hostByName()`. Une coupure
+  réseau pendant la négociation TLS (`-0x0050`) est réessayée tout de suite avec les mêmes
+  suites RSA ; seule une alerte TLS du serveur fait changer de suites. Codes d'erreur en clair.
 - Une erreur 502-504 / 520-530 sans JSON (proxy, tunnel Cloudflare injoignable) affiche
   « Serveur injoignable … » au lieu de « Le serveur Django a refusé la requête ».
 - Wokwi : « SSL - The connection indicated an EOF » à chaque envoi. Les calculs sur courbes

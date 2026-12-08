@@ -2,6 +2,7 @@
 
 #ifdef VSE_WOKWI
 #include <esp_random.h>
+#include <lwip/netdb.h>
 #include <mbedtls/error.h>
 #include <mbedtls/net_sockets.h>
 #include <mbedtls/version.h>
@@ -43,6 +44,41 @@ int recv_cb(void* context, unsigned char* buffer, size_t length) {
 
 bool retry(int code) { return code == MBEDTLS_ERR_SSL_WANT_READ || code == MBEDTLS_ERR_SSL_WANT_WRITE; }
 
+// Coupure du réseau pendant la négociation (pas un refus du serveur) : on réessaie tout de
+// suite avec les MÊMES suites ; passer aux suites lentes (ECDHE) n'aiderait pas.
+bool network_cut(int code) {
+  return code == MBEDTLS_ERR_NET_CONN_RESET || code == MBEDTLS_ERR_NET_RECV_FAILED ||
+         code == MBEDTLS_ERR_NET_SEND_FAILED || code == MBEDTLS_ERR_SSL_CONN_EOF;
+}
+
+// Libellés en clair : la version de mbedTLS de wokwi.com n'a pas les textes d'erreur.
+const char* known_error(int code) {
+  switch (code) {
+    case MBEDTLS_ERR_NET_CONN_RESET: return "connexion coupée par l'autre bout (reset)";
+    case MBEDTLS_ERR_NET_RECV_FAILED: return "réception TCP en échec";
+    case MBEDTLS_ERR_NET_SEND_FAILED: return "envoi TCP en échec";
+    case MBEDTLS_ERR_SSL_CONN_EOF: return "connexion fermée par l'autre bout (EOF)";
+    case MBEDTLS_ERR_SSL_FATAL_ALERT_MESSAGE: return "le serveur a refusé la négociation (alerte TLS)";
+    case MBEDTLS_ERR_X509_CERT_VERIFY_FAILED: return "certificat du serveur refusé";
+    default: return nullptr;
+  }
+}
+
+// Résolution DNS par getaddrinfo() : passe par l'API socket de lwIP, qui prend le verrou du
+// cœur TCP/IP. WiFi.hostByName() appelait dns_gethostbyname() directement et, sur ESP-IDF 5
+// (contrôle du verrou actif), faisait planter l'ESP32 (« assert failed … :1278 »).
+bool resolve_ipv4(const char* host, IPAddress* out) {
+  addrinfo hints = {};
+  hints.ai_family = AF_INET;
+  hints.ai_socktype = SOCK_STREAM;
+  addrinfo* found = nullptr;
+  if (getaddrinfo(host, nullptr, &hints, &found) != 0 || found == nullptr) return false;
+  const sockaddr_in* address = reinterpret_cast<const sockaddr_in*>(found->ai_addr);
+  *out = IPAddress((uint32_t)address->sin_addr.s_addr);
+  freeaddrinfo(found);
+  return true;
+}
+
 }  // namespace
 
 WokwiTls::WokwiTls() { mbedtls_x509_crt_init(&ca_); }
@@ -53,8 +89,14 @@ WokwiTls::~WokwiTls() {
 }
 
 void WokwiTls::remember(int code, const char* where) {
+  last_code_ = code;
   char text[96] = "";
-  mbedtls_strerror(code, text, sizeof(text));
+  const char* known = known_error(code);
+  if (known) {
+    snprintf(text, sizeof(text), "%s", known);
+  } else {
+    mbedtls_strerror(code, text, sizeof(text));
+  }
   snprintf(error_, sizeof(error_), "%s : %s (-0x%04X)", where, text[0] ? text : "erreur", (unsigned)-code);
 }
 
@@ -73,20 +115,27 @@ int WokwiTls::connect(IPAddress, uint16_t) {
 }
 
 int WokwiTls::connect(const char* host, uint16_t port) {
-  stop();
-  error_[0] = '\0';
   bool rsa_only = rsa_only_;
-  uint32_t started = millis();
-  bool ok = handshake(host, port, rsa_only);
-  Serial.printf("[TLS] négociation %s en %.1f s (%s)\n", ok ? "réussie" : "échouée", (millis() - started) / 1000.0,
-                rsa_only ? "suites RSA, calcul léger" : "suites par défaut");
-  if (ok) {
-    if (rsa_only) Serial.printf("[TLS] suite : %s\n", mbedtls_ssl_get_ciphersuite(&ssl_));
-    return 1;
+  for (int attempt = 1; attempt <= 2; ++attempt) {
+    stop();
+    error_[0] = '\0';
+    last_code_ = 0;
+    uint32_t started = millis();
+    bool ok = handshake(host, port, rsa_only);
+    Serial.printf("[TLS] négociation %s en %.1f s (%s)\n", ok ? "réussie" : "échouée",
+                  (millis() - started) / 1000.0, rsa_only ? "suites RSA, calcul léger" : "suites par défaut");
+    if (ok) {
+      Serial.printf("[TLS] suite : %s\n", mbedtls_ssl_get_ciphersuite(&ssl_));
+      return 1;
+    }
+    Serial.printf("[TLS] %s\n", error_);
+    stop();
+    if (!network_cut(last_code_) || attempt == 2) break;
+    Serial.println("[TLS] coupure réseau pendant la négociation : nouvel essai immédiat");
   }
-  Serial.printf("[TLS] %s\n", error_);
-  stop();
-  rsa_only_ = !rsa_only;  // tentative suivante avec l'autre jeu de suites
+  // Seul un REFUS du serveur (alerte TLS) fait changer de suites pour la tentative suivante ;
+  // une coupure réseau, un délai ou un échec DNS / TCP gardent les suites RSA légères.
+  if (last_code_ == MBEDTLS_ERR_SSL_FATAL_ALERT_MESSAGE) rsa_only_ = !rsa_only;
   return 0;
 }
 
@@ -106,7 +155,7 @@ bool WokwiTls::handshake(const char* host, uint16_t port, bool rsa_only) {
   // DNS puis TCP, séparés : le message dit laquelle des deux étapes échoue.
   IPAddress address;
   uint32_t step = millis();
-  if (!WiFi.hostByName(host, address)) {
+  if (!resolve_ipv4(host, &address)) {
     snprintf(error_, sizeof(error_), "résolution DNS de %s impossible", host);
     return false;
   }

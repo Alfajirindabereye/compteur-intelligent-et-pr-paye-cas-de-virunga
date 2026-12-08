@@ -64,6 +64,7 @@ class WokwiTls : public Client {
   mbedtls_ssl_config conf_;
   mbedtls_ssl_context ssl_;
   char error_[128] = "";
+  int last_code_ = 0;     // dernier code mbedTLS (0 : erreur DNS, TCP ou délai)
   uint8_t rx_[512];       // octets déjà déchiffrés, pas encore lus
   size_t rx_start_ = 0;
   size_t rx_end_ = 0;
