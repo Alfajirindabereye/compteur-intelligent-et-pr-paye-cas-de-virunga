@@ -36,6 +36,8 @@ class Network : public Transport {
   bool open_connection();
   bool connected_ = false;
   uint32_t last_attempt_ms_ = 0;
+  uint32_t wifi_started_ms_ = 0;   // Wokwi : dernier WiFi.begin
+  uint32_t last_report_ms_ = 0;    // Wokwi : dernier message d'attente du Wi-Fi
   void (*release_)() = nullptr;
   void (*acquire_)() = nullptr;
 };

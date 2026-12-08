@@ -92,15 +92,45 @@ int64_t parse_http_date(const char* value) {
 }
 #endif
 
+#ifdef VSE_WOKWI
+const uint32_t kWifiTimeoutMs = 30000;  // sans connexion après ce délai : WiFi.begin relancé
+const uint32_t kWifiReportMs = 5000;    // message d'attente toutes les 5 s
+
+const char* wifi_status_text(wl_status_t status) {
+  switch (status) {
+    case WL_IDLE_STATUS: return "inactif";
+    case WL_NO_SSID_AVAIL: return "Wokwi-GUEST introuvable";
+    case WL_SCAN_COMPLETED: return "recherche terminée";
+    case WL_CONNECTED: return "connecté";
+    case WL_CONNECT_FAILED: return "connexion refusée";
+    case WL_CONNECTION_LOST: return "connexion perdue";
+    case WL_DISCONNECTED: return "déconnecté";
+    default: return "état inconnu";
+  }
+}
+
+void start_wifi() {
+  Serial.println("[RESEAU] WiFi.begin(\"Wokwi-GUEST\", canal 6)...");
+  WiFi.begin("Wokwi-GUEST", "", 6);  // point d'accès du simulateur Wokwi
+  Serial.printf("[RESEAU] WiFi.begin terminé, attente de la connexion (%lu s au plus)\n",
+                (unsigned long)(kWifiTimeoutMs / 1000));
+}
+#endif
+
 }  // namespace
 
 void Network::begin() {
 #ifdef VSE_WOKWI
+  Serial.println("[RESEAU] préparation du Wi-Fi (mode station)");
   WiFi.mode(WIFI_STA);
-  WiFi.begin("Wokwi-GUEST", "", 6);  // point d'accès du simulateur Wokwi
+  start_wifi();
+  wifi_started_ms_ = last_report_ms_ = millis();
   configTime(0, 0, "pool.ntp.org", "time.google.com");
 #if VSE_USE_TLS
   secure_client.setCACert(VSE_CA_CERT);
+  Serial.printf("[RESEAU] serveur https://%s:%d (TLS)\n", VSE_SERVER_HOST, VSE_SERVER_PORT);
+#else
+  Serial.printf("[RESEAU] serveur http://%s:%d (sans TLS)\n", VSE_SERVER_HOST, VSE_SERVER_PORT);
 #endif
 #else
   gsm_serial.begin(GSM_BAUD, SERIAL_8N1, PIN_GSM_RX, PIN_GSM_TX);
@@ -115,15 +145,33 @@ void Network::begin() {
 
 bool Network::ensure_connected() {
 #ifdef VSE_WOKWI
-  bool now_connected = WiFi.status() == WL_CONNECTED;
+  wl_status_t status = WiFi.status();
+  bool now_connected = status == WL_CONNECTED;
   if (now_connected != connected_) {  // changement d'état annoncé une fois (diagnostic Wokwi)
     if (now_connected) {
-      Serial.printf("[RESEAU] Wi-Fi Wokwi-GUEST connecté, adresse %s\n", WiFi.localIP().toString().c_str());
+      Serial.printf("[RESEAU] Wi-Fi Wokwi-GUEST connecté en %.1f s, adresse %s\n",
+                    (millis() - wifi_started_ms_) / 1000.0, WiFi.localIP().toString().c_str());
     } else {
-      Serial.println("[RESEAU] Wi-Fi perdu");
+      Serial.printf("[RESEAU] Wi-Fi perdu (%s)\n", wifi_status_text(status));
+      wifi_started_ms_ = last_report_ms_ = millis();
     }
   }
   connected_ = now_connected;
+  if (!connected_) {
+    // Jamais d'attente muette : un message toutes les 5 s, et WiFi.begin relancé après 30 s.
+    uint32_t waited = millis() - wifi_started_ms_;
+    if (waited >= kWifiTimeoutMs) {
+      Serial.printf("[RESEAU] pas de Wi-Fi après %lu s (%s, code %d) : nouvel essai\n",
+                    (unsigned long)(waited / 1000), wifi_status_text(status), (int)status);
+      WiFi.disconnect();
+      start_wifi();
+      wifi_started_ms_ = last_report_ms_ = millis();
+    } else if (millis() - last_report_ms_ >= kWifiReportMs) {
+      last_report_ms_ = millis();
+      Serial.printf("[RESEAU] attente du Wi-Fi : %lu s / %lu s (%s)\n", (unsigned long)(waited / 1000),
+                    (unsigned long)(kWifiTimeoutMs / 1000), wifi_status_text(status));
+    }
+  }
   return connected_;
 #else
   if (modem.isGprsConnected()) {

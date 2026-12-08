@@ -31,6 +31,9 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
   (fins de ligne LF).
 
 ### Corrigé
+- Wokwi : plus de console muette après `[DEMARRAGE]`. Chaque étape est annoncée (chien de
+  garde, création de la tâche réseau, `WiFi.begin`) ; l'attente du Wi-Fi affiche son état
+  toutes les 5 s et `WiFi.begin` est relancé après 30 s sans connexion.
 - Wokwi : « SSL - The connection indicated an EOF » à chaque envoi. Les calculs sur courbes
   elliptiques sont trop lents dans l'émulation : Cloudflare fermait la négociation. Client TLS
   propre à la cible Wokwi (`vse_tls_wokwi.cpp`) : suites à échange de clés RSA d'abord,

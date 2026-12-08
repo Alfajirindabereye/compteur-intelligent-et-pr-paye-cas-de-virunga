@@ -119,8 +119,11 @@ class Replies : public ReplySink {
 Replies replies;
 
 void network_task(void*) {
+  Serial.printf("[RESEAU] tâche réseau démarrée (cœur %d, mémoire libre %lu octets)\n", (int)xPortGetCoreID(),
+                (unsigned long)ESP.getFreeHeap());
   network.set_unlock_hooks(unlock_data, lock_data);
   network.begin();
+  Serial.println("[RESEAU] réseau initialisé, boucle d'envoi lancée");
   uint32_t last_uplink = 0;
   for (;;) {
     lock_data();
@@ -307,13 +310,18 @@ void take_measure(bool tamper) {
 // simulation s'effondre). Le vrai compteur n'appelle pas cette fonction : surveillance d'origine.
 void configure_wokwi_watchdog() {
 #if ESP_IDF_VERSION_MAJOR >= 5
+  Serial.println("[DEMARRAGE] chien de garde Wokwi : reconfiguration (ESP-IDF 5)...");
   esp_task_wdt_config_t config = {};
   config.timeout_ms = 60000;
   config.idle_core_mask = 0;  // aucune tâche IDLE surveillée
   config.trigger_panic = true;
   esp_err_t error = esp_task_wdt_reconfigure(&config);
   if (error == ESP_ERR_INVALID_STATE) error = esp_task_wdt_init(&config);  // pas encore démarré
-  if (error != ESP_OK) Serial.printf("[DEMARRAGE] chien de garde non reconfiguré (%d)\n", (int)error);
+  if (error != ESP_OK) {
+    Serial.printf("[DEMARRAGE] chien de garde non reconfiguré (%d)\n", (int)error);
+  } else {
+    Serial.println("[DEMARRAGE] chien de garde Wokwi : 60 s, tâches IDLE non surveillées");
+  }
 #else
   // ESP-IDF 4 : retirer la tâche IDLE0 suffit (le crochet restant ne signale rien).
   disableCore0WDT();
@@ -352,7 +360,11 @@ void setup() {
 #ifdef VSE_WOKWI
   configure_wokwi_watchdog();
 #endif
-  xTaskCreatePinnedToCore(network_task, "reseau", 16384, nullptr, 1, nullptr, 0);
+  Serial.println("[DEMARRAGE] lancement de la tâche réseau (cœur 0)...");
+  if (xTaskCreatePinnedToCore(network_task, "reseau", 16384, nullptr, 1, nullptr, 0) != pdPASS) {
+    Serial.printf("[DEMARRAGE] tâche réseau NON créée (mémoire libre %lu octets) : aucun envoi possible\n",
+                  (unsigned long)ESP.getFreeHeap());
+  }
 }
 
 void loop() {
