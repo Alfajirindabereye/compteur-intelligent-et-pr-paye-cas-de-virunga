@@ -103,8 +103,18 @@ bool WokwiTls::handshake(const char* host, uint16_t port, bool rsa_only) {
     }
     ca_loaded_ = true;
   }
-  if (!tcp.connect(host, port)) {
-    snprintf(error_, sizeof(error_), "connexion TCP à %s:%u impossible", host, (unsigned)port);
+  // DNS puis TCP, séparés : le message dit laquelle des deux étapes échoue.
+  IPAddress address;
+  uint32_t step = millis();
+  if (!WiFi.hostByName(host, address)) {
+    snprintf(error_, sizeof(error_), "résolution DNS de %s impossible", host);
+    return false;
+  }
+  Serial.printf("[TLS] %s = %s (DNS %.1f s)\n", host, address.toString().c_str(), (millis() - step) / 1000.0);
+  step = millis();
+  if (!tcp.connect(address, port)) {
+    snprintf(error_, sizeof(error_), "connexion TCP à %s:%u impossible (%.1f s)", address.toString().c_str(),
+             (unsigned)port, (millis() - step) / 1000.0);
     return false;
   }
   mbedtls_ssl_init(&ssl_);
@@ -176,29 +186,36 @@ size_t WokwiTls::write(const uint8_t* buffer, size_t size) {
   return sent;
 }
 
-int WokwiTls::available() {
-  if (!open_) return 0;
-  size_t pending = mbedtls_ssl_get_bytes_avail(&ssl_);
-  if (pending > 0) return (int)pending;
-  if (tcp.available() <= 0) return 0;
-  // Données chiffrées arrivées : un enregistrement est déchiffré sans rien consommer.
-  int code = mbedtls_ssl_read(&ssl_, nullptr, 0);
-  if (code < 0 && !retry(code)) {
-    if (code != MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY) remember(code, "réception");
-    open_ = false;
-    return 0;
+// Données déchiffrées gardées dans rx_ : available() ne fait jamais de lecture « à vide »
+// (mbedtls_ssl_read(…, NULL, 0)), cas limite fragile avec les tampons dynamiques d'ESP-IDF.
+bool WokwiTls::fill() {
+  if (rx_start_ < rx_end_) return true;
+  if (!open_) return false;
+  rx_start_ = rx_end_ = 0;
+  if (mbedtls_ssl_get_bytes_avail(&ssl_) == 0 && tcp.available() <= 0) return false;
+  int code = mbedtls_ssl_read(&ssl_, rx_, sizeof(rx_));
+  if (code > 0) {
+    rx_end_ = (size_t)code;
+    return true;
   }
-  return (int)mbedtls_ssl_get_bytes_avail(&ssl_);
+  if (retry(code)) return false;  // enregistrement incomplet : la suite arrive
+  if (code != MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY && code != 0) remember(code, "réception");
+  open_ = false;  // fin de connexion (close_notify) ou erreur
+  return false;
+}
+
+int WokwiTls::available() {
+  fill();
+  return (int)(rx_end_ - rx_start_);
 }
 
 int WokwiTls::read(uint8_t* buffer, size_t size) {
-  if (!open_ || size == 0) return -1;
-  int code = mbedtls_ssl_read(&ssl_, buffer, size);
-  if (code > 0) return code;
-  if (retry(code)) return -1;
-  if (code != MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY && code != 0) remember(code, "réception");
-  open_ = false;
-  return -1;
+  if (size == 0 || !fill()) return -1;
+  size_t count = rx_end_ - rx_start_;
+  if (count > size) count = size;
+  memcpy(buffer, rx_ + rx_start_, count);
+  rx_start_ += count;
+  return (int)count;
 }
 
 int WokwiTls::read() {
@@ -207,6 +224,7 @@ int WokwiTls::read() {
 }
 
 uint8_t WokwiTls::connected() {
+  if (rx_start_ < rx_end_) return 1;  // reste à lire, même si l'autre bout a fermé
   if (!open_) return 0;
   return tcp.connected() || mbedtls_ssl_get_bytes_avail(&ssl_) > 0;
 }
@@ -215,6 +233,7 @@ void WokwiTls::stop() {
   if (open_) mbedtls_ssl_close_notify(&ssl_);
   release();
   tcp.stop();
+  rx_start_ = rx_end_ = 0;
 }
 
 }  // namespace vse

@@ -34,6 +34,12 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
 - Wokwi : plus de console muette après `[DEMARRAGE]`. Chaque étape est annoncée (chien de
   garde, création de la tâche réseau, `WiFi.begin`) ; l'attente du Wi-Fi affiche son état
   toutes les 5 s et `WiFi.begin` est relancé après 30 s sans connexion.
+- Wokwi : chaque envoi affiche les octets réellement partis, la première ligne de la réponse
+  et ses en-têtes (Server, CF-RAY…), ou la cause d'un « HTTP 0 » (délai, fermeture, erreur
+  TLS) ; DNS et TCP sont distingués. Le client TLS Wokwi lit par un tampon interne au lieu
+  d'une lecture mbedTLS de longueur nulle.
+- Une erreur 502-504 / 520-530 sans JSON (proxy, tunnel Cloudflare injoignable) affiche
+  « Serveur injoignable … » au lieu de « Le serveur Django a refusé la requête ».
 - Wokwi : « SSL - The connection indicated an EOF » à chaque envoi. Les calculs sur courbes
   elliptiques sont trop lents dans l'émulation : Cloudflare fermait la négociation. Client TLS
   propre à la cible Wokwi (`vse_tls_wokwi.cpp`) : suites à échange de clés RSA d'abord,

@@ -428,12 +428,19 @@ export async function parseJson<T>(response: Response): Promise<T> {
     const fieldErrors = new ApiError("", response.status, content).fieldErrors;
     const firstField =
       fieldErrors.non_field_errors ?? Object.values(fieldErrors)[0];
+    // Django répond toujours en JSON avec « detail ». Une erreur 502-504 ou 520-530 sans JSON
+    // vient du proxy ou du tunnel (Cloudflare 530 : tunnel injoignable), pas de Django.
+    const gatewayError =
+      [502, 503, 504].includes(response.status) ||
+      (response.status >= 520 && response.status <= 530);
     const message =
       (typeof content.detail === "string" && content.detail) ||
       firstField ||
       (response.status === 429
         ? "Trop de tentatives : patientez une minute avant de réessayer."
-        : "Le serveur Django a refusé la requête.");
+        : gatewayError
+          ? `Serveur injoignable (passerelle ou tunnel, HTTP ${response.status}) : réessayez dans un instant.`
+          : "Le serveur Django a refusé la requête.");
     throw new ApiError(message, response.status, content);
   }
   return content;

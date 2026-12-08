@@ -234,7 +234,12 @@ int64_t Network::network_time_ms() {
 
 bool Network::open_connection() {
   Client& client = server_client();
-  if (client.connected()) return true;
+  if (client.connected()) {
+#ifdef VSE_WOKWI
+    Serial.println("[HTTP] connexion déjà ouverte réutilisée (keep-alive)");
+#endif
+    return true;
+  }
   client.stop();
   // En TLS, mbedTLS vérifie les dates du certificat avec l'heure du système, réglée par
   // compteur_vse.ino dès que l'heure est connue (réseau mobile, NTP ou serveur).
@@ -262,19 +267,39 @@ HttpResult Network::post(const char* path, const char* body, size_t length, cons
                                "Content-Type: application/json\r\nX-Virunga-Signature: %s\r\n"
                                "Content-Length: %u\r\nConnection: keep-alive\r\n\r\n",
                                path, VSE_SERVER_HOST, kFirmwareVersion, signature, (unsigned)length);
-    ok = client.write(reinterpret_cast<const uint8_t*>(head), head_length) == (size_t)head_length;
+    size_t head_sent = client.write(reinterpret_cast<const uint8_t*>(head), head_length);
+    ok = head_sent == (size_t)head_length;
     // Corps envoyé par morceaux : le tampon d'émission du modem est petit.
-    for (size_t sent = 0; ok && sent < length; sent += 1024) {
-      size_t piece = min((size_t)1024, length - sent);
-      ok = client.write(reinterpret_cast<const uint8_t*>(body + sent), piece) == piece;
+    size_t body_sent = 0;
+    while (ok && body_sent < length) {
+      size_t piece = min((size_t)1024, length - body_sent);
+      size_t written = client.write(reinterpret_cast<const uint8_t*>(body + body_sent), piece);
+      body_sent += written;
+      ok = written == piece;
     }
+    // Diagnostic : ce qui est vraiment parti (en-têtes + corps), pour savoir si la requête est complète.
+    Serial.printf("[HTTP] POST %s : %u/%u octets envoyés (en-têtes %u/%d, corps %u/%u)%s\n", path,
+                  (unsigned)(head_sent + body_sent), (unsigned)(head_length + length), (unsigned)head_sent,
+                  head_length, (unsigned)body_sent, (unsigned)length, ok ? "" : " : ENVOI INCOMPLET");
+#if defined(VSE_WOKWI) && VSE_USE_TLS
+    if (!ok && secure_client.last_error()[0]) Serial.printf("[HTTP] cause : %s\n", secure_client.last_error());
+#endif
   }
-  uint32_t deadline = millis() + HTTP_TIMEOUT_MS;
+  uint32_t started = millis();
+  uint32_t deadline = started + HTTP_TIMEOUT_MS;
   char line[192];
-  if (ok && read_line(client, line, sizeof(line), deadline) && sscanf(line, "HTTP/1.%*d %d", &result.status) == 1) {
+  bool got_line = ok && read_line(client, line, sizeof(line), deadline);
+  if (got_line) Serial.printf("[HTTP] réponse en %.1f s : %s\n", (millis() - started) / 1000.0, line);
+  if (got_line && sscanf(line, "HTTP/1.%*d %d", &result.status) == 1) {
     long content_length = -1;
     bool chunked = false, close_after = false;
     while (read_line(client, line, sizeof(line), deadline) && line[0]) {
+      // En-têtes qui disent QUI répond : Cloudflare seul (Server: cloudflare, sans Allow) ou Django.
+      static const char* const kShown[] = {"Server:", "CF-RAY:", "Content-Type:", "Content-Length:",
+                                           "Transfer-Encoding:", "Connection:", "Allow:"};
+      for (const char* name : kShown) {
+        if (strncasecmp(line, name, strlen(name)) == 0) Serial.printf("[HTTP]   %s\n", line);
+      }
       if (strncasecmp(line, "Content-Length:", 15) == 0) content_length = atol(line + 15);
       if (strncasecmp(line, "Transfer-Encoding:", 18) == 0 && strstr(line, "chunked")) chunked = true;
       if (strncasecmp(line, "Connection:", 11) == 0 && strstr(line, "close")) close_after = true;
@@ -312,7 +337,18 @@ HttpResult Network::post(const char* path, const char* body, size_t length, cons
     // Refus du serveur : motif affiché (un 400 « trop ancien » au démarrage est normal : il donne l'heure).
     if (result.status >= 400) Serial.printf("[SERVEUR] HTTP %d : %.200s\n", result.status, response);
   } else {
-    result.status = 0;  // pas de réponse exploitable : la connexion repart de zéro
+    // Pas de réponse exploitable : la cause est affichée, puis la connexion repart de zéro.
+    if (got_line) {
+      Serial.println("[HTTP] première ligne illisible (pas « HTTP/1.x code »)");
+    } else if (ok) {
+      bool still_open = client.connected();
+      Serial.printf("[HTTP] aucune réponse après %.1f s : %s\n", (millis() - started) / 1000.0,
+                    still_open ? "délai dépassé, connexion encore ouverte" : "connexion fermée par l'autre bout");
+#if defined(VSE_WOKWI) && VSE_USE_TLS
+      if (secure_client.last_error()[0]) Serial.printf("[HTTP] cause : %s\n", secure_client.last_error());
+#endif
+    }
+    result.status = 0;
     client.stop();
   }
   if (acquire_) acquire_();

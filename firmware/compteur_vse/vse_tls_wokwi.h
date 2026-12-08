@@ -52,6 +52,7 @@ class WokwiTls : public Client {
 
  private:
   bool handshake(const char* host, uint16_t port, bool rsa_only);
+  bool fill();  // vrai si des octets déchiffrés attendent dans rx_
   void release();
   void remember(int code, const char* where);
   const char* ca_pem_ = nullptr;
@@ -63,6 +64,9 @@ class WokwiTls : public Client {
   mbedtls_ssl_config conf_;
   mbedtls_ssl_context ssl_;
   char error_[128] = "";
+  uint8_t rx_[512];       // octets déjà déchiffrés, pas encore lus
+  size_t rx_start_ = 0;
+  size_t rx_end_ = 0;
 };
 
 }  // namespace vse
