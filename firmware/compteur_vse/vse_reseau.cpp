@@ -93,8 +93,11 @@ int64_t parse_http_date(const char* value) {
 #endif
 
 #ifdef VSE_WOKWI
-const uint32_t kWifiTimeoutMs = 30000;  // sans connexion après ce délai : WiFi.begin relancé
-const uint32_t kWifiReportMs = 5000;    // message d'attente toutes les 5 s
+// WiFi.begin une seule fois, puis attente SANS relance : la connexion émulée peut prendre
+// plus de 30 s quand la simulation ralentit, et chaque relance la recommençait de zéro
+// (« inactif » en boucle). Ce n'est qu'après 120 s sans succès : disconnect, puis begin.
+const uint32_t kWifiTimeoutMs = 120000;
+const uint32_t kWifiReportMs = 10000;  // message d'attente toutes les 10 s
 
 const char* wifi_status_text(wl_status_t status) {
   switch (status) {
@@ -158,12 +161,13 @@ bool Network::ensure_connected() {
   }
   connected_ = now_connected;
   if (!connected_) {
-    // Jamais d'attente muette : un message toutes les 5 s, et WiFi.begin relancé après 30 s.
+    // Jamais d'attente muette : un message toutes les 10 s ; relance seulement après 120 s.
     uint32_t waited = millis() - wifi_started_ms_;
     if (waited >= kWifiTimeoutMs) {
       Serial.printf("[RESEAU] pas de Wi-Fi après %lu s (%s, code %d) : nouvel essai\n",
                     (unsigned long)(waited / 1000), wifi_status_text(status), (int)status);
       WiFi.disconnect();
+      delay(1000);  // laisse le pilote Wi-Fi terminer la déconnexion avant le nouveau begin
       start_wifi();
       wifi_started_ms_ = last_report_ms_ = millis();
     } else if (millis() - last_report_ms_ >= kWifiReportMs) {

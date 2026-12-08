@@ -33,7 +33,9 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
 ### Corrigé
 - Wokwi : plus de console muette après `[DEMARRAGE]`. Chaque étape est annoncée (chien de
   garde, création de la tâche réseau, `WiFi.begin`) ; l'attente du Wi-Fi affiche son état
-  toutes les 5 s et `WiFi.begin` est relancé après 30 s sans connexion.
+  toutes les 10 s. `WiFi.begin` n'est appelé qu'une fois : une relance toutes les 30 s
+  recommençait de zéro une connexion émulée lente (« inactif » en boucle) ; il n'est relancé
+  (`disconnect` puis `begin`) qu'après 120 s sans connexion.
 - Wokwi : chaque envoi affiche les octets réellement partis, la première ligne de la réponse
   et ses en-têtes (Server, CF-RAY…), ou la cause d'un « HTTP 0 » (délai, fermeture, erreur
   TLS) ; DNS et TCP sont distingués. Le client TLS Wokwi lit par un tampon interne au lieu
