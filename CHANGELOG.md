@@ -44,6 +44,11 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
   passe par `getaddrinfo()` (verrou TCP/IP pris) au lieu de `WiFi.hostByName()`. Une coupure
   réseau pendant la négociation TLS (`-0x0050`) est réessayée tout de suite avec les mêmes
   suites RSA ; seule une alerte TLS du serveur fait changer de suites. Codes d'erreur en clair.
+- Wokwi derrière ngrok : `-0x0050` à chaque négociation. ngrok gratuit coupe toute négociation
+  TLS dont le client met plus de 2 s à répondre (mesuré), et l'ESP32 émulé en met plus. La
+  démonstration Wokwi passe par le point d'entrée http:// du tunnel (`deploy/ngrok-demo.yml`
+  ouvre http et https d'une seule commande) ; DNS par `getaddrinfo()` aussi sans TLS ;
+  `firmware_config` avertit qu'une adresse http:// est réservée à la démonstration.
 - Une erreur 502-504 / 520-530 sans JSON (proxy, tunnel Cloudflare injoignable) affiche
   « Serveur injoignable … » au lieu de « Le serveur Django a refusé la requête ».
 - Wokwi : « SSL - The connection indicated an EOF » à chaque envoi. Les calculs sur courbes

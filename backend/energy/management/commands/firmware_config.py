@@ -92,6 +92,12 @@ class Command(BaseCommand):
         output.write_text(header, encoding="utf-8", newline="\n")
         if meter.is_demo:
             self.stderr.write(self.style.WARNING("Compteur de démonstration : à ne pas installer chez un abonné."))
+        if urlparse(options["server"]).scheme == "http":
+            # Démonstration Wokwi derrière ngrok gratuit (TLS de l'ESP32 émulé trop lent) : les
+            # mesures restent signées, mais les réponses du serveur circulent en clair.
+            self.stderr.write(self.style.WARNING(
+                "Adresse http:// : échanges sans TLS, pour la démonstration Wokwi seulement. "
+                "Un vrai compteur doit utiliser https://."))
         self.stdout.write(self.style.SUCCESS(
             f"{output} écrit pour {meter.meter_id}"
             + (" (clé propre créée : la clé commune est désormais refusée pour ce compteur)." if created else ".")))

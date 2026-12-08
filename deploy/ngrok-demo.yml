@@ -1,0 +1,20 @@
+# Tunnel ngrok de la démonstration (adresse fixe gratuite) : deux points d'entrée vers Django.
+#   - https://… : navigateur (application, espace revendeur, administration) ;
+#   - http://…  : compteur simulé dans Wokwi. ngrok gratuit coupe toute négociation TLS dont le
+#     client met plus de 2 s à répondre ; l'ESP32 émulé en met davantage. Sans TLS, les mesures
+#     restent signées (HMAC) et protégées contre le rejeu. Démonstration seulement : le vrai
+#     compteur (GSM) parle toujours en TLS.
+#
+# Le jeton ngrok reste dans le ngrok.yml du poste (jamais dans le dépôt). Depuis la racine du projet :
+#   ngrok start --all --config "%LOCALAPPDATA%\ngrok\ngrok.yml" --config deploy\ngrok-demo.yml
+# Autre adresse fixe : remplacer platter-purveyor-fiddling.ngrok-free.dev ci-dessous.
+version: 3
+endpoints:
+  - name: vse-https
+    url: https://platter-purveyor-fiddling.ngrok-free.dev
+    upstream:
+      url: http://127.0.0.1:8000
+  - name: vse-http
+    url: http://platter-purveyor-fiddling.ngrok-free.dev
+    upstream:
+      url: http://127.0.0.1:8000

@@ -30,11 +30,18 @@ Au-dessus de 5 000 W, l'alerte « Surconsommation » s'ajoute.
 
 ## Avant le jury (répétition, 15 minutes avant)
 
-1. Backend et tunnel lancés dans vos fenêtres. Si l'adresse du tunnel a changé :
+1. Backend et tunnel lancés dans vos fenêtres. Tunnel ngrok (deux points d'entrée : https pour
+   le navigateur, http pour Wokwi ; voir `firmware/README.md`), depuis la racine du projet :
+
+   ```bash
+   ngrok start --all --config "%LOCALAPPDATA%\ngrok\ngrok.yml" --config deploy\ngrok-demo.yml
+   ```
+
+   Si l'adresse du tunnel a changé :
 
    ```bash
    cd backend
-   .venv\Scripts\python manage.py firmware_config --meter VSF-DEMO-ALF-001 --server https://<nouvelle-adresse>.trycloudflare.com
+   .venv\Scripts\python manage.py firmware_config --meter VSF-DEMO-ALF-001 --server http://<adresse>.ngrok-free.dev
    cd ..
    python firmware/wokwi/preparer_web.py
    ```

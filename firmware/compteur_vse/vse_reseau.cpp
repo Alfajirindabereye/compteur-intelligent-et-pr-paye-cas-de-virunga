@@ -247,7 +247,24 @@ bool Network::open_connection() {
   client.stop();
   // En TLS, mbedTLS vérifie les dates du certificat avec l'heure du système, réglée par
   // compteur_vse.ino dès que l'heure est connue (réseau mobile, NTP ou serveur).
+#if defined(VSE_WOKWI) && !VSE_USE_TLS
+  // Wokwi en HTTP simple (tunnel ngrok gratuit : il coupe toute négociation TLS de plus de
+  // 2 s, et l'ESP32 émulé en met plus). DNS par getaddrinfo : WiFiClient::connect(nom)
+  // passerait par hostByName, qui fait planter l'ESP32 sous ESP-IDF 5 (verrou lwIP).
+  IPAddress address;
+  uint32_t step = millis();
+  if (!resolve_ipv4(VSE_SERVER_HOST, &address)) {
+    Serial.printf("[RESEAU] résolution DNS de %s impossible\n", VSE_SERVER_HOST);
+    return false;
+  }
+  Serial.printf("[HTTP] %s = %s (DNS %.1f s), connexion sans TLS (démonstration)\n", VSE_SERVER_HOST,
+                address.toString().c_str(), (millis() - step) / 1000.0);
+  if (plain_client.connect(address, VSE_SERVER_PORT) == 1) return true;
+  Serial.printf("[RESEAU] connexion TCP à %s:%d impossible\n", address.toString().c_str(), VSE_SERVER_PORT);
+  return false;
+#else
   if (client.connect(VSE_SERVER_HOST, VSE_SERVER_PORT) == 1) return true;
+#endif
 #if defined(VSE_WOKWI) && VSE_USE_TLS
   const char* reason = secure_client.last_error();
   Serial.printf("[RESEAU] connexion à %s:%d impossible : %s\n", VSE_SERVER_HOST, VSE_SERVER_PORT,

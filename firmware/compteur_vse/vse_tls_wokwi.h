@@ -26,6 +26,10 @@
 
 namespace vse {
 
+// Résolution DNS sûre entre tâches (getaddrinfo, verrou TCP/IP pris par lwIP) : à utiliser
+// à la place de WiFi.hostByName(), y compris pour le client HTTP sans TLS.
+bool resolve_ipv4(const char* host, IPAddress* out);
+
 class WokwiTls : public Client {
  public:
   WokwiTls();

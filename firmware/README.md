@@ -179,10 +179,26 @@ publique côté ESP32. Le certificat reste vérifié (GTS Root R1) et le nom du 
 affiche la durée de chaque négociation (`[TLS] …`). Le vrai compteur garde SSLClient et les
 suites par défaut (ECDHE : confidentialité persistante).
 
-HTTP simple : `firmware_config --server http://…` donne `VSE_USE_TLS 0` (port 80), mais un
-tunnel `*.trycloudflare.com` redirige toujours HTTP vers HTTPS (301) : cette option demande un
-autre tunnel, et ne sert qu'aux essais (la signature HMAC protège les mesures, pas leur
-confidentialité ni les réponses du serveur).
+HTTP simple : `firmware_config --server http://…` donne `VSE_USE_TLS 0` (port 80). Un tunnel
+`*.trycloudflare.com` redirige toujours HTTP vers HTTPS (301).
+
+**Tunnel ngrok (adresse fixe gratuite), configuration retenue pour la démonstration.** ngrok
+gratuit coupe toute négociation TLS dont le client met plus de 2 s à répondre après le
+ServerHello (mesuré le 8 déc. 2026 : 0 s de pause → accepté, 2 s et plus → coupé, quelles que
+soient les suites). L'ESP32 émulé en met toujours davantage : la cible Wokwi passe donc par un
+point d'entrée **http://** du même tunnel, le navigateur gardant **https://**. Les deux sont
+ouverts par une seule commande (`deploy/ngrok-demo.yml`, sans jeton) :
+
+```bash
+ngrok start --all --config "%LOCALAPPDATA%\ngrok\ngrok.yml" --config deploy\ngrok-demo.yml
+cd backend
+.venv\Scripts\python manage.py firmware_config --meter VSF-DEMO-ALF-001 --server http://<adresse>.ngrok-free.dev
+```
+
+Sans TLS, les mesures restent signées (HMAC) et protégées contre le rejeu, mais ni leur
+confidentialité ni les réponses du serveur ne sont protégées : démonstration seulement, le vrai
+compteur (GSM) parle en TLS. En HTTP, la résolution DNS passe aussi par `getaddrinfo()` (jamais
+`hostByName`, qui fait planter l'ESP32 sous ESP-IDF 5).
 
 Dans **VS Code** (extension Wokwi Simulator) : `pio run -e wokwi`, puis « Wokwi: Start
 Simulator » sur `wokwi/wokwi.toml`. La puce doit alors être compilée en WebAssembly

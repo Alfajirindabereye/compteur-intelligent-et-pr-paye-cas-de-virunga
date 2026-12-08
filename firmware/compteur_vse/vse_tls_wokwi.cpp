@@ -64,6 +64,8 @@ const char* known_error(int code) {
   }
 }
 
+}  // namespace
+
 // Résolution DNS par getaddrinfo() : passe par l'API socket de lwIP, qui prend le verrou du
 // cœur TCP/IP. WiFi.hostByName() appelait dns_gethostbyname() directement et, sur ESP-IDF 5
 // (contrôle du verrou actif), faisait planter l'ESP32 (« assert failed … :1278 »).
@@ -78,8 +80,6 @@ bool resolve_ipv4(const char* host, IPAddress* out) {
   freeaddrinfo(found);
   return true;
 }
-
-}  // namespace
 
 WokwiTls::WokwiTls() { mbedtls_x509_crt_init(&ca_); }
 
