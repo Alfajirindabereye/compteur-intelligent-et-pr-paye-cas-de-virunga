@@ -1,5 +1,7 @@
 // Autorités racines acceptées pour le certificat HTTPS du serveur :
-//   - Let's Encrypt (ISRG Root X1, X2) : certificat obtenu par Caddy en production ;
+//   - Let's Encrypt (ISRG Root X1, X2) : certificat obtenu par Caddy en production, et tunnel
+//     ngrok (*.ngrok-free.dev, vérifié le 8 déc. 2026) : chaîne RSA YR1 <- ISRG Root YR
+//     (contre-signée par X1), chaîne ECDSA YE1 <- ISRG Root YE <- X2 <- X1 ;
 //   - Google Trust Services (GTS Root R1, R4) : tunnels Cloudflare (*.trycloudflare.com),
 //     utilisés pour la démonstration Wokwi.
 // Source : magasin de confiance Mozilla (paquet Python certifi 2026.11.20), empreintes SHA-256 :

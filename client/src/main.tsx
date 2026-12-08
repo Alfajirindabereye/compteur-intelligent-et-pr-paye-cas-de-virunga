@@ -7,6 +7,9 @@ import superjson from "superjson";
 import App from "./App";
 import { startLogin } from "./const";
 import "./index.css";
+import { installNgrokWarningBypass } from "./lib/ngrokWarning";
+
+installNgrokWarningBypass(); // tunnel ngrok gratuit seulement (sans effet ailleurs)
 
 const queryClient = new QueryClient();
 
