@@ -54,9 +54,7 @@ ALERT_DEDUP_WINDOW = timedelta(minutes=15)
 # dernière recharge. Chaque seuil ne déclenche qu'une alerte par cycle de recharge.
 CREDIT_THRESHOLDS = (15, 10, 5, 3, 1)
 CREDIT_REFERENCE_FALLBACK_WINDOW = timedelta(days=30)
-CDF_PER_KWH = Decimal("2500")            # tarif : prix de 1 kWh en francs congolais (FC)
-CDF_PER_USD = Decimal("2500")            # taux de change officiel : 1 USD = 2500 FC
-USD_PER_KWH = CDF_PER_KWH / CDF_PER_USD  # tarif en USD, cohérent avec le taux (1 kWh = 1 USD)
+from .tariff import CDF_PER_KWH, CDF_PER_USD, USD_PER_KWH  # noqa: E402,F401  (tarif : energy/tariff.py)
 
 
 # ---------------------------------------------------------------------------
@@ -835,7 +833,7 @@ def generate_receipt_pdf(recharge: Recharge, meter: Meter, subscriber_name: str 
 # ---------------------------------------------------------------------------
 ASSISTANT_KNOWLEDGE = """REPÈRES SUR LE COMPTEUR PRÉPAYÉ (connaissances générales, valables pour tout abonné)
 - Principe : le crédit s'achète à l'avance en kWh ; le compteur décompte l'énergie réellement consommée ; à 0 kWh le relais coupe l'alimentation.
-- Tarif de la plateforme : 2 500 FC par kWh ; 1 USD = 2 500 FC (donc 1 kWh ≈ 1 USD).
+- Tarif de la plateforme (celui de Goma et Rutshuru) : 625 FC par kWh, soit 40 kWh pour 25 000 FC ou 10 USD ; 1 USD = 2 500 FC (donc 1 kWh = 0,25 USD).
 - Recharge : depuis l'espace abonné par mobile money (Airtel, Orange, Vodacom) ou par carte bancaire, avec reçu PDF ; ou par code de recharge de 20 chiffres acheté chez un revendeur agréé, à taper au clavier du compteur (ou dans l'espace abonné, mode secours).
 - Suivi disponible : solde en kWh/FC/USD, durée restante estimée d'après la puissance instantanée, courbe et répartition de consommation, alertes de crédit dégressives (15/10/5/3/1 %), alertes techniques (surtension, sous-tension, surconsommation, perte de communication, solde bas, solde épuisé).
 - Outils de maîtrise : « Mode budget » (plafond de consommation) et « Programme d'énergie » (objectif du type « aujourd'hui je veux utiliser 10 kWh » ou « de 18 h à 22 h, 2 kWh »), suivis en temps réel avec alerte en cas de dépassement.
@@ -856,7 +854,7 @@ COMMENT ÉCONOMISER L'ÉNERGIE (bonnes pratiques)
 
 POURQUOI ET COMMENT GÉRER SON ÉNERGIE
 - Le crédit est décompté au fur et à mesure : chaque appareil laissé en marche réduit l'autonomie restante.
-- Le calcul de base : puissance (W) × durée (h) ÷ 1 000 = kWh ; × 2 500 FC = coût en francs congolais.
+- Le calcul de base : puissance (W) × durée (h) ÷ 1 000 = kWh ; × 625 FC = coût en francs congolais.
 - Repérer le pic : la consommation se concentre souvent en fin de journée (éclairage + cuisson + eau chaude) ; décaler un seul gros poste suffit à réduire le total.
 - Se donner un objectif chiffré (programme d'énergie) est le moyen le plus efficace de tenir un budget : l'application compare l'objectif à la consommation réelle et alerte avant le dépassement.
 
@@ -1092,8 +1090,8 @@ def assistant_answer(meter: Meter, question: str) -> str:
         rows = "\n".join(f"- {name} : {power} — {tip}" for name, power, tip in APPLIANCE_HINTS)
         return (f"{_situation_line(meter)}\n\nOrdres de grandeur de puissance des appareils courants "
                 f"(indicatifs : l'étiquette de l'appareil fait foi) :\n{rows}\n\n"
-                f"Calcul du coût : puissance (W) × durée (h) ÷ 1 000 = kWh, puis × 2 500 FC. "
-                f"Exemple : 1 500 W pendant 30 min = 0,75 kWh ≈ 1 875 FC.")
+                f"Calcul du coût : puissance (W) × durée (h) ÷ 1 000 = kWh, puis × {float(CDF_PER_KWH):,.0f} FC. ".replace(",", " ") +
+                "Exemple : 1 500 W pendant 30 min = 0,75 kWh ≈ " + f"{0.75 * float(CDF_PER_KWH):,.0f} FC.".replace(",", " "))
 
     if has("pic", "heure de pointe", "décaler", "decaler", "heures creuses", "quelle heure"):
         peak = _peak_hour(meter)
@@ -1112,7 +1110,7 @@ def assistant_answer(meter: Meter, question: str) -> str:
                 f", soit environ {float(USD_PER_KWH):.2f} USD par kWh).\n\n"
                 f"Votre solde de {balance:.2f} kWh représente environ {balance * float(CDF_PER_KWH):,.0f} FC".replace(",", " ") +
                 f" ou {balance * float(USD_PER_KWH):,.2f} USD.\n"
-                f"Pour estimer un usage : puissance (W) × durée (h) ÷ 1 000 × 2 500 FC.")
+                f"Pour estimer un usage : puissance (W) × durée (h) ÷ 1 000 × {float(CDF_PER_KWH):,.0f} FC.".replace(",", " "))
 
     if has("tension", "courant", "puissance", "volt", "ampère", "ampere", "watt", "mesure", "temps réel", "temps reel"):
         last = meter.telemetry.order_by("-applied_at").first()

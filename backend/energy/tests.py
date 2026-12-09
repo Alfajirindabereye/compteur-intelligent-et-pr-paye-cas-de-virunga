@@ -1371,7 +1371,7 @@ class AssistantKnowledgeTests(TestCase):
         answer = assistant_answer(self.meter, "Quel appareil consomme le plus dans la maison ?")
         self.assertIn("Fer à repasser", answer)
         self.assertIn("indicatif", answer.lower())
-        self.assertIn("2 500", answer)
+        self.assertIn("625 FC", answer)
 
     def test_quota_question_reports_the_real_plan(self):
         EnergyPlan.objects.create(meter=self.meter, mode=EnergyPlan.MODE_DAILY, target_kwh=10)
@@ -1382,7 +1382,7 @@ class AssistantKnowledgeTests(TestCase):
 
     def test_billing_question_uses_the_real_tariff(self):
         answer = assistant_answer(self.meter, "Quel est le prix du kWh en FC ?")
-        self.assertIn("2 500", answer)
+        self.assertIn("625 FC", answer)
         self.assertIn("12.50 kWh", answer)
 
     def test_out_of_scope_question_is_refused_honestly(self):
@@ -1399,7 +1399,7 @@ class AssistantKnowledgeTests(TestCase):
     def test_context_exposes_tariff_consumption_and_plans(self):
         EnergyPlan.objects.create(meter=self.meter, mode=EnergyPlan.MODE_WINDOW, target_kwh=2, start_hour=18, end_hour=22)
         context = assistant_context(self.meter)
-        self.assertEqual(context["tarif"]["fc_par_kwh"], 2500.0)
+        self.assertEqual(context["tarif"]["fc_par_kwh"], 625.0)
         self.assertEqual(context["tarif"]["fc_par_usd"], 2500.0)
         self.assertIn("depuis_minuit_kwh", context["consommation"])
         self.assertEqual(context["programmes_energie"][0]["objectif_kwh"], 2.0)

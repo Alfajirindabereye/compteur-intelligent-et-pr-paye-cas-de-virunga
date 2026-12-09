@@ -48,8 +48,8 @@ class PaymentReceiptTests(SecurityBaseTest):
         self.assertEqual(send.call_args.kwargs, {"purpose": "PAIEMENT"})  # pas d'opt-out : toujours envoyé
         self.assertIn("paiement reçu", subject)
         self.assertIn("Nous avons bien reçu votre paiement de 5 000 FC.", body)
-        self.assertIn("+2 kWh crédités", body)
-        self.assertIn("nouveau solde : 20.42 kWh", body)
+        self.assertIn("+8 kWh crédités", body)
+        self.assertIn("nouveau solde : 26.42 kWh", body)
         backup = ManualToken.objects.get(recharge=recharge)
         self.assertIn(keypad_token.group(backup.token), body)          # « 1234 5678 9012 3456 7890 »
         self.assertEqual(backup.energy_kwh, recharge.energy_kwh)
@@ -75,7 +75,7 @@ class PaymentReceiptTests(SecurityBaseTest):
         self.assertEqual(typed.status_code, 202, typed.data)
         self.assertTrue(typed.data["backup"])
         self.meter.refresh_from_db()
-        self.assertAlmostEqual(float(self.meter.balance_kwh), 18.42 + 2, places=3)   # +2 kWh, une seule fois
+        self.assertAlmostEqual(float(self.meter.balance_kwh), 18.42 + 8, places=3)   # +2 kWh, une seule fois
         self.assertEqual(Recharge.objects.filter(meter=self.meter, status="APPLIED").count(), 1)
         # Le compteur reçoit ce crédit une seule fois, par son identifiant.
         self.assertEqual([credit.id for credit in pending_credits(self.meter)], [recharge.id])
@@ -88,7 +88,7 @@ class PaymentReceiptTests(SecurityBaseTest):
         typed = self.type_on_keypad(token)
         self.assertEqual((typed.status_code, typed.data["code"]), (409, "already_delivered"))
         self.meter.refresh_from_db()
-        self.assertAlmostEqual(float(self.meter.balance_kwh), 18.42 + 2, places=3)
+        self.assertAlmostEqual(float(self.meter.balance_kwh), 18.42 + 8, places=3)
 
 
 class CreditThresholdMessageTests(TestCase):

@@ -976,7 +976,7 @@ function ResellerHome({
   );
 }
 
-// 500 FC (0,2 kWh) : la plus petite vente, utile aussi pour la démonstration.
+// 500 FC (0,8 kWh au tarif de 625 FC) : la plus petite vente, utile aussi pour la démonstration.
 const QUICK_AMOUNTS = [500, 2500, 5000, 10000, 25000, 50000];
 
 function SellPanel({
@@ -988,7 +988,7 @@ function SellPanel({
 }) {
   const uid = useId().replace(/:/g, "");
   const canSell = data.reseller.can_sell;
-  const rate = data.tariff.cdf_per_kwh || 2500;
+  const rate = data.tariff.cdf_per_kwh || 625;
   const [meterCode, setMeterCode] = useState("");
   const [meter, setMeter] = useState<MeterLookup | null>(null);
   const [amount, setAmount] = useState(5000);

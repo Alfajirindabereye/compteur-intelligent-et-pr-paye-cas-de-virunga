@@ -53,7 +53,7 @@ Le menu de gauche (ou le bouton ☰ sur téléphone) ouvre les autres pages :
 ### Recharger
 
 **Recharger**, choisir la devise — **francs (FC)** ou **dollars (US$)**, au choix de chacun —
-puis le montant (1 kWh = 2 500 FC = 1 US$), puis le moyen de paiement :
+puis le montant (40 kWh = 25 000 FC = 10 US$, soit 625 FC ou 0,25 US$ le kWh), puis le moyen de paiement :
 
 - **Mobile money** (Airtel Money, Orange Money, M-Pesa) : saisir le montant, le numéro et le
   réseau, confirmer avec le code secret, puis **valider le paiement sur son téléphone**

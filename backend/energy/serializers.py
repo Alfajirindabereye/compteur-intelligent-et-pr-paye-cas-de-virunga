@@ -6,6 +6,7 @@ from rest_framework import serializers
 
 from .models import EnergyPlan, NewsArticle
 from .notifications import to_e164
+from .tariff import MAX_AMOUNT_CDF, MAX_AMOUNT_USD, MAX_TOKEN_KWH
 
 
 # Âge maximal d'une mesure : en direct, et rejouée depuis la mémoire du compteur (lot).
@@ -265,9 +266,9 @@ class ResellerRegisterSerializer(IdentitySerializer):
 
 class ResellerSaleSerializer(serializers.Serializer):
     meter_code = serializers.RegexField(r"^\d{20}$", error_messages={"invalid": "Le code compteur doit contenir exactement 20 chiffres."})
-    amount_cdf = serializers.DecimalField(max_digits=14, decimal_places=0, min_value=Decimal("500"), max_value=Decimal("5000000"),
+    amount_cdf = serializers.DecimalField(max_digits=14, decimal_places=0, min_value=Decimal("500"), max_value=MAX_AMOUNT_CDF,
                                           error_messages={"min_value": "Montant minimum : 500 CDF.",
-                                                          "max_value": "Montant maximum : 5 000 000 CDF par vente."})
+                                                          "max_value": f"Montant maximum : {MAX_AMOUNT_CDF:,.0f} CDF par vente.".replace(",", " ")})
     customer_phone = phone_field(required=False, label="Le numéro du client")
     send_whatsapp = serializers.BooleanField(required=False, default=True)
 
@@ -314,8 +315,7 @@ class TokenRefreshSerializer(serializers.Serializer):
 
 
 # Plafonds d'une transaction (montant d'une vente revendeur, d'un paiement, d'un token).
-MAX_AMOUNT_CDF = Decimal("5000000")
-MAX_TOKEN_KWH = MAX_AMOUNT_CDF / Decimal("2500")  # 2 000 kWh, au tarif de 2 500 CDF/kWh
+# MAX_AMOUNT_CDF / MAX_AMOUNT_USD / MAX_TOKEN_KWH : energy/tariff.py (2 000 kWh = 1 250 000 FC = 500 US$).
 
 
 class ManualTokenIssueSerializer(serializers.Serializer):
@@ -328,8 +328,8 @@ class ManualTokenApplySerializer(serializers.Serializer):
     token = serializers.CharField(max_length=256)
 
 
-# Bornes d'un paiement en ligne, par devise (le maximum US$ équivaut au maximum FC au taux 2 500).
-PAYMENT_BOUNDS = {"CDF": (Decimal("100"), MAX_AMOUNT_CDF), "USD": (Decimal("0.10"), MAX_AMOUNT_CDF / Decimal("2500"))}
+# Bornes d'un paiement en ligne, par devise (le maximum US$ équivaut au maximum FC au taux de change).
+PAYMENT_BOUNDS = {"CDF": (Decimal("100"), MAX_AMOUNT_CDF), "USD": (Decimal("0.10"), MAX_AMOUNT_USD)}
 
 
 class PaymentInitiateSerializer(serializers.Serializer):
@@ -343,7 +343,7 @@ class PaymentInitiateSerializer(serializers.Serializer):
     amount_cdf = serializers.DecimalField(max_digits=14, decimal_places=0, min_value=Decimal("100"), max_value=MAX_AMOUNT_CDF,
                                           required=False,
                                           error_messages={"min_value": "Montant minimum : 100 CDF.",
-                                                          "max_value": "Montant maximum : 5 000 000 CDF par paiement."})
+                                                          "max_value": f"Montant maximum : {MAX_AMOUNT_CDF:,.0f} CDF par paiement.".replace(",", " ")})
     # Pour PawaPay (mobile money) : numéro de téléphone de l'abonné + réseau choisi (Airtel/Orange/Vodacom).
     phone_number = serializers.CharField(max_length=24, required=False, allow_blank=True)
     network = serializers.ChoiceField(

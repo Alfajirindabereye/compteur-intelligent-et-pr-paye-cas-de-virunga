@@ -1,7 +1,7 @@
 # Démonstration devant le jury : alertes et coupure (Wokwi)
 
 Le compteur simulé dans Wokwi parle à l'application réelle (backend Django + tunnel) par le même
-protocole que le vrai boîtier. On achète une **toute petite recharge (500 FC = 0,2 kWh)**, on
+protocole que le vrai boîtier. On achète une **toute petite recharge (500 FC = 0,8 kWh)**, on
 allume les grosses charges, et le jury voit en quelques minutes les alertes 15 / 10 / 5 / 3 / 1 %,
 la coupure à 0 kWh, puis le rétablissement après une nouvelle recharge.
 
@@ -17,8 +17,8 @@ Durée réelle ≈ kWh × 3 600 000 ÷ (watts × x) × 12 secondes. Exemples :
 
 | Crédit | Charges | x | Coupure après (temps réel, environ) |
 |---|---|---|---|
-| 500 FC (0,2 kWh) | Ampoule + télévision (250 W) | 60 | 10 min |
-| 500 FC (0,2 kWh) | Fer seul (2 000 W) | 60 | 1 min 15 |
+| 500 FC (0,8 kWh) | Ampoule + télévision (250 W) | 240 | 10 min |
+| 500 FC (0,8 kWh) | Fer seul (2 000 W) | 60 | 5 min |
 | 20 kWh | Fer seul (2 000 W) | 3 600 | 2 min |
 | 20 kWh | Ampoule + télévision (250 W) | 3 600 | 17 min |
 
@@ -27,26 +27,26 @@ même toutes créées et envoyées, mais ensemble.
 
 ## Durées (en temps simulé, accélération ×1)
 
-Tarif : 2 500 FC/kWh, donc 500 FC = **0,200 kWh**. Une mesure toutes les 5 secondes simulées,
+Tarif : 625 FC/kWh (40 kWh = 25 000 FC = 10 US$), donc 500 FC = **0,800 kWh**. Une mesure toutes les 5 secondes simulées,
 envoyée aussitôt. Diviser les durées par l'accélération choisie, puis multiplier par 12 environ
 pour le temps réel dans Wokwi.
 
 | Charges allumées | Puissance | 15 % | 10 % | 5 % | 3 % | 1 % | **Coupure** |
 |---|---|---|---|---|---|---|---|
-| Ampoule + télévision + fer + curseur à 20 A | ≈ 6 650 W | 1 min 32 | 1 min 37 | 1 min 43 | 1 min 45 | 1 min 47 | **1 min 48** |
-| Ampoule + télévision + fer | 2 250 W | 4 min 32 | 4 min 48 | 5 min 04 | 5 min 10 | 5 min 17 | **5 min 20** |
-| Fer seul | 2 000 W | 5 min 06 | 5 min 24 | 5 min 42 | 5 min 49 | 5 min 56 | **6 min 00** |
+| Ampoule + télévision + fer + curseur à 20 A | ≈ 6 650 W | 6 min 08 | 6 min 30 | 6 min 51 | 7 min 00 | 7 min 09 | **7 min 13** |
+| Ampoule + télévision + fer | 2 250 W | 18 min 08 | 19 min 12 | 20 min 16 | 20 min 42 | 21 min 07 | **21 min 20** |
+| Fer seul | 2 000 W | 20 min 24 | 21 min 36 | 22 min 48 | 23 min 17 | 23 min 46 | **24 min 00** |
 
 Durées comptées depuis l'arrivée de la recharge sur le compteur. Chaque alerte arrive au plus
 5 s après le seuil (rythme des mesures) ; avec toutes les charges, deux seuils proches (3 % et
 1 %) peuvent arriver dans la même mesure : les deux alertes sont quand même créées et envoyées.
 Au-dessus de 5 000 W, l'alerte « Surconsommation » s'ajoute.
 
-**Démonstration complète avec toutes les charges : environ 4 minutes.**
+**Démonstration complète avec toutes les charges : environ 10 minutes simulées (accélération ×1) ; régler l'accélération pour l'adapter au temps disponible.**
 
 - 15 s : premier achat de 500 FC, crédit reçu par le compteur.
 - 10 s : mise en route des appareils.
-- 1 min 48 : descente du crédit, avec les 5 alertes puis la coupure.
+- 7 min 13 : descente du crédit, avec les 5 alertes puis la coupure.
 - 30 s : nouvel achat et rétablissement.
 - Environ 1 min : explications.
 
@@ -84,7 +84,7 @@ Au-dessus de 5 000 W, l'alerte « Surconsommation » s'ajoute.
      numéro est refusé : « pas de compte mobile money ») : Orange `243893456789`, Airtel
      `243973456789`, Vodacom `243813456789`. Pour Vodacom, 500 FC minimum ;
    - **par carte** (Flutterwave, mode test) : la page de paiement Flutterwave s'ouvre ;
-   - **par code** (fonctionne toujours) : espace administrateur → code de recharge de **0,2 kWh**
+   - **par code** (fonctionne toujours) : espace administrateur → code de recharge de **0,8 kWh**
      pour `VSF-DEMO-ALF-001`, ou espace revendeur (`KAHINDO`) → vente de **500 FC**. Préparer
      2 codes (un par recharge) ; chaque code ne sert qu'une fois.
 
@@ -94,17 +94,17 @@ Au-dessus de 5 000 W, l'alerte « Surconsommation » s'ajoute.
    sur le tableau de bord de l'abonné. Le compteur est coupé, solde 0 kWh.
 2. **Recharger 500 FC** : bouton 500 FC dans l'application, ou taper le code de 20 chiffres au
    clavier Wokwi puis `#`. En 5 s au plus : `Recharge recue` / `+0.200 kWh`, bips, LED verte,
-   relais fermé ; l'application affiche 0,200 kWh et le courant rétabli.
+   relais fermé ; l'application affiche 0,800 kWh et le courant rétabli.
 3. **Allumer** l'ampoule, la télévision et le fer (interrupteurs : leurs LED s'allument), puis
    cliquer sur la puce PZEM et pousser **« Charge supplémentaire »** à **20 A**. L'écran affiche
    ≈ 6 650 W ; l'application montre la puissance en direct.
-4. **Commenter la descente** (≈ 1 min 30) : la courbe et le solde baissent en direct.
-5. **Alertes** de 1 min 32 à 1 min 47 : 15 %, 10 %, 5 %, 3 %, 1 %. À chacune :
+4. **Commenter la descente** (≈ 6 min à ×1) : la courbe et le solde baissent en direct.
+5. **Alertes** de 6 min 08 à 7 min 09 (à ×1) : 15 %, 10 %, 5 %, 3 %, 1 %. À chacune :
    - dans l'application, une nouvelle alerte ; elle est aussi envoyée par WhatsApp / e-mail si
      les prestataires sont configurés (journal : `/api/admin/notifications/`) ;
    - sur le compteur, `Credit a 10%` / `Rechargez vite` et 3 bips ; la LED rouge clignote
      sous 15 %.
-6. **Coupure** à 1 min 48 :
+6. **Coupure** à 7 min 13 (à ×1) :
    - le compteur affiche `Credit epuise` / `Courant coupe` ;
    - le relais s'ouvre, la LED rouge est fixe et les LED des appareils s'éteignent ;
    - l'application montre un solde de 0 kWh, le courant coupé et l'alerte « Solde épuisé ».

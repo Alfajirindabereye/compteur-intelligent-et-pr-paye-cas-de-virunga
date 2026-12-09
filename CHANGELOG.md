@@ -43,6 +43,12 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
   délai de réponse de 10 s simulées (au lieu de 30, soit ≈ 6 min réelles) ; chaque mesure est
   envoyée dès qu'elle est prise.
 
+### Modifié
+- **Tarif de Goma et Rutshuru : 40 kWh pour 10 US$ ou 25 000 FC** (625 FC, soit 0,25 US$, le
+  kWh ; taux de change inchangé, 1 US$ = 2 500 FC). Une seule source : `energy/tariff.py`.
+  Plafond d'une transaction : 2 000 kWh (capacité du code de secours à 20 chiffres), soit
+  1 250 000 FC ou 500 US$. Montant rapide 25 000 FC (40 kWh) dans l'application.
+
 ### Ajouté (notifications)
 - `manage.py send_test_notification --meter <compteur>` : alerte de crédit d'essai envoyée aux
   contacts de l'abonné par le chemin réel des alertes (préférences comprises), numéros masqués

@@ -40,7 +40,7 @@ afterEach(() => {
 });
 
 async function goToConfirmation(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByText("20 000 FC"));
+  await user.click(screen.getByText("25 000 FC"));
   await user.click(screen.getByRole("button", { name: "Continuer" }));
   await user.click(screen.getByText("Orange Money"));
   await user.type(screen.getByLabelText("Numéro Orange Money"), "0993456789");
@@ -53,21 +53,21 @@ describe("RechargePanel", () => {
     mocks.getPawaPayStatus.mockResolvedValue({ deposit_id: "dep-12345678", status: "COMPLETED", applied: true, recharge_id: "42", balance_kwh: 26.4 });
     const onDone = vi.fn();
     const user = userEvent.setup();
-    render(<RechargePanel token="tok" onDone={onDone} cdfPerUsd={2500} cdfPerKwh={2500} />);
+    render(<RechargePanel token="tok" onDone={onDone} cdfPerUsd={2500} cdfPerKwh={625} />);
 
-    // Équivalence affichée en direct : 20 000 FC = 8 kWh = 8 US$ au tarif de test.
+    // Équivalence affichée en direct : 25 000 FC = 40 kWh = 10 US$ (tarif de Goma : 625 FC le kWh).
     await goToConfirmation(user);
-    expect(screen.getByText("≈ 8 kWh")).toBeInTheDocument();
+    expect(screen.getByText("≈ 40 kWh")).toBeInTheDocument();
     expect(screen.getByText("Orange Money · 0993456789")).toBeInTheDocument();
 
     // Sans code secret, rien n'est envoyé.
-    await user.click(screen.getByRole("button", { name: /Payer 20.000 FC/ }));
+    await user.click(screen.getByRole("button", { name: /Payer 25.000 FC/ }));
     expect(mocks.initiatePayment).not.toHaveBeenCalled();
     expect(screen.getByText("Saisissez votre code secret (8 caractères).")).toBeInTheDocument();
 
     await user.type(screen.getByLabelText("Votre code secret pour valider l'achat"), "Kiv@2580");
-    await user.click(screen.getByRole("button", { name: /Payer 20.000 FC/ }));
-    expect(mocks.initiatePayment).toHaveBeenCalledWith("tok", "pawapay", 20000, "CDF", { secretCode: "Kiv@2580", phoneNumber: "0993456789", network: "ORANGE_COD" });
+    await user.click(screen.getByRole("button", { name: /Payer 25.000 FC/ }));
+    expect(mocks.initiatePayment).toHaveBeenCalledWith("tok", "pawapay", 25000, "CDF", { secretCode: "Kiv@2580", phoneNumber: "0993456789", network: "ORANGE_COD" });
 
     expect(await screen.findByText("Recharge réussie")).toBeInTheDocument();
     expect(screen.getByText("26,4 kWh")).toBeInTheDocument();
@@ -168,29 +168,29 @@ describe("RechargePanel — montant choisi = montant envoyé", () => {
   function renderPanel() {
     mocks.initiatePayment.mockResolvedValue({ provider: "pawapay", accepted: true, deposit_id: "dep-1", detail: "" });
     mocks.getPawaPayStatus.mockResolvedValue({ deposit_id: "dep-1", status: "ACCEPTED" });
-    render(<RechargePanel token="tok" onDone={vi.fn()} cdfPerUsd={2500} cdfPerKwh={2500} />);
+    render(<RechargePanel token="tok" onDone={vi.fn()} cdfPerUsd={2500} cdfPerKwh={625} />);
     return userEvent.setup();
   }
 
   const sentAmount = () => mocks.initiatePayment.mock.calls[0][2];
 
-  it("sends 5 000 FC (2 kWh) when the 5 000 FC tile is chosen", async () => {
+  it("sends 5 000 FC (8 kWh) when the 5 000 FC tile is chosen", async () => {
     const user = renderPanel();
     await user.click(screen.getByText("5 000 FC"));
     await user.click(screen.getByRole("button", { name: "Continuer" }));
     await user.click(screen.getByText("Orange Money"));
     await user.type(screen.getByLabelText("Numéro Orange Money"), "0993456789");
     await user.click(screen.getByRole("button", { name: "Continuer" }));
-    // Écran de confirmation : 5 000 FC = 2 kWh, annoncés avant de payer.
-    expect(screen.getByText("≈ 2 kWh")).toBeInTheDocument();
+    // Écran de confirmation : 5 000 FC = 8 kWh, annoncés avant de payer.
+    expect(screen.getByText("≈ 8 kWh")).toBeInTheDocument();
     await user.type(screen.getByLabelText("Votre code secret pour valider l'achat"), "Kiv@2580");
     await user.click(screen.getByRole("button", { name: /Payer 5.000 FC/ }));
     expect(sentAmount()).toBe(5000);
   });
 
-  it("sends the last tile chosen after a change of mind (20 000 then 5 000)", async () => {
+  it("sends the last tile chosen after a change of mind (25 000 then 5 000)", async () => {
     const user = renderPanel();
-    await user.click(screen.getByText("20 000 FC"));
+    await user.click(screen.getByText("25 000 FC"));
     await user.click(screen.getByText("5 000 FC"));
     await payWith(user, /Payer 5.000 FC/);
     expect(sentAmount()).toBe(5000);
@@ -198,13 +198,13 @@ describe("RechargePanel — montant choisi = montant envoyé", () => {
 
   it("sends the typed amount over a previously selected tile", async () => {
     const user = renderPanel();
-    await user.click(screen.getByText("20 000 FC"));
+    await user.click(screen.getByText("25 000 FC"));
     await user.type(screen.getByLabelText("Autre montant (FC)"), "5000");
     await payWith(user, /Payer 5.000 FC/);
     expect(sentAmount()).toBe(5000);
   });
 
-  it("lets the subscriber pay in dollars: 2 US$ by mobile money = 2 kWh, sent as USD", async () => {
+  it("lets the subscriber pay in dollars: 2 US$ by mobile money = 8 kWh, sent as USD", async () => {
     const user = renderPanel();
     await user.click(screen.getByRole("radio", { name: "Dollars (US$)" }));
     await user.click(screen.getByText("2 US$"));
@@ -212,7 +212,7 @@ describe("RechargePanel — montant choisi = montant envoyé", () => {
     await user.click(screen.getByText("Orange Money"));
     await user.type(screen.getByLabelText("Numéro Orange Money"), "0993456789");
     await user.click(screen.getByRole("button", { name: "Continuer" }));
-    expect(screen.getByText("≈ 2 kWh")).toBeInTheDocument();
+    expect(screen.getByText("≈ 8 kWh")).toBeInTheDocument();
     await user.type(screen.getByLabelText("Votre code secret pour valider l'achat"), "Kiv@2580");
     await user.click(screen.getByRole("button", { name: /Payer 2 US\$/ }));
     expect(mocks.initiatePayment).toHaveBeenCalledWith("tok", "pawapay", 2, "USD", expect.objectContaining({ network: "ORANGE_COD" }));
@@ -232,13 +232,13 @@ describe("RechargePanel — montant choisi = montant envoyé", () => {
     expect(mocks.initiatePayment.mock.calls[0].slice(2, 4)).toEqual([7.5, "USD"]);
   });
 
-  it("never sends 20 000 FC unless 20 000 FC is announced on the pay button", async () => {
+  it("never sends 25 000 FC unless 25 000 FC is announced on the pay button", async () => {
     const user = renderPanel();
     await user.click(screen.getByText("5 000 FC"));
     await user.click(screen.getByRole("button", { name: "Continuer" }));
     // Retour à l'étape du montant : le choix est conservé, pas remplacé par une autre valeur.
     await user.click(screen.getByRole("button", { name: /Retour/ }));
-    expect(screen.getByRole("radio", { name: /5.000 FC/ })).toBeChecked();
-    expect(screen.getByRole("radio", { name: /20.000 FC/ })).not.toBeChecked();
+    expect(screen.getByRole("radio", { name: /^5.000 FC/ })).toBeChecked();
+    expect(screen.getByRole("radio", { name: /25.000 FC/ })).not.toBeChecked();
   });
 });

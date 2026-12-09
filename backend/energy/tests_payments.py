@@ -173,16 +173,16 @@ class ChosenAmountTests(SecurityBaseTest):
         recharge, sent = self.start_deposit(5000)
         self.assertEqual(sent["amount"], "5000")        # demandé au prestataire
         self.assertEqual(sent["currency"], "CDF")
-        self.assertEqual(recharge.energy_kwh, 2)          # 5 000 FC ÷ 2 500 FC/kWh
+        self.assertEqual(recharge.energy_kwh, 8)          # 5 000 FC ÷ 625 FC/kWh
         self.assertEqual(self.confirm(recharge, 5000), "APPLIED")
         self.meter.refresh_from_db()
-        self.assertAlmostEqual(float(self.meter.balance_kwh), 18.42 + 2, places=3)
+        self.assertAlmostEqual(float(self.meter.balance_kwh), 18.42 + 8, places=3)
 
     def test_a_larger_confirmed_amount_never_credits_more_than_chosen(self):
         recharge, _ = self.start_deposit(5000)
         self.assertEqual(self.confirm(recharge, 20000), "APPLIED")
         self.meter.refresh_from_db()
-        self.assertAlmostEqual(float(self.meter.balance_kwh), 18.42 + 2, places=3)  # 2 kWh, jamais 8
+        self.assertAlmostEqual(float(self.meter.balance_kwh), 18.42 + 8, places=3)  # 8 kWh, jamais 32
 
     def test_a_smaller_confirmed_amount_credits_nothing(self):
         recharge, _ = self.start_deposit(20000)
@@ -193,13 +193,13 @@ class ChosenAmountTests(SecurityBaseTest):
     def test_paying_in_dollars_asks_for_dollars_and_credits_the_same_energy(self):
         recharge, sent = self.start_deposit("2", "USD")
         self.assertEqual((sent["amount"], sent["currency"]), ("2.00", "USD"))
-        self.assertEqual(recharge.energy_kwh, 2)                       # 2 US$ = 5 000 FC = 2 kWh
+        self.assertEqual(recharge.energy_kwh, 8)                       # 2 US$ = 5 000 FC = 8 kWh
         self.assertEqual((recharge.amount, recharge.currency), (2, "USD"))
         self.assertEqual(self.confirm(recharge, 2, "USD"), "APPLIED")
         recharge.refresh_from_db()
         self.assertEqual((recharge.paid_amount, recharge.paid_currency), (2, "USD"))
         self.meter.refresh_from_db()
-        self.assertAlmostEqual(float(self.meter.balance_kwh), 18.42 + 2, places=3)
+        self.assertAlmostEqual(float(self.meter.balance_kwh), 18.42 + 8, places=3)
 
     def test_chosen_and_confirmed_amounts_are_kept_even_when_they_differ(self):
         recharge, _ = self.start_deposit(5000)
@@ -223,7 +223,7 @@ class ChosenAmountTests(SecurityBaseTest):
         recharge, _ = self.start_deposit(5000)
         self.confirm(recharge, 5000)
         row = self.client.get("/api/dashboard/").data["recharges"][0]
-        self.assertEqual((row["amount"], row["currency"], row["energy_kwh"]), (5000.0, "CDF", 2.0))
+        self.assertEqual((row["amount"], row["currency"], row["energy_kwh"]), (5000.0, "CDF", 8.0))
         self.assertEqual((row["paid_amount"], row["paid_currency"]), (5000.0, "CDF"))
         recharge.refresh_from_db()
         pdf = generate_receipt_pdf(recharge, self.meter, "Amani Kambale")
@@ -257,9 +257,9 @@ class CardCurrencyTests(SecurityBaseTest):
     def test_card_in_dollars_charges_the_dollar_amount(self):
         body, sent = self.pay("5", "USD")
         self.assertEqual((sent["amount"], sent["currency"]), ("5.00", "USD"))
-        self.assertEqual((body["amount"], body["currency"], body["energy_kwh"]), (5.0, "USD", 5.0))
+        self.assertEqual((body["amount"], body["currency"], body["energy_kwh"]), (5.0, "USD", 20.0))
 
     def test_card_with_an_amount_in_francs_is_charged_in_dollars(self):
         body, sent = self.pay("5000", "CDF")
         self.assertEqual((sent["amount"], sent["currency"]), ("2.00", "USD"))   # 5 000 FC ÷ 2 500
-        self.assertEqual((body["amount"], body["currency"], body["energy_kwh"]), (5000.0, "CDF", 2.0))
+        self.assertEqual((body["amount"], body["currency"], body["energy_kwh"]), (5000.0, "CDF", 8.0))

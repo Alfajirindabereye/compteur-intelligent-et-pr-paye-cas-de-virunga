@@ -138,7 +138,7 @@ class ResellerTests(TestCase):
         sale = client.post("/api/reseller/sales/", {"meter_code": METER_CODE, "amount_cdf": 5000,
                                                     "customer_phone": "0970 555 444"}, format="json")
         self.assertEqual(sale.status_code, 201, sale.data)
-        self.assertEqual(sale.data["energy_kwh"], 2.0)  # 5000 CDF / 2500 CDF par kWh
+        self.assertEqual(sale.data["energy_kwh"], 8.0)  # 5000 CDF / 625 CDF par kWh
         self.assertRegex(sale.data["token"], r"^\d{20}$")
         self.assertEqual(sale.data["stats"]["today_count"], 1)
         self.assertEqual(sale.data["stats"]["today_amount_cdf"], 5000)

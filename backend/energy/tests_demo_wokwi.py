@@ -5,7 +5,7 @@ Rejoue la démonstration telle que le compteur la vit (firmware/wokwi) : une mes
 2000 W, curseur jusqu'à 20 A), le compteur étant l'autorité de son solde local (il intègre les
 crédits, les accuse et coupe seul à 0 kWh). On vérifie côté serveur :
 
-- l'achat de 500 FC (0,2 kWh) dans l'application et par code de recharge ;
+- l'achat de 500 FC (0,8 kWh au tarif de 625 FC/kWh) dans l'application et par code de recharge ;
 - les alertes 15, 10, 5, 3 et 1 %, chacune créée ET envoyée, même quand une seule mesure en
   franchit plusieurs (forte charge) ;
 - la coupure à 0 kWh (alerte « solde épuisé »), puis le rétablissement après une recharge ;
@@ -113,10 +113,10 @@ class WokwiDemoTests(TestCase):
         return [call.kwargs["alert"].kind for call in self.sent.call_args_list]
 
     def buy_500_fc_online(self):
-        # 500 FC = 0,2 kWh au tarif de 2 500 FC/kWh : paiement confirmé -> recharge appliquée,
+        # 500 FC = 0,8 kWh au tarif de 625 FC/kWh : paiement confirmé -> recharge appliquée,
         # envoyée au compteur dans « credits » jusqu'à son accusé.
-        self.assertEqual(Decimal("500") / CDF_PER_KWH, Decimal("0.2"))
-        return apply_recharge(self.meter, Recharge.SOURCE_APP, Decimal("0.2"), timezone.now())
+        self.assertEqual(Decimal("500") / CDF_PER_KWH, Decimal("0.8"))
+        return apply_recharge(self.meter, Recharge.SOURCE_APP, Decimal("0.8"), timezone.now())
 
     def check_cycle(self, power_w):
         Alert.objects.all().delete()
@@ -139,23 +139,23 @@ class WokwiDemoTests(TestCase):
         self.device.send()  # le crédit arrive : intégré, courant rétabli
         self.device.send()
         self.meter.refresh_from_db()
-        self.assertEqual((self.meter.balance_kwh, self.meter.relay_status), (Decimal("0.200"), "ON"))
+        self.assertEqual((self.meter.balance_kwh, self.meter.relay_status), (Decimal("0.800"), "ON"))
 
         seconds = self.check_cycle(TOUTES_CHARGES_W)
-        self.assertLessEqual(seconds, 120)  # ≈ 1 min 48 s à 6,65 kW
+        self.assertLessEqual(seconds, 450)  # ≈ 7 min 13 s à 6,65 kW
 
         # Rétablissement par un code de recharge de 500 FC (revendeur ou administrateur).
-        code, issued = issue_manual_token(self.meter, Decimal("0.2"))
+        code, issued = issue_manual_token(self.meter, Decimal("0.8"))
         self.device.type_code(code)
         self.device.send()
         self.meter.refresh_from_db()
-        self.assertEqual((self.meter.balance_kwh, self.meter.relay_status), (Decimal("0.200"), "ON"))
+        self.assertEqual((self.meter.balance_kwh, self.meter.relay_status), (Decimal("0.800"), "ON"))
         self.assertTrue(Recharge.objects.filter(meter=self.meter, provider_reference=f"token-seq-{issued['sequence']}")
                         .exists())
 
         # Deuxième passage (appareils seuls, sans le curseur) : tout recommence, rien n'est bloqué.
         seconds = self.check_cycle(2250)
-        self.assertTrue(300 <= seconds <= 330)  # ≈ 5 min 20 s à 2,25 kW
+        self.assertTrue(1260 <= seconds <= 1300)  # ≈ 21 min 20 s à 2,25 kW
 
         self.buy_500_fc_online()
         self.device.send()
@@ -167,10 +167,10 @@ class WokwiDemoTests(TestCase):
         self.device.send()
         self.buy_500_fc_online()
         self.device.send()
-        for _ in range(58):  # ampoule + télévision + fer : 2 250 W pendant 4 min 50 s
+        for _ in range(232):  # ampoule + télévision + fer : 2 250 W pendant 19 min 20 s
             self.device.send(2250)
         self.meter.refresh_from_db()
         credit = credit_status(self.meter)
-        self.assertEqual(credit["reference_kwh"], 0.2)  # le « plein » est la petite recharge
+        self.assertEqual(credit["reference_kwh"], 0.8)  # le « plein » est la petite recharge
         self.assertLess(credit["percent"], 15)
         self.assertIn("CREDIT_SEUIL_15", self.kinds())
