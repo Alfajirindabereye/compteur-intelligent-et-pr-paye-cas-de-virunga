@@ -1585,6 +1585,7 @@ const CHANNEL_LABELS: Record<NotificationChannel, string> = {
   email: "E-mail",
   sms: "SMS",
   whatsapp: "WhatsApp",
+  telegram: "Telegram",
 };
 const CHANNEL_STATE: Record<ChannelState, { text: string; tone: string }> = {
   ready: { text: "Prêt", tone: "bg-brand-blue-ink/10 text-foreground" },
@@ -1621,6 +1622,7 @@ function NotificationsPanel({
     text: string;
   } | null>(null);
   const [states, setStates] = useState(channels);
+  const [telegramLink, setTelegramLink] = useState("");
   useEffect(() => setStates(channels), [channels]);
   useEffect(() => {
     if (!token) return;
@@ -1631,6 +1633,7 @@ function NotificationsPanel({
         setEmail(profile.email ?? "");
         setPhone(profile.phone ?? "");
         setStates(profile.channels);
+        setTelegramLink(profile.telegram?.linked ? "" : (profile.telegram?.link ?? ""));
       })
       .catch(() => {
         // Le formulaire reste utilisable : l'enregistrement signalera l'erreur.
@@ -1697,13 +1700,13 @@ function NotificationsPanel({
       setBusy(null);
     }
   };
-  const icons = { email: Mail, sms: Smartphone, whatsapp: MessageCircle };
+  const icons = { email: Mail, sms: Smartphone, whatsapp: MessageCircle, telegram: Send };
   return (
     <div className="vse-card rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5">
       <h2 className="flex items-center gap-2 text-lg font-semibold">
         <BellRing className="h-5 w-5 text-brand-blue-ink" />{t("Alertes de crédit")}</h2>
       <p className="mt-1 text-xs text-muted-foreground">{t("Vous êtes prévenu quand votre crédit descend à 15 %, puis à 10 %, 5 %, 3 % et 1 % du dernier plein.")}</p>
-      <div className="mt-3 grid gap-2 sm:grid-cols-3">
+      <div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
         {(Object.keys(CHANNEL_LABELS) as NotificationChannel[]).map(channel => {
           const Icon = icons[channel];
           const state = CHANNEL_STATE[states?.[channel] ?? "not_configured"];
@@ -1721,6 +1724,17 @@ function NotificationsPanel({
               >
                 {t(state.text)}
               </span>
+              {channel === "telegram" && telegramLink && (
+                <a
+                  href={telegramLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-2 flex items-center gap-1 text-[11px] font-semibold text-brand-blue-ink underline-offset-2 hover:underline"
+                >
+                  <Send aria-hidden className="h-3 w-3" />
+                  {t("Relier Telegram (gratuit)")}
+                </a>
+              )}
             </div>
           );
         })}

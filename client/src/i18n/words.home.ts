@@ -350,6 +350,7 @@ export const WORDS_HOME: Record<string, [string, string]> = {
   "Téléphone (SMS et WhatsApp)": ["Phone (SMS and WhatsApp)", "Simu (SMS na WhatsApp)"],
   "Coordonnée manquante": ["Missing contact", "Mawasiliano hayapo"],
   "Non configuré côté serveur": ["Not configured server-side", "Haijasanidiwa kwenye seva"],
+  "Relier Telegram (gratuit)": ["Link Telegram (free)", "Unganisha Telegram (bure)"],
   "Envoyer un message d'essai": ["Send a test message", "Tuma ujumbe wa majaribio"],
   "Prêt": ["Ready", "Tayari"],
   appliqué: ["applied", "imetumika"],

@@ -433,15 +433,19 @@ class EnergyApiIntegrationTests(TestCase):
 
     def test_unconfigured_channels_are_reported_never_faked(self):
         from energy import notifications
+        from django.test import override_settings
 
         self.meter.subscriber_phone = "0993456789"
         self.meter.save()
-        empty = {name: "" for name in ("TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_SMS_FROM", "TWILIO_WHATSAPP_FROM", "WHATSAPP_CLOUD_TOKEN", "WHATSAPP_PHONE_NUMBER_ID")}
+        empty = {name: "" for name in ("TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_SMS_FROM", "TWILIO_WHATSAPP_FROM",
+                                       "WHATSAPP_CLOUD_TOKEN", "WHATSAPP_PHONE_NUMBER_ID", "TELEGRAM_BOT_TOKEN")}
         self.client.force_authenticate(self.user)
-        with patch.dict(os.environ, empty, clear=False), patch.object(notifications, "_post") as post:
+        # Indépendant du backend/.env local (Gmail renseigné ou non).
+        with patch.dict(os.environ, empty, clear=False), patch.object(notifications, "_post") as post,                 override_settings(EMAIL_HOST_USER="", EMAIL_HOST_PASSWORD=""):
             response = self.client.post("/api/notifications/test/", {}, format="json")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data["results"], {"email": "not_configured", "sms": "not_configured", "whatsapp": "not_configured"})
+        self.assertEqual(response.data["results"], {"email": "not_configured", "sms": "not_configured",
+                                                    "whatsapp": "not_configured", "telegram": "not_configured"})
         post.assert_not_called()
         # Un prestataire qui refuse l'envoi est rapporté comme une erreur, pas comme un succès.
         with patch.dict(os.environ, {**empty, "TWILIO_ACCOUNT_SID": "ACtest", "TWILIO_AUTH_TOKEN": "secret", "TWILIO_SMS_FROM": "+15005550006"}, clear=False), \

@@ -106,7 +106,7 @@ class SubscriberRegistrationApiTests(TestCase):
         fresh.credentials(HTTP_AUTHORIZATION=f"Bearer {response.data['access_token']}")
         self.assertEqual(fresh.get("/api/dashboard/").status_code, 200)
         self.assertTrue(response.data["registered"])
-        self.assertEqual(sorted(response.data["channels"]), ["email", "sms", "whatsapp"])
+        self.assertEqual(sorted(response.data["channels"]), ["email", "sms", "telegram", "whatsapp"])
 
     def test_unknown_meter_code_is_refused_and_saves_nothing(self):
         response = self.register(meter_code=UNKNOWN_CODE)

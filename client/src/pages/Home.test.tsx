@@ -55,7 +55,7 @@ vi.mock("@/lib/djangoEnergy", () => ({
   hasSessionHint: vi.fn(() => true),
   getRememberedIdentity: vi.fn(() => null),
   setRememberedIdentity: vi.fn(),
-  getProfile: vi.fn().mockResolvedValue({ email: "", phone: "", channels: { email: "not_configured", sms: "not_configured", whatsapp: "not_configured" } }),
+  getProfile: vi.fn().mockResolvedValue({ email: "", phone: "", channels: { email: "not_configured", sms: "not_configured", whatsapp: "not_configured", telegram: "not_configured" } }),
   updateProfile: vi.fn(),
   sendTestNotification: vi.fn(),
   acknowledgeAlert: mocks.acknowledgeAlert,

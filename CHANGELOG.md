@@ -8,6 +8,10 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
 ## [Non publié]
 
 ### Ajouté
+- **Alertes Telegram gratuites** : 4ᵉ canal (Bot API officielle, aucun coût par message). L'abonné
+  relie sa discussion par le bouton « Relier Telegram » (lien signé) ; `manage.py telegram_bot`
+  enregistre la liaison (`/start`) ou la retire (`/stop`). Alertes de crédit et confirmations de
+  paiement y partent comme sur WhatsApp, consignées dans le journal des envois.
 - **Firmware ESP32 du compteur** (`firmware/`) : même protocole que le simulateur, envoi par
   lots adapté au GSM, TLS 1.2 fait par l'ESP32 (le SIM800L s'arrête à TLS 1.0), codes de
   20 chiffres vérifiés hors réseau ; commande `manage.py firmware_config`.

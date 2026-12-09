@@ -47,6 +47,7 @@ from .consumption import (daily_consumption_breakdown, daily_series, hourly_read
 from .ingestion import apply_live_state, device_reply, is_newest, store_reading
 from .models import Alert, BudgetSetting, EnergyPlan, Meter, NewsArticle, PaymentEvent, Recharge, RelayCommand, Sector, Subscriber
 from .notifications import dispatch_alerts, notification_channels, send_notification, to_e164
+from .telegram import link_state as telegram_link_state
 from .pagination import StandardPagination, paginate
 from .relay_commands import COMMAND_RATE_LIMIT, IdempotencyConflict, TooManyCommands
 from .relay_commands import create_command as create_relay_command
@@ -1240,7 +1241,9 @@ class SubscriberProfileView(APIView):
     permission_classes = [IsSubscriber]
 
     def _payload(self, meter) -> dict:
-        return {**subscriber_payload(meter), "channels": notification_channels(meter)}
+        # Telegram (gratuit) : discussion reliée ? lien « Relier Telegram » pour la relier.
+        return {**subscriber_payload(meter), "channels": notification_channels(meter),
+                "telegram": telegram_link_state(subscriber_for(meter))}
 
     def get(self, request):
         meter = require_subscriber_meter(request)

@@ -117,6 +117,9 @@ class Subscriber(models.Model):
     secret_locked_until = models.DateTimeField(null=True, blank=True)
     whatsapp_alerts_enabled = models.BooleanField(default=True)
     email_alerts_enabled = models.BooleanField(default=True)
+    # Discussion Telegram reliée par le bot (lien t.me/<bot>?start=<code>, cf. telegram.py) ;
+    # vide = non reliée. L'abonné la délie en envoyant /stop au bot.
+    telegram_chat_id = models.CharField(max_length=32, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

@@ -29,7 +29,7 @@ NOT_CONFIGURED = "non configuré (voir backend/.env.example)"
 
 
 class Command(BaseCommand):
-    help = "Envoie un message d'essai (ou une alerte de crédit d'essai) par e-mail, SMS et WhatsApp."
+    help = "Envoie un message d'essai (ou une alerte de crédit d'essai) par e-mail, SMS, WhatsApp et Telegram."
 
     def add_arguments(self, parser):
         parser.add_argument("--phone", default="", help="Numéro destinataire (SMS + WhatsApp).")
@@ -80,7 +80,10 @@ class Command(BaseCommand):
         labels = {"not_configured": NOT_CONFIGURED, "no_contact": "aucun contact enregistré pour cet abonné",
                   "disabled": "coupé par l'abonné dans ses préférences d'alerte"}
         for channel, outcome in results.items():
-            if outcome in labels:
+            if channel == "telegram" and outcome == "no_contact":
+                self.stdout.write(self.style.WARNING(
+                    f"{channel:9} discussion non reliée : manage.py telegram_bot --link {meter.meter_id}"))
+            elif outcome in labels:
                 self.stdout.write(self.style.WARNING(f"{channel:9} {labels[outcome]}"))
             else:
                 self.report(channel, "", outcome)

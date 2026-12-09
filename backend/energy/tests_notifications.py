@@ -15,7 +15,8 @@ from energy.models import Meter, NotificationLog, Reseller, Sector, Subscriber
 NO_PROVIDER = {name: "" for name in (
     "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_SMS_FROM", "TWILIO_WHATSAPP_FROM",
     "TWILIO_MESSAGING_SERVICE_SID", "TWILIO_WHATSAPP_CONTENT_SID",
-    "WHATSAPP_CLOUD_TOKEN", "WHATSAPP_PHONE_NUMBER_ID", "WHATSAPP_TEMPLATE_NAME", "WHATSAPP_API_VERSION")}
+    "WHATSAPP_CLOUD_TOKEN", "WHATSAPP_PHONE_NUMBER_ID", "WHATSAPP_TEMPLATE_NAME", "WHATSAPP_API_VERSION",
+    "TELEGRAM_BOT_TOKEN", "TELEGRAM_BOT_USERNAME")}
 META = {**NO_PROVIDER, "WHATSAPP_CLOUD_TOKEN": "meta-token", "WHATSAPP_PHONE_NUMBER_ID": "1234",
         "WHATSAPP_TEMPLATE_NAME": "alerte_vse"}
 TWILIO = {**NO_PROVIDER, "TWILIO_ACCOUNT_SID": "ACtest", "TWILIO_AUTH_TOKEN": "secret",
@@ -123,7 +124,106 @@ class TestAlertCommandTests(TestCase):
         with patch.dict(os.environ, NO_PROVIDER, clear=False), \
                 override_settings(EMAIL_HOST_USER="", EMAIL_HOST_PASSWORD=""):
             output = self.run_command()
-        self.assertEqual(output.count("non configuré"), 3)
+        self.assertEqual(output.count("non configuré"), 4)
+
+
+TELEGRAM = {**NO_PROVIDER, "TELEGRAM_BOT_TOKEN": "123:jeton-test", "TELEGRAM_BOT_USERNAME": "vse_alertes_bot"}
+
+
+class TelegramTests(TestCase):
+    """Canal gratuit : liaison signée par le bot (/start, /stop) puis alertes vers la discussion."""
+
+    def setUp(self):
+        sector = Sector.objects.create(name="Himbi", territory="Goma")
+        self.meter = Meter.objects.create(meter_id="VSF-TG-1", sector=sector, subscriber_phone="0993456789",
+                                          subscriber_email="", balance_kwh=Decimal("3"))
+        self.account = Subscriber.objects.create(meter=self.meter, meter_code="12345678901234567890", last_name="Kambale",
+                                                 first_name="Amani", whatsapp_phone="+243993456789")
+
+    def update(self, text, chat_id=555, update_id=1):
+        return {"update_id": update_id, "message": {"chat": {"id": chat_id, "type": "private"}, "text": text}}
+
+    def test_signed_link_binds_the_chat_and_stop_unbinds_it(self):
+        from energy import telegram
+
+        with patch.dict(os.environ, TELEGRAM, clear=False):
+            link = telegram.deep_link(self.account)
+            code = link.split("start=")[1]
+            self.assertTrue(link.startswith("https://t.me/vse_alertes_bot?start="))
+            self.assertRegex(code, r"^[A-Za-z0-9_]{1,64}$")
+            with patch.object(notifications, "_post", return_value=(200, {"ok": True, "result": {}})) as post:
+                # Un numéro de compteur ou un code falsifié ne relie rien.
+                self.assertEqual(telegram.handle_update(self.update(f"/start {self.account.pk}_{'0' * 24}")), "lien invalide")
+                self.assertEqual(telegram.handle_update(self.update(f"/start {code}")), "relié au compteur VSF-TG-1")
+                self.account.refresh_from_db()
+                self.assertEqual(self.account.telegram_chat_id, "555")
+                self.assertIn("VSF-TG-1", json.loads(post.call_args.args[2])["text"])
+                self.assertEqual(notifications.notification_channels(self.meter)["telegram"], "ready")
+                telegram.handle_update(self.update("/stop"))
+            self.account.refresh_from_db()
+            self.assertEqual(self.account.telegram_chat_id, "")
+            # Groupe : ignoré (les alertes ne vont qu'à une discussion privée).
+            group = self.update(f"/start {code}")
+            group["message"]["chat"]["type"] = "group"
+            self.assertEqual(telegram.handle_update(group), "ignoré")
+
+    def test_credit_alert_goes_to_the_linked_chat_and_is_logged(self):
+        self.account.telegram_chat_id = "555"
+        self.account.save()
+        self.meter.refresh_from_db()
+        with patch.dict(os.environ, TELEGRAM, clear=False), override_settings(EMAIL_HOST_USER="", EMAIL_HOST_PASSWORD=""),                 patch.object(notifications, "_post", return_value=(200, {"ok": True, "result": {"message_id": 42}})) as post:
+            results = notifications.send_notification(self.meter, "Sujet", "Votre crédit est descendu à 10 %",
+                                                      purpose="ALERTE", respect_preferences=True)
+        self.assertEqual(results["telegram"], "sent")
+        self.assertEqual(results["whatsapp"], "not_configured")
+        url, _, body = post.call_args.args
+        self.assertEqual(url, "https://api.telegram.org/bot123:jeton-test/sendMessage")
+        self.assertEqual(json.loads(body)["chat_id"], "555")
+        log = NotificationLog.objects.get(channel="telegram")
+        self.assertEqual((log.provider, log.status, log.provider_message_id), ("telegram", "SENT", "42"))
+
+    def test_blocked_bot_is_reported_with_an_explanation_never_the_token(self):
+        self.account.telegram_chat_id = "555"
+        self.account.save()
+        self.meter.refresh_from_db()
+        refusal = (403, {"ok": False, "error_code": 403, "description": "Forbidden: bot was blocked by the user"})
+        with patch.dict(os.environ, TELEGRAM, clear=False), patch.object(notifications, "_post", return_value=refusal):
+            results = notifications.send_notification(self.meter, "Sujet", "Texte")
+        self.assertTrue(results["telegram"].startswith("error: Telegram HTTP 403"))
+        self.assertNotIn("jeton-test", results["telegram"])
+        self.assertIn("bloqué le bot", notifications.explain_error(results["telegram"]))
+
+    def test_bot_command_links_a_meter_from_pending_messages(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        from energy import telegram
+
+        code = telegram.link_code(self.account)
+        replies = {
+            "getMe": (200, {"ok": True, "result": {"username": "vse_alertes_bot"}}),
+            "getUpdates": (200, {"ok": True, "result": [self.update(f"/start {code}", update_id=7)]}),
+            "sendMessage": (200, {"ok": True, "result": {"message_id": 1}}),
+        }
+        with patch.dict(os.environ, TELEGRAM, clear=False),                 patch.object(notifications, "_post", side_effect=lambda url, *a, **k: replies[url.rsplit("/", 1)[1]]):
+            out = StringIO()
+            call_command("telegram_bot", "--once", stdout=out)
+            self.assertIn("relié au compteur VSF-TG-1", out.getvalue())
+            self.account.refresh_from_db()
+            self.assertEqual(self.account.telegram_chat_id, "555")
+            out = StringIO()
+            call_command("telegram_bot", "--link", "VSF-TG-1", stdout=out)
+            self.assertIn(f"https://t.me/vse_alertes_bot?start={code}", out.getvalue())
+            self.assertNotIn("jeton-test", out.getvalue())
+
+    def test_profile_offers_the_link_only_when_telegram_is_configured(self):
+        from energy.telegram import link_state
+
+        with patch.dict(os.environ, NO_PROVIDER, clear=False):
+            self.assertEqual(link_state(self.account), {"linked": False, "link": ""})
+        with patch.dict(os.environ, TELEGRAM, clear=False):
+            self.assertTrue(link_state(self.account)["link"].startswith("https://t.me/vse_alertes_bot?start="))
 
 
 class ResellerNotificationTests(TestCase):

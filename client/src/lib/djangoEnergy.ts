@@ -124,7 +124,7 @@ export type RelayCommandInfo = {
   events?: RelayCommandEventInfo[];
 };
 
-export type NotificationChannel = "email" | "sms" | "whatsapp";
+export type NotificationChannel = "email" | "sms" | "whatsapp" | "telegram";
 export type ChannelState = "ready" | "no_contact" | "not_configured";
 
 /**
@@ -1273,6 +1273,8 @@ export type SubscriberProfile = {
   phone_2?: string;
   address: string;
   channels: Record<NotificationChannel, ChannelState>;
+  // Telegram (gratuit) : discussion reliée au bot ? lien t.me pour la relier ("" = non configuré).
+  telegram?: { linked: boolean; link: string };
 };
 
 export async function getProfile(accessToken: string) {

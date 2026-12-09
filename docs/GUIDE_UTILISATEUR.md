@@ -81,6 +81,10 @@ Une alerte part (tableau de bord, WhatsApp, e-mail selon vos choix) quand le cr�
 plus, ou en cas de consommation anormale. Le courant est coupé automatiquement à 0 kWh et
 rétabli après la recharge suivante.
 
+**Telegram (gratuit)** : dans Paramètres, touchez « Relier Telegram (gratuit) », puis
+« Démarrer » dans Telegram. Les alertes et confirmations de paiement arrivent aussi dans
+cette discussion. Envoyez `/stop` au bot pour ne plus les recevoir.
+
 ### Couper le courant à distance
 
 **Couper le courant** puis confirmer : le compteur exécute l'ordre en quelques secondes. Le

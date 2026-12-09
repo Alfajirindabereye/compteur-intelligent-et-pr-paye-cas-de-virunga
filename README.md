@@ -82,6 +82,7 @@ pnpm build        # produit dist/public, servi ensuite par Django sur /
 | `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` | Alertes par e-mail (Gmail SMTP, mot de passe d'application). |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_SMS_FROM` | Alertes par SMS (Twilio). |
 | `TWILIO_WHATSAPP_FROM` ou `WHATSAPP_CLOUD_TOKEN` + `WHATSAPP_PHONE_NUMBER_ID` | Alertes WhatsApp (Twilio, ou Meta Cloud API prioritaire). |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME` | Alertes Telegram **gratuites** (bot créé avec @BotFather) ; l'abonné relie sa discussion par « Relier Telegram », `manage.py telegram_bot` enregistre la liaison. |
 | `WHATSAPP_TEMPLATE_NAME` / `TWILIO_WHATSAPP_CONTENT_SID` | Modèle WhatsApp approuvé (une variable `{{1}}`), obligatoire pour une alerte à l'initiative de l'entreprise. |
 | `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET` | Accusés « livré / lu » Meta sur `/api/webhooks/whatsapp/` (signature `X-Hub-Signature-256` ; sans secret, tout POST est refusé). |
 | `TWILIO_STATUS_CALLBACK_URL` | URL publique `https://…/api/webhooks/twilio/status/` : accusés Twilio (SMS + WhatsApp), signés `X-Twilio-Signature`. |

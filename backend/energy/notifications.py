@@ -9,6 +9,9 @@ Uniquement les API officielles des prestataires, aucun intermédiaire :
   ``TWILIO_SMS_FROM`` ou service de messagerie ``TWILIO_MESSAGING_SERVICE_SID``).
 - WhatsApp : Meta Cloud API ``graph.facebook.com/{version}/{phone_id}/messages`` si
   ``WHATSAPP_CLOUD_TOKEN`` est défini, sinon Twilio WhatsApp.
+- Telegram : Bot API officielle ``api.telegram.org/bot<jeton>/sendMessage``, GRATUITE
+  (aucun coût par message, pas de modèle à faire approuver). L'abonné relie d'abord sa
+  discussion au bot (lien de son espace abonné, cf. ``telegram.py``).
 
 WhatsApp n'accepte un texte libre que dans les 24 h qui suivent un message du client.
 Une alerte est un message à l'initiative de l'entreprise : il faut un MODÈLE approuvé
@@ -46,7 +49,8 @@ TWILIO_MESSAGES_URL = "https://api.twilio.com/2010-04-01/Accounts/{sid}/Messages
 META_MESSAGES_URL = "https://graph.facebook.com/{version}/{phone_id}/messages"
 # Version Graph API par défaut : v26.0 (juillet 2026). La v21.0 est retirée le 21/01/2027.
 META_API_VERSION = "v26.0"
-CHANNELS = ("email", "sms", "whatsapp")
+TELEGRAM_API_URL = "https://api.telegram.org/bot{token}/{method}"
+CHANNELS = ("email", "sms", "whatsapp", "telegram")
 # Types d'alerte poussés vers l'abonné hors de l'application.
 NOTIFIED_PREFIXES = ("CREDIT_SEUIL_", "SOLDE_EPUISE", "PLAN_QUOTA_")
 # Nouvelles tentatives sur erreur passagère (réseau, 429, 5xx) : 3 essais au total.
@@ -208,6 +212,33 @@ def _meta_whatsapp_send(recipient: str, body: str) -> tuple[str, int]:
     return str(messages[0].get("id", "")), attempts
 
 
+def _telegram_configured() -> bool:
+    return bool(os.getenv("TELEGRAM_BOT_TOKEN", "").strip())
+
+
+def telegram_call(method: str, payload: dict, *, retry: bool = True, timeout: int = 15) -> tuple[int, dict, int]:
+    """Appel de la Bot API Telegram. Retourne (statut, corps, essais).
+
+    Le jeton fait partie de l'URL : il n'est jamais journalisé (les erreurs ne citent que
+    le code et la description rendus par Telegram).
+    """
+    url = TELEGRAM_API_URL.format(token=os.getenv("TELEGRAM_BOT_TOKEN", "").strip(), method=method)
+    headers, data = {"Content-Type": "application/json"}, json.dumps(payload).encode("utf-8")
+    if retry:
+        return _post_with_retry(url, headers, data)
+    status_code, body = _post(url, headers, data, timeout=timeout)
+    return status_code, body, 1
+
+
+def _telegram_send(chat_id: str, body: str) -> tuple[str, int]:
+    status_code, response, attempts = telegram_call(
+        "sendMessage", {"chat_id": chat_id, "text": body[:4096], "disable_web_page_preview": True})
+    if status_code >= 300 or not response.get("ok"):
+        code = response.get("error_code", status_code)
+        raise DeliveryError(f"Telegram HTTP {code} : {response.get('description', 'envoi refusé')}", attempts)
+    return str((response.get("result") or {}).get("message_id", "")), attempts
+
+
 def _email_send(recipient: str, subject: str, body: str) -> tuple[str, int]:
     message_id = make_msgid(domain=(settings.DEFAULT_FROM_EMAIL.split("@")[-1] or None))
     message = EmailMessage(subject, body, settings.DEFAULT_FROM_EMAIL, [recipient], headers={"Message-ID": message_id})
@@ -245,6 +276,7 @@ def configured_channels() -> dict:
         "email": bool(settings.EMAIL_HOST_USER and settings.EMAIL_HOST_PASSWORD),
         "sms": _twilio_configured() and bool(os.getenv("TWILIO_SMS_FROM") or os.getenv("TWILIO_MESSAGING_SERVICE_SID")),
         "whatsapp": bool(_whatsapp_provider()),
+        "telegram": _telegram_configured(),
     }
 
 
@@ -256,12 +288,15 @@ def _deliver(channel: str, recipient: str, subject: str, body: str, *, purpose: 
     """Un envoi vers UN destinataire, consigné dans NotificationLog. Retourne ``sent`` ou ``error: …``."""
     from .models import NotificationLog
 
-    provider = {"email": "smtp", "sms": "twilio", "whatsapp": _whatsapp_provider() or "twilio"}[channel]
+    provider = {"email": "smtp", "sms": "twilio", "whatsapp": _whatsapp_provider() or "twilio",
+                "telegram": "telegram"}[channel]
     try:
         if channel == "email":
             message_id, attempts = _email_send(recipient, subject, body)
         elif channel == "sms":
             message_id, attempts = _twilio_sms(recipient, body)
+        elif channel == "telegram":
+            message_id, attempts = _telegram_send(recipient, body)
         else:
             message_id, attempts = _whatsapp_send(recipient, body)
         outcome, error = NotificationLog.STATUS_SENT, ""
@@ -308,12 +343,21 @@ def contact_phones(meter) -> list[str]:
     return phones
 
 
+def telegram_chats(meter) -> list[str]:
+    """Discussion Telegram reliée par l'abonné (liste vide si aucune)."""
+    account = getattr(meter, "subscriber_account", None) if meter.pk else None
+    chat = getattr(account, "telegram_chat_id", "") if account is not None else ""
+    return [chat] if chat else []
+
+
 def _subscriber_preferences(meter) -> dict:
+    # Telegram : l'abonné l'a relié lui-même et le coupe en envoyant /stop au bot.
     try:
         account = meter.subscriber_account
     except Exception:
-        return {"email": True, "sms": True, "whatsapp": True}
-    return {"email": account.email_alerts_enabled, "sms": True, "whatsapp": account.whatsapp_alerts_enabled}
+        return {"email": True, "sms": True, "whatsapp": True, "telegram": True}
+    return {"email": account.email_alerts_enabled, "sms": True, "whatsapp": account.whatsapp_alerts_enabled,
+            "telegram": True}
 
 
 def notification_channels(meter) -> dict:
@@ -323,6 +367,7 @@ def notification_channels(meter) -> dict:
         "email": bool(meter.subscriber_email),
         "sms": bool(contact_phones(meter)),
         "whatsapp": bool(contact_phones(meter)),
+        "telegram": bool(telegram_chats(meter)),
     }
     return {
         channel: "not_configured" if not configured[channel] else "ready" if has_contact[channel] else "no_contact"
@@ -345,7 +390,7 @@ def send_notification(meter, subject: str, body: str, *, purpose: str = "ESSAI",
             if not enabled and statuses[channel] == "ready":
                 statuses[channel] = "disabled"
     phones = contact_phones(meter)
-    targets = {"email": [meter.subscriber_email], "sms": phones, "whatsapp": phones}
+    targets = {"email": [meter.subscriber_email], "sms": phones, "whatsapp": phones, "telegram": telegram_chats(meter)}
     return _deliver_all(targets, statuses, subject, body, purpose=purpose, meter=meter, alert=alert)
 
 
@@ -355,7 +400,7 @@ def reseller_contacts(reseller) -> dict:
         phone = to_e164(raw)
         if phone and phone not in phones:
             phones.append(phone)
-    return {"email": [reseller.email] if reseller.email else [], "sms": phones, "whatsapp": phones}
+    return {"email": [reseller.email] if reseller.email else [], "sms": phones, "whatsapp": phones, "telegram": []}
 
 
 def notify_reseller(reseller, subject: str, body: str, purpose: str = "REVENDEUR") -> dict:
@@ -501,6 +546,9 @@ ERROR_HINTS = {
     "20003": "Twilio : Account SID ou Auth Token incorrect.",
     "21211": "Twilio : numéro du destinataire invalide.",
     "21608": "Twilio (compte d'essai) : ce numéro doit d'abord être vérifié dans la console.",
+    "Telegram HTTP 401": "Telegram : TELEGRAM_BOT_TOKEN incorrect (copiez le jeton donné par @BotFather).",
+    "Telegram HTTP 403": "Telegram : l'abonné a bloqué le bot ; il doit le rouvrir et renvoyer le lien de liaison.",
+    "Telegram HTTP 400": "Telegram : discussion introuvable ; l'abonné doit relier à nouveau Telegram depuis son espace.",
     "SMTPAuthenticationError": "Gmail : utilisez un « mot de passe d'application » (validation en 2 étapes activée).",
     "535": "SMTP : identifiant ou mot de passe refusé (Gmail : mot de passe d'application requis).",
 }
