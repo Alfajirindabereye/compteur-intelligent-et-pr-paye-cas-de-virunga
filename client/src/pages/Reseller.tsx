@@ -829,7 +829,7 @@ function Kpi({ icon, label, value, sub, tone = "blue" }: { icon: ReactNode; labe
     emerald: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
   } as const;
   return (
-    <div className="group rounded-xl border border-border bg-card p-4 shadow-sm transition-shadow hover:shadow-sm sm:p-6">
+    <div className="vse-card-hover group rounded-xl border border-border bg-card p-4 shadow-sm sm:p-6">
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{label}</p>
         <span className={`flex h-9 w-9 items-center justify-center rounded-xl ${tones[tone]}`}>{icon}</span>

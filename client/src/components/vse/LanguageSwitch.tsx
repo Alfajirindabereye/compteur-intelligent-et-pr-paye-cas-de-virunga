@@ -29,7 +29,7 @@ export function LanguageSwitch({ className }: { className?: string }) {
           aria-label={`${t("Changer la langue")} (${current.label})`}
           title={t("Changer la langue")}
           className={cn(
-            "flex h-9 max-sm:h-11 items-center gap-2 rounded-xl border border-border bg-card px-2 text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue-ink/60 focus-visible:ring-offset-1",
+            "flex h-9 shrink-0 max-sm:h-11 max-sm:min-w-11 justify-center items-center gap-2 rounded-xl border border-border bg-card px-2 text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue-ink/60 focus-visible:ring-offset-1",
             className
           )}
         >

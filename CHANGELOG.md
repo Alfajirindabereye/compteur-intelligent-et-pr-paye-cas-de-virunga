@@ -45,7 +45,21 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
   `robots.txt` et `sitemap.xml` limités aux pages publiques, déconnexion après 30 minutes
   d'inactivité (back-office et `/admin`).
 
-### Corrigé
+### Interface (micro-interactions)
+- Bouton « Espace revendeur » en haut de l'accueil (en-tête et menu mobile) ; dans la carte
+  « Choisissez votre espace », il remplace le doublon « Se connecter à mon compteur ».
+- Jetons de mouvement (`--duration-fast/base/slow`, `--ease-out`, `--ease-in-out`).
+- Boutons : principal plus foncé avec ombre légère, reflet qui passe une fois au survol, onde
+  au clic ; contour : bordure bleue et voile bleu qui glisse ; enfoncement au clic ; contour
+  de focus de 2 px.
+- Cartes d'étape, de fonction, d'information, d'actualité et indicateurs : soulèvement de
+  2 px, bordure bleue et liseré coloré qui s'étend depuis le centre, icône qui se soulève.
+- Liens du menu soulignés depuis le centre ; pastilles de paiement à contour bleu.
+- Apparition au défilement (IntersectionObserver, une fois par élément, en cascade).
+- Accroche : fondu enchaîné de 800 ms et zoom lent (≤ 1,05) ; photo du Virunga en fond très
+  atténué derrière « Fonctionnement » (images déjà présentes dans le projet).
+- Tout est coupé si le système demande moins d'animations ; aucune dépendance ajoutée.
+
 - Paiement mobile money : le chronomètre « Réf. … · 0:00 » pouvait afficher « -1:-14 » juste
   après l'envoi de la demande.
 
@@ -77,6 +91,7 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
   (fins de ligne LF).
 
 ### Corrigé
+- Téléphone (360 px) : le bouton de langue de l'en-tête n'est plus écrasé par le nom du site.
 - Paiement mobile money refusé sans explication : le motif PawaPay est traduit pour l'abonné
   (« pas de compte mobile money », « solde insuffisant », « non confirmé sur le téléphone »…).
   En bac à sable, le message rappelle le numéro de test à utiliser : un vrai numéro y est

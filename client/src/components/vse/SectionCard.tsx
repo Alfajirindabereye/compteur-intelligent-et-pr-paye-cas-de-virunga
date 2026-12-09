@@ -101,7 +101,7 @@ export function KpiCard({
   return (
     <div
       className={cn(
-        "vse-card group flex flex-col rounded-xl border border-border bg-card p-4 shadow-sm hover:border-slate-300",
+        "vse-card vse-card-hover group flex flex-col rounded-xl border border-border bg-card p-4 shadow-sm",
         className
       )}
     >

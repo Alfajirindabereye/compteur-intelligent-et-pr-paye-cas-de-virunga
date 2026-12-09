@@ -141,6 +141,27 @@ function PublicView({ login }: { login: () => void }) {
   // Défilement automatique du fond, suspendu au survol pour laisser le temps de lire.
   const [paused, setPaused] = useState(false);
   const slideCount = slides.length;
+  // Apparition au défilement : chaque élément .vse-observe apparaît UNE fois, quand il entre
+  // à l'écran (l'animation elle-même est en CSS).
+  const pageRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const root = pageRef.current;
+    if (!root) return;
+    const items = Array.from(root.querySelectorAll<HTMLElement>(".vse-observe"));
+    if (!("IntersectionObserver" in window)) {
+      items.forEach(item => item.classList.add("is-visible"));
+      return;
+    }
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        entry.target.classList.add("is-visible");
+        observer.unobserve(entry.target);
+      }
+    }, { rootMargin: "0px 0px -8% 0px", threshold: 0.12 });
+    items.forEach(item => observer.observe(item));
+    return () => observer.disconnect();
+  }, [hasNews]);
   useEffect(() => {
     if (paused) return;
     const timer = window.setInterval(() => setIndex(value => (value + 1) % slideCount), 6000);
@@ -187,19 +208,23 @@ function PublicView({ login }: { login: () => void }) {
   const eyebrow = "text-xs font-semibold uppercase tracking-[.18em] text-brand-blue-ink";
   const heading = "mt-4 text-2xl font-semibold tracking-[-.04em]";
   return (
-    <div className="min-h-screen overflow-x-clip bg-background text-foreground">
+    <div ref={pageRef} className="min-h-screen overflow-x-clip bg-background text-foreground">
       <header className="sticky top-0 z-50 border-b border-border bg-background/90 backdrop-blur-md">
         <div className="mx-auto flex h-20 max-w-7xl items-center justify-between gap-2 px-4 sm:px-6 lg:px-8">
           <Brand />
           <nav className="hidden gap-8 text-sm font-semibold text-muted-foreground lg:flex">
             {navLinks.map(([href, label]) => (
-              <a key={href} href={href} className="inline-flex min-h-6 items-center transition-colors hover:text-foreground">{t(label)}</a>
+              <a key={href} href={href} className="vse-navlink inline-flex min-h-6 items-center transition-colors hover:text-foreground">{t(label)}</a>
             ))}
           </nav>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <LanguageSwitch />
             <ThemeToggle />
-            {/* Bouton secondaire (contour) : le bouton principal de l'écran est dans l'accroche. */}
+            {/* Deux portes d'entrée en contour : revendeur et abonné. Le bouton principal de
+                l'écran reste « Accéder à mon compteur » dans l'accroche. */}
+            <Button asChild variant="outline" className="hidden h-10 shrink-0 px-4 lg:inline-flex">
+              <a href="/revendeur"><Store aria-hidden />{t("Espace revendeur")}</a>
+            </Button>
             <Button onClick={login} variant="outline" className="hidden h-10 shrink-0 px-4 lg:inline-flex">
               {t("Espace Abonné")}<ArrowRight aria-hidden />
             </Button>
@@ -215,6 +240,9 @@ function PublicView({ login }: { login: () => void }) {
                 <a key={href} onClick={() => setMenu(false)} href={href} className="inline-flex min-h-11 items-center">{t(label)}</a>
               ))}
               <Button onClick={() => { setMenu(false); login(); }} className="mt-2 h-11">{t("Espace Abonné")}</Button>
+              <Button asChild variant="outline" className="h-11">
+                <a href="/revendeur" onClick={() => setMenu(false)}><Store aria-hidden />{t("Espace revendeur")}</a>
+              </Button>
             </div>
           </div>
         )}
@@ -238,7 +266,8 @@ function PublicView({ login }: { login: () => void }) {
               aria-hidden={position !== index}
               loading={position === 0 ? "eager" : "lazy"}
               decoding="async"
-              className={`absolute inset-0 -z-20 h-full w-full object-cover transition-all duration-[1400ms] ease-out ${position === index ? "scale-100 opacity-100" : "scale-105 opacity-0"}`}
+              data-active={position === index}
+              className={`vse-hero-slide absolute inset-0 -z-20 h-full w-full object-cover ${position === index ? "opacity-100" : "opacity-0"}`}
             />
           ))}
           {/* Voile foncé seulement sous le texte : la photo reste claire à droite. */}
@@ -296,8 +325,9 @@ function PublicView({ login }: { login: () => void }) {
                   );
                 })}
               </ul>
-              <Button onClick={login} variant="outline" className="mt-6 h-11 w-full border-white/40 bg-transparent text-white hover:bg-white/10 hover:text-white">
-                <LockKeyhole aria-hidden />{t("Se connecter à mon compteur")}
+              {/* Le bouton « compteur » est déjà dans l'accroche : ici, l'entrée des revendeurs. */}
+              <Button asChild variant="outline" className="mt-6 h-11 w-full border-white/40 bg-transparent text-white hover:text-white">
+                <a href="/revendeur"><Store aria-hidden />{t("Espace revendeur")}</a>
               </Button>
             </div>
           </div>
@@ -350,7 +380,7 @@ function PublicView({ login }: { login: () => void }) {
             <p className="text-sm font-semibold text-muted-foreground">{t("Rechargez comme vous payez déjà")}</p>
             <ul className="flex flex-wrap gap-2">
               {payments.map(({ icon: Icon, label }) => (
-                <li key={label} className="inline-flex items-center gap-2 rounded-full border border-border bg-background px-4 py-2 text-sm font-semibold">
+                <li key={label} className="vse-chip inline-flex items-center gap-2 rounded-full border border-border bg-background px-4 py-2 text-sm font-semibold">
                   <Icon aria-hidden className="h-4 w-4" />{t(label)}
                 </li>
               ))}
@@ -359,15 +389,18 @@ function PublicView({ login }: { login: () => void }) {
         </section>
 
         {/* Fonctionnement */}
-        <section id="fonctionnement" className="mx-auto max-w-7xl scroll-mt-24 px-4 py-20 sm:px-6 lg:px-8 lg:py-28">
+        <section id="fonctionnement" className="vse-photo-band scroll-mt-24">
+          {/* Photo du territoire en fond, très atténuée sous un voile clair (lisibilité). */}
+          <img src="/img/hero-virunga-paysage-1280.jpg" alt="" aria-hidden loading="lazy" decoding="async" className="vse-photo-bg" />
+          <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8 lg:py-28">
           <div className="max-w-2xl">
             <p className={eyebrow}>{t("Fonctionnement")}</p>
             <h2 className={heading}>{t("Trois étapes, et votre compteur tient dans votre poche.")}</h2>
           </div>
           <ol className="mt-14 grid gap-6 md:grid-cols-3">
             {steps.map(({ icon: Icon, title, text }, position) => (
-              <li key={title} className="vse-card vse-reveal relative overflow-hidden rounded-xl border border-border bg-card p-8 shadow-sm">
-                <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-brand-blue text-white">
+              <li key={title} style={{ "--vse-stagger": position } as React.CSSProperties} className="vse-card-hover vse-observe relative rounded-xl border border-border bg-card p-8 shadow-sm">
+                <span className="vse-card-icon flex h-12 w-12 items-center justify-center rounded-xl bg-brand-blue text-white">
                   <Icon aria-hidden className="h-6 w-6" />
                 </span>
                 <p className="mt-6 text-xs font-semibold tracking-[.16em] text-muted-foreground">{t("ÉTAPE {n}", { n: position + 1 })}</p>
@@ -376,6 +409,7 @@ function PublicView({ login }: { login: () => void }) {
               </li>
             ))}
           </ol>
+          </div>
         </section>
 
         {/* L'espace abonné : fonctions ; les données ne se voient qu'après connexion */}
@@ -388,9 +422,9 @@ function PublicView({ login }: { login: () => void }) {
               </div>
               <p className="max-w-md text-sm leading-6 text-muted-foreground">{t("Solde, autonomie, état du courant et recharge en un geste, dans un espace réservé à chaque abonné.")}</p>
             </div>
-            <div className="mt-12 flex flex-col items-start justify-between gap-6 rounded-xl border border-border bg-background p-8 sm:flex-row sm:items-center">
+            <div className="vse-card-hover vse-observe mt-12 flex flex-col items-start justify-between gap-6 rounded-xl border border-border bg-background p-8 sm:flex-row sm:items-center">
               <div className="flex items-start gap-4">
-                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-brand-blue-wash text-brand-blue-ink ring-1 ring-brand-blue-ink/15"><LockKeyhole aria-hidden className="h-5 w-5" /></span>
+                <span className="vse-card-icon flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-brand-blue-wash text-brand-blue-ink ring-1 ring-brand-blue-ink/15"><LockKeyhole aria-hidden className="h-5 w-5" /></span>
                 <div>
                   <p className="text-lg font-semibold text-foreground">{t("Vos informations restent privées")}</p>
                   <p className="mt-1 max-w-xl text-sm leading-6 text-muted-foreground">{t("Le solde, la consommation et l'état de votre compteur ne s'affichent qu'après connexion avec votre nom, votre prénom et votre code secret.")}</p>
@@ -400,10 +434,10 @@ function PublicView({ login }: { login: () => void }) {
                 {t("Accéder à mon compteur")}<ArrowRight aria-hidden className="ml-2 h-4 w-4" />
               </Button>
             </div>
-            <div className="mt-14 grid gap-x-10 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
-              {features.map(({ icon: Icon, title, text }) => (
-                <div key={title} className="flex gap-4">
-                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-blue-wash text-brand-blue-ink ring-1 ring-brand-blue-ink/15">
+            <div className="mt-14 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+              {features.map(({ icon: Icon, title, text }, position) => (
+                <div key={title} style={{ "--vse-stagger": position % 3 } as React.CSSProperties} className="vse-card-hover vse-observe flex gap-4 rounded-xl border border-border bg-background p-6">
+                  <span className="vse-card-icon flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-blue-wash text-brand-blue-ink ring-1 ring-brand-blue-ink/15">
                     <Icon aria-hidden className="h-5 w-5" />
                   </span>
                   <div>
@@ -427,7 +461,7 @@ function PublicView({ login }: { login: () => void }) {
           </div>
           <div className="mt-12 grid gap-6 md:grid-cols-3">
             {impact.map(({ image, icon: Icon, title, text }) => (
-              <article key={title} className="vse-reveal group relative isolate flex min-h-[420px] flex-col justify-end overflow-hidden rounded-xl bg-slate-900 p-8 text-white shadow-sm">
+              <article key={title} className="vse-card-hover vse-observe group relative isolate flex min-h-[420px] flex-col justify-end overflow-hidden rounded-xl bg-slate-900 p-8 text-white shadow-sm">
                 <img src={image} alt="" loading="lazy" decoding="async" className="absolute inset-0 -z-20 h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-105" />
                 <div aria-hidden className="absolute inset-0 -z-10 bg-gradient-to-t from-[#060c1a] via-[#060c1a]/55 to-transparent" />
                 <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-white/15 ring-1 ring-white/25 backdrop-blur"><Icon aria-hidden className="h-6 w-6" /></span>
@@ -445,7 +479,7 @@ function PublicView({ login }: { login: () => void }) {
             <h2 className={heading}>{t("Le Virunga de l'énergie, comme si vous y étiez.")}</h2>
             <div className="mt-12 grid auto-rows-[190px] grid-cols-2 gap-4 lg:auto-rows-[250px] lg:grid-cols-4">
               {gallery.map(({ image, badge, title }, position) => (
-                <figure key={image} className={`vse-reveal group relative overflow-hidden rounded-xl bg-muted ${position === 0 ? "col-span-2 row-span-2" : ""}`}>
+                <figure key={image} className={`vse-observe group relative overflow-hidden rounded-xl bg-muted ${position === 0 ? "col-span-2 row-span-2" : ""}`}>
                   <img src={image} alt={t(title)} loading="lazy" decoding="async" className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-105" />
                   <figcaption className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent p-6 pt-14 text-white">
                     <p className="text-xs font-semibold uppercase tracking-[.16em] text-sky-200">{t(badge)}</p>
@@ -466,7 +500,7 @@ function PublicView({ login }: { login: () => void }) {
               <p className="text-xs font-semibold uppercase tracking-[.18em] text-sky-200">{t("Réseau de revendeurs agréés")}</p>
               <h2 className="mt-4 text-2xl font-semibold tracking-[-.04em]">{t("Vous tenez une boutique ? Devenez revendeur agréé.")}</h2>
               <p className="mt-4 text-sm leading-7 text-white/75">{t("Vendez du crédit d'électricité à vos clients : le token signé arrive sur leur WhatsApp en quelques secondes et vos ventes sont suivies en direct.")}</p>
-              <a href="/revendeur#inscription" className="mt-8 inline-flex h-12 items-center gap-2 rounded-xl border border-white/40 px-6 text-sm font-semibold text-white transition-colors hover:bg-white/10">
+              <a href="/revendeur#inscription" className="vse-btn vse-btn-outline mt-8 inline-flex h-12 items-center gap-2 rounded-xl border border-white/40 px-6 text-sm font-semibold text-white hover:text-white">
                 {t("Devenir revendeur")}<ArrowRight aria-hidden className="h-5 w-5" />
               </a>
             </div>
@@ -479,7 +513,7 @@ function PublicView({ login }: { login: () => void }) {
             <h2 className={heading}>{t("Sur le terrain, au plus près des usages.")}</h2>
             <div className="mt-12 grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
               {news.map(article => (
-                <article key={article.id} className="vse-card flex min-h-full flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+                <article key={article.id} className="vse-card-hover vse-observe flex min-h-full flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm">
                   <div className="h-48 bg-muted">
                     {article.image_url ? (
                       <img src={article.image_url} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />

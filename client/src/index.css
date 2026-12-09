@@ -602,3 +602,197 @@ html { scroll-behavior: smooth; }
   html { scroll-behavior: auto; }
   .vse-reveal, .vse-menu-in { animation: none !important; }
 }
+
+/* ===========================================================================
+   Micro-interactions (lot B, 09/12/2026). Inspirées des effets classiques de
+   Hover.css (soulignement depuis le centre, balayage, contour qui s'allume) et
+   des transitions de GSAP / auto-animate, refaites en CSS sans dépendance.
+   Règles : palette du site (bleu ; orange = attention, vert = succès, rouge =
+   erreur), seulement transform / opacity animés (sauf la jauge), aucune boucle
+   infinie hors chargement, tout coupé si l'utilisateur demande moins d'animations.
+   =========================================================================== */
+:root {
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --duration-slow: 320ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --vse-accent-border: color-mix(in srgb, var(--brand-blue-ink) 55%, var(--border));
+}
+
+/* --- Boutons ------------------------------------------------------------- */
+.vse-btn {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  transition:
+    background-color var(--duration-base) var(--ease-out),
+    border-color var(--duration-base) var(--ease-out),
+    color var(--duration-base) var(--ease-out),
+    box-shadow var(--duration-base) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out) !important;
+}
+.vse-btn:focus-visible {
+  outline: 2px solid var(--brand-blue-ink);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+.vse-btn:not(:disabled):active { transform: translateY(1px) scale(0.98) !important; }
+
+/* Principal : fond plus foncé + ombre légère, reflet qui traverse UNE fois au survol. */
+.vse-btn-primary:not(:disabled):hover {
+  background-color: color-mix(in srgb, var(--primary) 86%, #000) !important;
+  box-shadow: 0 6px 16px -6px rgb(40 91 156 / 0.55);
+}
+.vse-btn-primary::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(110deg, transparent 30%, rgb(255 255 255 / 0.22) 50%, transparent 70%);
+  transform: translateX(-120%);
+  pointer-events: none;
+}
+.vse-btn-primary:not(:disabled):hover::after {
+  transform: translateX(120%);
+  transition: transform 700ms var(--ease-out);
+}
+/* Onde au clic (position donnée par Button), 400 ms, opacité ≤ 0,25. */
+.vse-ripple {
+  position: absolute;
+  z-index: -1;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 9999px;
+  background: rgb(255 255 255 / 0.25);
+  pointer-events: none;
+  animation: vse-ripple 400ms var(--ease-out) forwards;
+}
+@keyframes vse-ripple {
+  from { transform: scale(0); opacity: 1; }
+  to { transform: scale(28); opacity: 0; }
+}
+
+/* Contour : la bordure s'allume en bleu et un voile bleu glisse de gauche à droite. */
+.vse-btn-outline::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--brand-blue-wash);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform var(--duration-slow) var(--ease-out);
+  pointer-events: none;
+}
+.vse-btn-outline:not(:disabled):hover { border-color: var(--vse-accent-border) !important; background-color: transparent !important; }
+.vse-btn-outline:not(:disabled):hover::before { transform: scaleX(1); }
+
+/* --- Liens de menu : soulignement animé depuis le centre ------------------ */
+.vse-navlink { position: relative; }
+.vse-navlink::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -6px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--brand-blue-ink);
+  transform: scaleX(0);
+  transition: transform var(--duration-base) var(--ease-out);
+}
+.vse-navlink:hover::after,
+.vse-navlink:focus-visible::after { transform: scaleX(1); }
+
+/* --- Cartes (étapes, fonctions, informations, actualités) ----------------- */
+.vse-card-hover {
+  position: relative;
+  transition:
+    transform var(--duration-slow) var(--ease-out),
+    box-shadow var(--duration-slow) var(--ease-out),
+    border-color var(--duration-slow) var(--ease-out);
+}
+/* Liseré coloré en haut de la carte, qui s'étend depuis le centre au survol. */
+.vse-card-hover::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: 16px;
+  right: 16px;
+  height: 3px;
+  border-radius: 0 0 3px 3px;
+  background: var(--brand-blue-ink);
+  transform: scaleX(0);
+  transition: transform var(--duration-slow) var(--ease-out);
+  pointer-events: none;
+}
+.vse-card-hover:hover,
+.vse-card-hover:focus-within {
+  transform: translateY(-2px);
+  border-color: var(--vse-accent-border);
+  box-shadow: 0 12px 28px -14px rgb(15 23 42 / 0.28);
+}
+.vse-card-hover:hover::before,
+.vse-card-hover:focus-within::before { transform: scaleX(1); }
+/* L'icône de la carte se décale légèrement (effet « float » de Hover.css). */
+.vse-card-hover .vse-card-icon { transition: transform var(--duration-slow) var(--ease-out); }
+.vse-card-hover:hover .vse-card-icon { transform: translateY(-2px) scale(1.06); }
+
+/* --- Apparition au défilement (IntersectionObserver, une fois par élément) - */
+.vse-observe {
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity 480ms var(--ease-out), transform 480ms var(--ease-out);
+  transition-delay: calc(var(--vse-stagger, 0) * 70ms);
+}
+.vse-observe.is-visible { opacity: 1; transform: none; }
+
+/* --- Bandeau photo de section (images du projet, voile pour la lisibilité) - */
+.vse-photo-band { position: relative; isolation: isolate; overflow: hidden; }
+.vse-photo-band > .vse-photo-bg {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.16;
+  transform: scale(1.03);
+}
+.vse-photo-band::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(180deg, var(--background) 0%, color-mix(in srgb, var(--background) 70%, transparent) 40%, var(--background) 100%);
+}
+
+/* --- Accroche : fondu enchaîné 800 ms + Ken Burns lent (≤ 1,05) ----------- */
+.vse-hero-slide {
+  transition: opacity 800ms var(--ease-in-out), transform 6800ms linear;
+  transform: scale(1);
+}
+.vse-hero-slide[data-active="true"] { transform: scale(1.05); }
+
+@media (prefers-reduced-motion: reduce) {
+  .vse-btn, .vse-btn::before, .vse-btn::after, .vse-navlink::after,
+  .vse-card-hover, .vse-card-hover::before, .vse-card-hover .vse-card-icon,
+  .vse-observe, .vse-hero-slide { transition: none !important; }
+  .vse-btn:not(:disabled):active, .vse-card-hover:hover, .vse-card-hover .vse-card-icon,
+  .vse-hero-slide[data-active="true"] { transform: none !important; }
+  .vse-btn-primary::after, .vse-ripple { display: none; }
+  .vse-observe { opacity: 1; transform: none; }
+}
+
+/* Pastilles (moyens de paiement) : contour bleu et léger soulèvement au survol. */
+.vse-chip {
+  transition: border-color var(--duration-base) var(--ease-out), transform var(--duration-base) var(--ease-out),
+    color var(--duration-base) var(--ease-out);
+}
+.vse-chip:hover { border-color: var(--vse-accent-border); color: var(--brand-blue-ink); transform: translateY(-1px); }
+@media (prefers-reduced-motion: reduce) {
+  .vse-chip { transition: none; }
+  .vse-chip:hover { transform: none; }
+}

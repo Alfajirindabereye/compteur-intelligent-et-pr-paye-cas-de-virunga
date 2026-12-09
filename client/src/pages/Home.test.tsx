@@ -456,9 +456,9 @@ describe("public and subscriber UI", () => {
     const reseller = screen.getAllByRole("link", { name: /Devenir revendeur/ });
     expect(reseller.length).toBeGreaterThan(0);
     reseller.forEach(link => expect(link).toHaveAttribute("href", "/revendeur#inscription"));
-    // Espace revendeur : absent du menu principal, présent en pied de page (« Espace professionnel »).
+    // Espace revendeur : bouton de connexion en haut (en-tête) ET en pied de page.
     const header = screen.getByRole("banner");
-    expect(within(header).queryByRole("link", { name: /revendeur/i })).not.toBeInTheDocument();
+    expect(within(header).getByRole("link", { name: "Espace revendeur" })).toHaveAttribute("href", "/revendeur");
     const footer = screen.getByRole("contentinfo");
     expect(within(footer).getByText("Espace professionnel")).toBeInTheDocument();
     expect(within(footer).getByRole("link", { name: "Espace revendeur" })).toHaveAttribute("href", "/revendeur");
