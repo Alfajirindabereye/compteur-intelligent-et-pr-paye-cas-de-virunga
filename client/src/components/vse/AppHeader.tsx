@@ -245,7 +245,7 @@ export function AppHeader({
               {alerts.map((alert, index) => (
                 <div
                   key={`${alert.kind}-${index}`}
-                  className="flex items-start gap-2 border-b border-border px-4 py-4 last:border-b-0"
+                  className="vse-alert-in flex items-start gap-2 border-b border-border px-4 py-4 last:border-b-0"
                 >
                   {/* Icône + couleur selon la gravité (jamais la couleur seule). */}
                   {["CRITICAL", "CRITIQUE"].includes((alert.severity ?? "").toUpperCase()) ? (

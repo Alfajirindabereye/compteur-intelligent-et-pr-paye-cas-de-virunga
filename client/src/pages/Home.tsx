@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { alertTitle } from "@/lib/alertLabels";
 import { isActiveRelayStatus, newIdempotencyKey, RELAY_STATUS_LABEL } from "@/lib/relayCommands";
 import { RelayCommandHistory } from "@/components/vse/RelayCommandHistory";
+import { CodeResetDialog } from "@/components/vse/CodeResetDialog";
 import {
   Dialog,
   DialogContent,
@@ -16,6 +17,7 @@ import { Label } from "@/components/ui/label";
 import {
   acknowledgeAlert,
   askDjangoAssistant,
+  type AssistantAction,
   clearSubscriberSession,
   downloadReceiptPdf,
   getBudget,
@@ -121,6 +123,22 @@ type Subscriber = {
   meterCode: string;
   accessToken?: string;
 };
+// Photos du projet en WebP (plus légères), le JPG restant la version de secours. Les photos
+// dont le WebP serait plus lourd que le JPG (forêt très détaillée) restent en JPG seul.
+const JPG_ONLY = /hero-pylone-foret/;
+function toWebp(value: string): string | null {
+  return JPG_ONLY.test(value) ? null : value.replace(/\.jpg(?=\s|$)/g, ".webp");
+}
+function Photo({ src, srcSet, sizes, ...rest }: React.ComponentProps<"img"> & { src: string }) {
+  const webp = toWebp(srcSet ?? src);
+  return (
+    <picture className="contents">
+      {webp && <source type="image/webp" srcSet={webp} sizes={sizes} />}
+      <img src={src} srcSet={srcSet} sizes={sizes} {...rest} />
+    </picture>
+  );
+}
+
 function PublicView({ login }: { login: () => void }) {
   const [index, setIndex] = useState(0);
   const [menu, setMenu] = useState(false);
@@ -140,6 +158,27 @@ function PublicView({ login }: { login: () => void }) {
   // Défilement automatique du fond, suspendu au survol pour laisser le temps de lire.
   const [paused, setPaused] = useState(false);
   const slideCount = slides.length;
+  // Apparition au défilement : chaque élément .vse-observe apparaît UNE fois, quand il entre
+  // à l'écran (l'animation elle-même est en CSS).
+  const pageRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const root = pageRef.current;
+    if (!root) return;
+    const items = Array.from(root.querySelectorAll<HTMLElement>(".vse-observe"));
+    if (!("IntersectionObserver" in window)) {
+      items.forEach(item => item.classList.add("is-visible"));
+      return;
+    }
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        entry.target.classList.add("is-visible");
+        observer.unobserve(entry.target);
+      }
+    }, { rootMargin: "0px 0px -8% 0px", threshold: 0.12 });
+    items.forEach(item => observer.observe(item));
+    return () => observer.disconnect();
+  }, [hasNews]);
   useEffect(() => {
     if (paused) return;
     const timer = window.setInterval(() => setIndex(value => (value + 1) % slideCount), 6000);
@@ -186,19 +225,23 @@ function PublicView({ login }: { login: () => void }) {
   const eyebrow = "text-xs font-semibold uppercase tracking-[.18em] text-brand-blue-ink";
   const heading = "mt-4 text-2xl font-semibold tracking-[-.04em]";
   return (
-    <div className="min-h-screen overflow-x-clip bg-background text-foreground">
+    <div ref={pageRef} className="min-h-screen overflow-x-clip bg-background text-foreground">
       <header className="sticky top-0 z-50 border-b border-border bg-background/90 backdrop-blur-md">
         <div className="mx-auto flex h-20 max-w-7xl items-center justify-between gap-2 px-4 sm:px-6 lg:px-8">
           <Brand />
           <nav className="hidden gap-8 text-sm font-semibold text-muted-foreground lg:flex">
             {navLinks.map(([href, label]) => (
-              <a key={href} href={href} className="inline-flex min-h-6 items-center transition-colors hover:text-foreground">{t(label)}</a>
+              <a key={href} href={href} className="vse-navlink inline-flex min-h-6 items-center transition-colors hover:text-foreground">{t(label)}</a>
             ))}
           </nav>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <LanguageSwitch />
             <ThemeToggle />
-            {/* Bouton secondaire (contour) : le bouton principal de l'écran est dans l'accroche. */}
+            {/* Deux portes d'entrée en contour : revendeur et abonné. Le bouton principal de
+                l'écran reste « Accéder à mon compteur » dans l'accroche. */}
+            <Button asChild variant="outline" className="hidden h-10 shrink-0 px-4 lg:inline-flex">
+              <a href="/revendeur"><Store aria-hidden />{t("Espace revendeur")}</a>
+            </Button>
             <Button onClick={login} variant="outline" className="hidden h-10 shrink-0 px-4 lg:inline-flex">
               {t("Espace Abonné")}<ArrowRight aria-hidden />
             </Button>
@@ -214,6 +257,9 @@ function PublicView({ login }: { login: () => void }) {
                 <a key={href} onClick={() => setMenu(false)} href={href} className="inline-flex min-h-11 items-center">{t(label)}</a>
               ))}
               <Button onClick={() => { setMenu(false); login(); }} className="mt-2 h-11">{t("Espace Abonné")}</Button>
+              <Button asChild variant="outline" className="h-11">
+                <a href="/revendeur" onClick={() => setMenu(false)}><Store aria-hidden />{t("Espace revendeur")}</a>
+              </Button>
             </div>
           </div>
         )}
@@ -226,9 +272,11 @@ function PublicView({ login }: { login: () => void }) {
           aria-roledescription="carrousel"
           onMouseEnter={() => setPaused(true)}
           onMouseLeave={() => setPaused(false)}
+          onFocus={() => setPaused(true)}
+          onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setPaused(false); }}
         >
           {slides.map((slide, position) => (
-            <img
+            <Photo
               key={slide[0]}
               src={slide[0]}
               srcSet={`${slide[0].replace(/\.jpg$/, "-1280.jpg")} 1280w, ${slide[0]} 2400w`}
@@ -237,7 +285,8 @@ function PublicView({ login }: { login: () => void }) {
               aria-hidden={position !== index}
               loading={position === 0 ? "eager" : "lazy"}
               decoding="async"
-              className={`absolute inset-0 -z-20 h-full w-full object-cover transition-all duration-[1400ms] ease-out ${position === index ? "scale-100 opacity-100" : "scale-105 opacity-0"}`}
+              data-active={position === index}
+              className={`vse-hero-slide absolute inset-0 -z-20 h-full w-full object-cover ${position === index ? "opacity-100" : "opacity-0"}`}
             />
           ))}
           {/* Voile foncé seulement sous le texte : la photo reste claire à droite. */}
@@ -246,14 +295,14 @@ function PublicView({ login }: { login: () => void }) {
           <div className="mx-auto grid max-w-7xl items-center gap-14 px-4 pb-16 pt-14 sm:px-6 lg:grid-cols-[1.15fr_.85fr] lg:px-8 lg:pb-24 lg:pt-24">
             <div className="vse-auth-in">
               <p className="inline-flex w-fit items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-1 text-xs font-semibold uppercase tracking-[.18em] text-sky-100 backdrop-blur">
-                <span className="vse-auth-pulse h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
                 {t("Énergie locale, impact durable")}
               </p>
               <h1 className="vse-auth-title mt-6 max-w-2xl text-2xl font-semibold leading-tight tracking-[-.05em]">
                 {t("L’énergie qui éclaire le quotidien.")}
               </h1>
               <p className="mt-6 max-w-xl text-sm leading-7 text-white/75 sm:leading-8">
-                {t("Virunga Smart Energy gère votre compteur prépayé intelligent : consommation en direct, recharge par mobile money, carte ou chez un revendeur agréé, alertes et conseils pour Goma et Rutshuru.")}
+                {t("Virunga Smart Energy gère votre compteur prépayé (cash power) intelligent : consommation en direct, recharge par mobile money, carte ou chez un revendeur agréé, alertes et conseils pour Goma et Rutshuru.")}
               </p>
               <div className="mt-8 flex flex-wrap gap-2">
                 {/* Le seul bouton principal de l'écran (bleu plein). */}
@@ -278,7 +327,7 @@ function PublicView({ login }: { login: () => void }) {
             </div>
             {/* Accueil public : aucun chiffre ni nom d'abonné, seulement les portes d'entrée. */}
             <div className="vse-auth-glass relative mx-auto hidden w-full max-w-[360px] rounded-xl p-6 text-white sm:block">
-              <p className="text-xs font-semibold uppercase tracking-[.16em] text-white/60">{t("Bienvenue")}</p>
+              <p className="text-xs font-semibold uppercase tracking-[.16em] text-white/60">{t("Karibu sur Virunga Smart Energy")}</p>
               <p className="mt-2 text-lg font-semibold leading-snug">{t("Choisissez votre espace")}</p>
               <ul className="mt-6 space-y-4 text-sm">
                 {[
@@ -295,8 +344,9 @@ function PublicView({ login }: { login: () => void }) {
                   );
                 })}
               </ul>
-              <Button onClick={login} variant="outline" className="mt-6 h-11 w-full border-white/40 bg-transparent text-white hover:bg-white/10 hover:text-white">
-                <LockKeyhole aria-hidden />{t("Se connecter à mon compteur")}
+              {/* Le bouton « compteur » est déjà dans l'accroche : ici, l'entrée des revendeurs. */}
+              <Button asChild variant="outline" className="mt-6 h-11 w-full border-white/40 bg-transparent text-white hover:text-white">
+                <a href="/revendeur"><Store aria-hidden />{t("Espace revendeur")}</a>
               </Button>
             </div>
           </div>
@@ -349,7 +399,7 @@ function PublicView({ login }: { login: () => void }) {
             <p className="text-sm font-semibold text-muted-foreground">{t("Rechargez comme vous payez déjà")}</p>
             <ul className="flex flex-wrap gap-2">
               {payments.map(({ icon: Icon, label }) => (
-                <li key={label} className="inline-flex items-center gap-2 rounded-full border border-border bg-background px-4 py-2 text-sm font-semibold">
+                <li key={label} className="vse-chip inline-flex items-center gap-2 rounded-full border border-border bg-background px-4 py-2 text-sm font-semibold">
                   <Icon aria-hidden className="h-4 w-4" />{t(label)}
                 </li>
               ))}
@@ -358,15 +408,18 @@ function PublicView({ login }: { login: () => void }) {
         </section>
 
         {/* Fonctionnement */}
-        <section id="fonctionnement" className="mx-auto max-w-7xl scroll-mt-24 px-4 py-20 sm:px-6 lg:px-8 lg:py-28">
+        <section id="fonctionnement" className="vse-photo-band scroll-mt-24">
+          {/* Photo du territoire en fond, très atténuée sous un voile clair (lisibilité). */}
+          <Photo src="/img/hero-virunga-paysage-1280.jpg" alt="" aria-hidden loading="lazy" decoding="async" className="vse-photo-bg" />
+          <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8 lg:py-28">
           <div className="max-w-2xl">
             <p className={eyebrow}>{t("Fonctionnement")}</p>
             <h2 className={heading}>{t("Trois étapes, et votre compteur tient dans votre poche.")}</h2>
           </div>
           <ol className="mt-14 grid gap-6 md:grid-cols-3">
             {steps.map(({ icon: Icon, title, text }, position) => (
-              <li key={title} className="vse-card vse-reveal relative overflow-hidden rounded-xl border border-border bg-card p-8 shadow-sm">
-                <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-brand-blue text-white">
+              <li key={title} style={{ "--vse-stagger": position } as React.CSSProperties} className="vse-card-hover vse-observe relative rounded-xl border border-border bg-card p-8 shadow-sm">
+                <span className="vse-card-icon flex h-12 w-12 items-center justify-center rounded-xl bg-brand-blue text-white">
                   <Icon aria-hidden className="h-6 w-6" />
                 </span>
                 <p className="mt-6 text-xs font-semibold tracking-[.16em] text-muted-foreground">{t("ÉTAPE {n}", { n: position + 1 })}</p>
@@ -375,6 +428,7 @@ function PublicView({ login }: { login: () => void }) {
               </li>
             ))}
           </ol>
+          </div>
         </section>
 
         {/* L'espace abonné : fonctions ; les données ne se voient qu'après connexion */}
@@ -387,9 +441,9 @@ function PublicView({ login }: { login: () => void }) {
               </div>
               <p className="max-w-md text-sm leading-6 text-muted-foreground">{t("Solde, autonomie, état du courant et recharge en un geste, dans un espace réservé à chaque abonné.")}</p>
             </div>
-            <div className="mt-12 flex flex-col items-start justify-between gap-6 rounded-xl border border-border bg-background p-8 sm:flex-row sm:items-center">
+            <div className="vse-card-hover vse-observe mt-12 flex flex-col items-start justify-between gap-6 rounded-xl border border-border bg-background p-8 sm:flex-row sm:items-center">
               <div className="flex items-start gap-4">
-                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-brand-blue-wash text-brand-blue-ink ring-1 ring-brand-blue-ink/15"><LockKeyhole aria-hidden className="h-5 w-5" /></span>
+                <span className="vse-card-icon flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-brand-blue-wash text-brand-blue-ink ring-1 ring-brand-blue-ink/15"><LockKeyhole aria-hidden className="h-5 w-5" /></span>
                 <div>
                   <p className="text-lg font-semibold text-foreground">{t("Vos informations restent privées")}</p>
                   <p className="mt-1 max-w-xl text-sm leading-6 text-muted-foreground">{t("Le solde, la consommation et l'état de votre compteur ne s'affichent qu'après connexion avec votre nom, votre prénom et votre code secret.")}</p>
@@ -399,10 +453,10 @@ function PublicView({ login }: { login: () => void }) {
                 {t("Accéder à mon compteur")}<ArrowRight aria-hidden className="ml-2 h-4 w-4" />
               </Button>
             </div>
-            <div className="mt-14 grid gap-x-10 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
-              {features.map(({ icon: Icon, title, text }) => (
-                <div key={title} className="flex gap-4">
-                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-blue-wash text-brand-blue-ink ring-1 ring-brand-blue-ink/15">
+            <div className="mt-14 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+              {features.map(({ icon: Icon, title, text }, position) => (
+                <div key={title} style={{ "--vse-stagger": position % 3 } as React.CSSProperties} className="vse-card-hover vse-observe flex gap-4 rounded-xl border border-border bg-background p-6">
+                  <span className="vse-card-icon flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-blue-wash text-brand-blue-ink ring-1 ring-brand-blue-ink/15">
                     <Icon aria-hidden className="h-5 w-5" />
                   </span>
                   <div>
@@ -426,8 +480,8 @@ function PublicView({ login }: { login: () => void }) {
           </div>
           <div className="mt-12 grid gap-6 md:grid-cols-3">
             {impact.map(({ image, icon: Icon, title, text }) => (
-              <article key={title} className="vse-reveal group relative isolate flex min-h-[420px] flex-col justify-end overflow-hidden rounded-xl bg-slate-900 p-8 text-white shadow-sm">
-                <img src={image} alt="" loading="lazy" decoding="async" className="absolute inset-0 -z-20 h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-105" />
+              <article key={title} className="vse-card-hover vse-observe group relative isolate flex min-h-[420px] flex-col justify-end overflow-hidden rounded-xl bg-slate-900 p-8 text-white shadow-sm">
+                <Photo src={image} alt="" loading="lazy" decoding="async" className="absolute inset-0 -z-20 h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-105" />
                 <div aria-hidden className="absolute inset-0 -z-10 bg-gradient-to-t from-[#060c1a] via-[#060c1a]/55 to-transparent" />
                 <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-white/15 ring-1 ring-white/25 backdrop-blur"><Icon aria-hidden className="h-6 w-6" /></span>
                 <h3 className="mt-6 text-2xl font-semibold tracking-tight">{t(title)}</h3>
@@ -444,8 +498,8 @@ function PublicView({ login }: { login: () => void }) {
             <h2 className={heading}>{t("Le Virunga de l'énergie, comme si vous y étiez.")}</h2>
             <div className="mt-12 grid auto-rows-[190px] grid-cols-2 gap-4 lg:auto-rows-[250px] lg:grid-cols-4">
               {gallery.map(({ image, badge, title }, position) => (
-                <figure key={image} className={`vse-reveal group relative overflow-hidden rounded-xl bg-muted ${position === 0 ? "col-span-2 row-span-2" : ""}`}>
-                  <img src={image} alt={t(title)} loading="lazy" decoding="async" className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-105" />
+                <figure key={image} className={`vse-observe group relative overflow-hidden rounded-xl bg-muted ${position === 0 ? "col-span-2 row-span-2" : ""}`}>
+                  <Photo src={image} alt={t(title)} loading="lazy" decoding="async" className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-105" />
                   <figcaption className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent p-6 pt-14 text-white">
                     <p className="text-xs font-semibold uppercase tracking-[.16em] text-sky-200">{t(badge)}</p>
                     <p className={`mt-1 font-semibold tracking-tight ${position === 0 ? "text-2xl" : "text-sm"}`}>{t(title)}</p>
@@ -459,13 +513,13 @@ function PublicView({ login }: { login: () => void }) {
         {/* Revendeurs */}
         <section className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8">
           <div className="relative isolate overflow-hidden rounded-xl bg-[#0b1630] px-6 py-14 text-white shadow-sm sm:px-12 lg:px-16">
-            <img src="/img/pylones-champs.jpg" alt="" loading="lazy" decoding="async" className="absolute inset-0 -z-20 h-full w-full object-cover opacity-35" />
+            <Photo src="/img/pylones-champs.jpg" alt="" loading="lazy" decoding="async" className="absolute inset-0 -z-20 h-full w-full object-cover opacity-35" />
             <div aria-hidden className="absolute inset-0 -z-10 bg-gradient-to-r from-[#0b1630] via-[#0b1630]/85 to-[#0b1630]/30" />
             <div className="max-w-2xl">
               <p className="text-xs font-semibold uppercase tracking-[.18em] text-sky-200">{t("Réseau de revendeurs agréés")}</p>
               <h2 className="mt-4 text-2xl font-semibold tracking-[-.04em]">{t("Vous tenez une boutique ? Devenez revendeur agréé.")}</h2>
               <p className="mt-4 text-sm leading-7 text-white/75">{t("Vendez du crédit d'électricité à vos clients : le token signé arrive sur leur WhatsApp en quelques secondes et vos ventes sont suivies en direct.")}</p>
-              <a href="/revendeur#inscription" className="mt-8 inline-flex h-12 items-center gap-2 rounded-xl border border-white/40 px-6 text-sm font-semibold text-white transition-colors hover:bg-white/10">
+              <a href="/revendeur#inscription" className="vse-btn vse-btn-outline mt-8 inline-flex h-12 items-center gap-2 rounded-xl border border-white/40 px-6 text-sm font-semibold text-white hover:text-white">
                 {t("Devenir revendeur")}<ArrowRight aria-hidden className="h-5 w-5" />
               </a>
             </div>
@@ -478,7 +532,7 @@ function PublicView({ login }: { login: () => void }) {
             <h2 className={heading}>{t("Sur le terrain, au plus près des usages.")}</h2>
             <div className="mt-12 grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
               {news.map(article => (
-                <article key={article.id} className="vse-card flex min-h-full flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+                <article key={article.id} className="vse-card-hover vse-observe flex min-h-full flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm">
                   <div className="h-48 bg-muted">
                     {article.image_url ? (
                       <img src={article.image_url} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
@@ -539,7 +593,14 @@ function PublicView({ login }: { login: () => void }) {
         </div>
         <div className="border-t border-white/10">
           <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-6 text-xs leading-5 sm:px-6 md:flex-row md:justify-between lg:px-8">
-            <p>© 2026 Virunga Smart Energy · {t("Projet académique, sans affiliation officielle avec Virunga Energies.")}</p>
+            <p>
+              © 2026 Virunga Smart Energy · {t("Projet académique, sans affiliation officielle avec Virunga Energies.")}
+              {/* Accès du personnel : discret, à côté des mentions. L'adresse du back-office n'apparaît nulle part. */}
+              {" · "}
+              <a href="/connexion?espace=personnel" rel="nofollow" className="text-slate-500 underline-offset-2 hover:text-slate-300 hover:underline">
+                {t("Espace personnel")}
+              </a>
+            </p>
             <div className="max-w-md space-y-1 md:text-right">
               <p>{t("Les visuels locaux sont des illustrations éditoriales et ne constituent pas des preuves photographiques documentaires.")}</p>
               {/* Exigé par les licences CC BY / CC BY-SA (détail : /img/CREDITS.md). */}
@@ -894,6 +955,9 @@ function MeterStatusHero({
   // Rétablir est impossible tant que le crédit est épuisé : seul « Recharger » a un sens.
   const restoreBlocked = relayReason === "SOLDE_EPUISE" || (!wantOn && balanceKwh <= 0);
   const percent = Math.max(0, Math.min(100, creditPercent));
+  // Le solde glisse vers la nouvelle mesure en 600 ms (pas de saut d'un chiffre à l'autre) ;
+  // les lecteurs d'écran et le réglage « moins d'animations » reçoivent la valeur exacte.
+  const [shownBalance] = useTweened([balanceKwh], 600);
   // Barre de crédit : bleu ; orange (avertissement) quand le crédit est bas.
   const creditLow = percent <= 15 || low;
   const barTone = creditLow ? "bg-warning" : "bg-brand-blue";
@@ -920,7 +984,8 @@ function MeterStatusHero({
         <div className="min-w-0">
           <h2 className="text-sm font-semibold text-muted-foreground">{t("Solde disponible")}</h2>
           <p className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-semibold tabular-nums">{formatNumber(balanceKwh)}</span>
+            <span className="text-2xl font-semibold tabular-nums" aria-hidden>{formatNumber(shownBalance)}</span>
+            <span className="sr-only">{formatNumber(balanceKwh)}</span>
             <span className="text-lg font-semibold text-muted-foreground">kWh</span>
           </p>
           <p className="mt-1 text-sm tabular-nums text-muted-foreground">
@@ -935,7 +1000,7 @@ function MeterStatusHero({
               <span className="font-semibold tabular-nums text-foreground">{percent} %</span>
             </div>
             <div className="mt-2 h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-label={t("Niveau de crédit")}>
-              <div className={`h-full rounded-full ${barTone} transition-[width] duration-700 ease-out`} style={{ width: `${percent}%` }} />
+              <div className={`h-full rounded-full ${barTone} transition-[width] duration-[600ms] ease-out motion-reduce:transition-none`} style={{ width: `${percent}%` }} />
             </div>
             <p className="mt-2 text-xs text-muted-foreground">{autonomyText}</p>
           </div>
@@ -1845,10 +1910,30 @@ function AlertSeverityIcon({ severity }: { severity: string }) {
     return <CheckCircle2 aria-hidden className="h-4 w-4 text-success-ink" />;
   return <Info aria-hidden className="h-4 w-4 text-muted-foreground" />;
 }
-function AssistantPanel({ token }: { token?: string | null }) {
-  const [messages, setMessages] = useState<
-    { role: "user" | "assistant"; text: string }[]
-  >([]);
+// Page où l'abonné fait LUI-MÊME l'action proposée par l'assistant (bouton à cliquer).
+const ASSISTANT_ACTION_VIEW: Record<AssistantAction["type"], NavId> = {
+  RECHARGER: "recharges",
+  COUPER_COURANT: "dashboard",
+  RETABLIR_COURANT: "dashboard",
+  VOIR_ALERTES: "alertes",
+  VOIR_CONSOMMATION: "consommation",
+};
+type AssistantMessage = {
+  role: "user" | "assistant";
+  text: string;
+  actions?: AssistantAction[];
+  sources?: string[];
+  note?: string;
+};
+function AssistantPanel({
+  token,
+  onAction,
+}: {
+  token?: string | null;
+  /** Ouvre la page où l'abonné fait lui-même l'action proposée (jamais exécutée ici). */
+  onAction?: (action: AssistantAction["type"]) => void;
+}) {
+  const [messages, setMessages] = useState<AssistantMessage[]>([]);
   const [question, setQuestion] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -1869,7 +1954,13 @@ function AssistantPanel({ token }: { token?: string | null }) {
       const result = await askDjangoAssistant(trimmed, token);
       setMessages(prev => [
         ...prev,
-        { role: "assistant", text: result.answer },
+        {
+          role: "assistant",
+          text: result.answer,
+          actions: result.actions,
+          sources: result.sources,
+          note: result.note,
+        },
       ]);
     } catch (cause) {
       setError(
@@ -1906,24 +1997,26 @@ function AssistantPanel({ token }: { token?: string | null }) {
         <StatusBadge tone="info">{t("Contextuel")}</StatusBadge>
       </div>
       <p className="mt-1 text-xs text-muted-foreground">{t("Posez une question sur votre compteur, solde, consommation ou anomalies.")}</p>
+      {/* Suggestions : visibles tant qu'aucune question n'a été posée. */}
+      {messages.length === 0 && (
+        <div className="mt-4 flex flex-wrap gap-2">
+          {suggestions.map(s => (
+            <button
+              key={s}
+              type="button"
+              disabled={loading}
+              onClick={() => send(s)}
+              className="vse-chip min-h-9 rounded-full border border-border bg-card px-4 py-2 text-xs text-muted-foreground hover:text-foreground"
+            >
+              {t(s)}
+            </button>
+          ))}
+        </div>
+      )}
       <div
         ref={messagesRef}
         className={`mt-4 flex-col gap-2 overflow-y-auto rounded-xl border border-border bg-muted p-4 ${messages.length ? "flex max-h-56" : "hidden"}`}
       >
-        {messages.length === 0 && (
-          <div className="flex flex-1 flex-wrap items-center justify-center gap-2">
-            {suggestions.map(s => (
-              <button
-                key={s}
-                disabled={loading}
-                onClick={() => send(s)}
-                className="rounded-full border border-border bg-card px-4 py-2 text-xs text-muted-foreground hover:bg-muted"
-              >
-                {s}
-              </button>
-            ))}
-          </div>
-        )}
         {messages.map((m, i) => (
           <div
             key={i}
@@ -1933,9 +2026,36 @@ function AssistantPanel({ token }: { token?: string | null }) {
               className={`max-w-[85%] rounded-xl px-4 py-2 ${m.role === "user" ? "bg-brand-blue text-white" : "bg-card border border-border text-foreground"}`}
             >
               {m.role === "assistant" ? (
-                <div className="prose pred-sm max-w-none">
-                  <Streamdown>{m.text}</Streamdown>
-                </div>
+                <>
+                  <div className="prose pred-sm max-w-none">
+                    <Streamdown>{m.text}</Streamdown>
+                  </div>
+                  {m.note && (
+                    <p className="mt-2 flex items-start gap-1 text-xs text-muted-foreground">
+                      <Info aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />{t(m.note)}
+                    </p>
+                  )}
+                  {m.sources && m.sources.length > 0 && (
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      {t("Source :")} {m.sources.map(source => t(source)).join(", ")}
+                    </p>
+                  )}
+                  {onAction && m.actions && m.actions.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {m.actions.map(action => (
+                        <Button
+                          key={action.type}
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => onAction(action.type)}
+                        >
+                          {t(action.label)}<ArrowRight aria-hidden />
+                        </Button>
+                      ))}
+                    </div>
+                  )}
+                </>
               ) : (
                 <p className="whitespace-pre-wrap text-sm">{m.text}</p>
               )}
@@ -2235,12 +2355,13 @@ function BudgetPanel({
 function Dashboard({
   subscriber,
   exit,
-  preview = false,
 }: {
   subscriber: Subscriber;
   exit: () => void;
-  preview?: boolean;
 }) {
+  // Données réelles uniquement : l'ancien aperçu de développement (?ui=dashboard, abonné
+  // fictif sans connexion) a été retiré.
+  const preview = false;
   const { data, isLoading, error, refresh, updatedAt } = useDjangoDashboard(
     subscriber.accessToken,
     preview
@@ -2300,7 +2421,7 @@ function Dashboard({
         { opacity: 0, transform: "translateY(8px)" },
         { opacity: 1, transform: "none" },
       ],
-      { duration: 320, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+      { duration: 280, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" }
     );
   }, [activeView]);
   // Ancre demandée depuis une sous-rubrique de la barre latérale : on fait
@@ -2919,7 +3040,7 @@ function Dashboard({
                     (alert, index) => (
                       <div
                         key={alert.id ?? `${alert.kind}-${index}`}
-                        className={`flex items-start justify-between gap-2 rounded-xl border p-4 ${ALERT_STYLE[alert.severity] ?? ALERT_STYLE.INFO}`}
+                        className={`vse-alert-in flex items-start justify-between gap-2 rounded-xl border p-4 ${ALERT_STYLE[alert.severity] ?? ALERT_STYLE.INFO}`}
                       >
                         <div className="flex items-start gap-2">
                           <AlertSeverityIcon severity={alert.severity} />
@@ -3032,7 +3153,10 @@ function Dashboard({
               />
             </div>
             <div id="panel-assistant" className={viewCls("assistant")}>
-              <AssistantPanel token={subscriber.accessToken} />
+              <AssistantPanel
+                token={subscriber.accessToken}
+                onAction={action => setView(ASSISTANT_ACTION_VIEW[action])}
+              />
             </div>
             <div
               id="panel-notifications"
@@ -3220,20 +3344,24 @@ function Dashboard({
 export default function Home() {
   // Consomme la langue active : changer de langue rafraîchit tout l'écran.
   useLocale();
-  const previewMode = import.meta.env.DEV
-    ? new URLSearchParams(window.location.search).get("ui")
-    : null;
-  const previewDashboard = previewMode === "dashboard";
-  const [open, setOpen] = useState(previewMode === "login");
-  const [subscriber, setSubscriber] = useState<Subscriber | null>(
-    previewDashboard
-      ? {
-          firstName: "Amani",
-          lastName: "Kambale",
-          meterCode: "12345678901234567890",
-        }
-      : null
+  const [open, setOpen] = useState(false);
+  const [subscriber, setSubscriber] = useState<Subscriber | null>(null);
+  // Lien « Code oublié » reçu par e-mail ou Telegram (?code-oublie=…) : il est retiré de
+  // la barre d'adresse dès la lecture (historique, partage d'écran).
+  const [resetToken, setResetToken] = useState<string | null>(() =>
+    new URLSearchParams(window.location.search).get("code-oublie")
   );
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const askLogin = params.get("connexion") === "abonne";
+    if (!params.has("code-oublie") && !askLogin) return;
+    params.delete("code-oublie");
+    params.delete("connexion");
+    const query = params.toString();
+    window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`);
+    if (askLogin) void openSubscriberSpace();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const authenticate = async (input: SubscriberLogin) => {
     const session = await loginSubscriber(input);
     setSubscriber({
@@ -3255,10 +3383,11 @@ export default function Home() {
     });
   };
   // L'accueil est public : personne n'entre dans un espace abonné sans le demander. Le bouton
-  // « Espace Abonné » reprend la session gardée (« Rester connecté », cookie HTTP-only
-  // vse_refresh) ; sans session valable, il ouvre la connexion (nom, prénom, code secret).
+  // « Espace Abonné » reprend la session gardée (cookie HTTP-only vse_refresh : 30 jours avec
+  // « Se souvenir de moi », sinon jusqu'à la fermeture du navigateur) ; sans session valable,
+  // il ouvre la connexion (nom, prénom, code secret).
   const openSubscriberSpace = async () => {
-    if (!previewMode && hasSessionHint("subscriber")) {
+    if (hasSessionHint("subscriber")) {
       try {
         const session = await refreshSubscriberSession();
         setSubscriber({
@@ -3284,11 +3413,7 @@ export default function Home() {
   return (
     <>
       {subscriber ? (
-        <Dashboard
-          subscriber={subscriber}
-          preview={previewDashboard}
-          exit={leave}
-        />
+        <Dashboard subscriber={subscriber} exit={leave} />
       ) : (
         <PublicView login={() => void openSubscriberSpace()} />
       )}
@@ -3298,6 +3423,14 @@ export default function Home() {
         submit={authenticate}
         register={registerAccount}
         brand={<Brand dark />}
+      />
+      <CodeResetDialog
+        open={resetToken !== null}
+        setOpen={value => {
+          if (!value) setResetToken(null);
+        }}
+        token={resetToken}
+        onDone={() => clearSubscriberSession()}
       />
     </>
   );

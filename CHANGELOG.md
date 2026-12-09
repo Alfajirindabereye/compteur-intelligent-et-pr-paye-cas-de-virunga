@@ -23,10 +23,88 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
 - Images : 6 fichiers inutilisés retirés (4,3 Mo), les plus lourds compressés, crédits complétés.
 
 ### Sécurité
+- **Lot C (sécurité des accès)** :
+  - plus aucun accès sans code : codes de démonstration retirés des migrations 0010 et 0014
+    (`manage.py creer_demo` les donne, saisis ou lus dans une variable d'environnement),
+    aperçu `?ui=dashboard` (abonné fictif sans connexion) et ancien client OAuth / tRPC du
+    modèle de départ (connexion automatique) supprimés ;
+  - jetons d'accès en mémoire de la page seulement (abonné, revendeur, personnel) ;
+    « Se souvenir de moi » décoché par défaut (cookie HTTP-only de session, 30 jours si coché),
+    cookies `Secure` dès que `DJANGO_HTTPS=true` ;
+  - connexion refusée : « Identifiants incorrects. » sans nombre d'essais ; un nom inconnu se
+    bloque comme un vrai compte après 5 échecs ; session neuve à chaque connexion ;
+  - « Code oublié » par e-mail ou Telegram (lien à usage unique, 30 minutes) ; sinon agent ou
+    revendeur ;
+  - lien discret « Espace personnel » en pied de page → `/connexion?espace=personnel` ; le
+    serveur décide de la redirection ; `/admin` devient une route protégée (retour à la page
+    demandée), session du personnel rouverte par cookie HTTP-only ;
+  - tests : chaque route `/api/` refusée à un anonyme hors liste publique, IDOR abonnés et
+    revendeurs, durées « Se souvenir de moi », blocage, code oublié (`tests_securite_acces`).
 - Accès administrateur discret : adresse du back-office réglable (`ADMIN_URL_PATH`, défaut
   `/gestion/`), message neutre « Identifiants incorrects. », `noindex, nofollow`,
   `robots.txt` et `sitemap.xml` limités aux pages publiques, déconnexion après 30 minutes
   d'inactivité (back-office et `/admin`).
+
+### Consommation (démonstration Wokwi)
+- Puce PZEM : curseur « Profil » (Réel, Lent 0,5 kWh/min, **Démo 1 kWh/min par défaut**,
+  Rapide 2 kWh/min) au lieu de « Accélération ×600 », qui vidait 32 kWh en moins de 2 minutes
+  avec le fer. Le débit ne dépend plus des appareils ni du curseur 0–20 A ; au plus 0,25 kWh
+  par mesure ; seule l'énergie est accélérée (P ≤ U·I).
+- Alertes de crédit : **une seule par mesure**, la plus grave ; les seuils franchis en même
+  temps sont considérés comme traités. La coupure part toujours tout de suite.
+- Tableau de bord : le solde glisse vers la nouvelle valeur (600 ms), jauge synchronisée.
+
+### Interface (micro-interactions)
+- Bouton « Espace revendeur » en haut de l'accueil (en-tête et menu mobile) ; dans la carte
+  « Choisissez votre espace », il remplace le doublon « Se connecter à mon compteur ».
+- Jetons de mouvement (`--duration-fast/base/slow`, `--ease-out`, `--ease-in-out`).
+- Boutons : principal plus foncé avec ombre légère, reflet qui passe une fois au survol, onde
+  au clic ; contour : bordure bleue et voile bleu qui glisse ; enfoncement au clic ; contour
+  de focus de 2 px.
+- Cartes d'étape, de fonction, d'information, d'actualité et indicateurs : soulèvement de
+  2 px, bordure bleue et liseré coloré qui s'étend depuis le centre, icône qui se soulève.
+- Liens du menu soulignés depuis le centre ; pastilles de paiement à contour bleu.
+- Apparition au défilement (IntersectionObserver, une fois par élément, en cascade).
+- Accroche : fondu enchaîné de 800 ms et zoom lent (≤ 1,05) ; photo du Virunga en fond très
+  atténué derrière « Fonctionnement » (images déjà présentes dans le projet).
+- Tout est coupé si le système demande moins d'animations ; aucune dépendance ajoutée.
+- Lot B (suite) : photos en **WebP** avec le JPG en secours (`<picture>`, −20 % environ ;
+  la forêt aux pylônes reste en JPG, plus léger) ; diaporama aussi en pause quand le
+  clavier y entre ; arrivée des pages en fondu de 8 px (280 ms) ; squelettes avec reflet
+  léger ; nouvelles alertes en glissé + fondu ; bouton de paiement « Paiement en cours… »
+  (`aria-busy`) ; message bref « Recharge confirmée » qui se ferme seul (5 s).
+- Plus aucune animation en boucle hors chargement : pulsation des pastilles « en ligne »
+  et règles mortes (halos, reflet en boucle, flottement) retirées.
+- Ton local : « Karibu sur Virunga Smart Energy », « Asante ! Votre recharge est
+  confirmée », « compteur prépayé (cash power) » une fois dans l'accroche.
+
+- Paiement mobile money : le chronomètre « Réf. … · 0:00 » pouvait afficher « -1:-14 » juste
+  après l'envoi de la demande.
+
+### Ajouté (assistant et IA de l'administration — lot D)
+- **Assistant abonné réécrit** (`energy/assistant.py`) : 14 fiches courtes en français
+  (recharge mobile money et carte, codes à 20 chiffres, alertes 15/10/5/3/1 %, coupure, tarifs
+  en FC, hors ligne, pannes, code oublié…) et 8 outils en **lecture seule** limités au compteur
+  connecté (solde, consommation 24 h / 7 j, alertes, paiements, jours restants, facture…).
+  Garde-fous avant tout appel au modèle : injections, autre client, hors sujet ; une demande
+  d'action renvoie un bouton, jamais l'action. Réponses courtes, vouvoiement, sans emoji.
+  Mode secours sans clé ou sans Internet. `/api/assistant/` ajoute `sources`, `actions`,
+  `refused` et `note` (champs en plus, `answer` et `engine` inchangés).
+- **Évaluation** : `manage.py eval_assistant` (45 questions, pièges compris) — 28 / 45 avant,
+  45 / 45 après (moteur local et vrai DeepSeek).
+- **IA de l'administration** (`energy/admin_ai.py`, `/api/admin/ia/*`, panneau « Aide à la
+  décision » dans `/admin`) : liste « à vérifier » triée par gravité avec la raison, résumé du
+  jour, prévision 7 jours (régression linéaire ou moyenne, sans dépendance), questions
+  chiffrées traduites en requêtes prévues (jamais de SQL libre), brouillons de message jamais
+  envoyés.
+- **Sécurité de l'IA** : clé seulement dans `.env`, limite par personne et par jour
+  (`ASSISTANT_DAILY_LIMIT`), journal `AiUsage` sans donnée personnelle (migration 0028), coût
+  estimé du mois affiché dans `/admin`.
+
+### Corrigé (lot D)
+- Les suggestions de l'assistant ne s'affichaient jamais (elles étaient dans un bloc masqué).
+- Dictionnaires de traduction : 38 lignes aux accents abîmés (« dÃ©fini ») réparées, 5 doublons
+  retirés.
 
 ### Ajouté
 - **Alertes Telegram gratuites** : 4ᵉ canal (Bot API officielle, aucun coût par message). L'abonné
@@ -56,6 +134,7 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
   (fins de ligne LF).
 
 ### Corrigé
+- Téléphone (360 px) : le bouton de langue de l'en-tête n'est plus écrasé par le nom du site.
 - Paiement mobile money refusé sans explication : le motif PawaPay est traduit pour l'abonné
   (« pas de compte mobile money », « solde insuffisant », « non confirmé sur le téléphone »…).
   En bac à sable, le message rappelle le numéro de test à utiliser : un vrai numéro y est

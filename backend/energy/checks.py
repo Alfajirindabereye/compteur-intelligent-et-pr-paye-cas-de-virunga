@@ -16,7 +16,7 @@ def demo_accounts_absent(app_configs, **kwargs):
     if not present:
         return []
     return [Error(
-        "Des comptes de démonstration (codes secrets publics) existent dans la base.",
+        "Des comptes de démonstration (données fictives, marquées is_demo) existent dans la base.",
         hint="Exécuter « python manage.py purge_demo --confirm » avant l'ouverture au public.",
         id="energy.E001",
     )]

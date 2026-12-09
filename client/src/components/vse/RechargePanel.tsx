@@ -15,6 +15,8 @@ import {
   XCircle,
 } from "lucide-react";
 
+import { toast } from "sonner";
+
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -185,6 +187,8 @@ export function RechargePanel({
         if (result.applied) {
           setPhase({ kind: "success", rechargeId: result.recharge_id ? String(result.recharge_id) : undefined,
                      balanceKwh: result.balance_kwh, message: result.customer_message });
+          // Message bref qui se ferme seul : l'abonné le voit même s'il a changé d'écran.
+          toast.success(t("Recharge confirmée"), { description: t("Asante ! Votre recharge est confirmée") });
           onDoneRef.current();
         } else if (result.failed) {
           setPhase({ kind: "failed", message: result.detail || t("Paiement refusé par le réseau.") });
@@ -329,7 +333,8 @@ export function RechargePanel({
   // ----- Écrans de suivi --------------------------------------------------
   const statusScreen = (() => {
     if (phase.kind === "pending") {
-      const elapsed = Math.floor((now - phase.startedAt) / 1000);
+      // « now » avance chaque seconde : juste après le départ il peut précéder startedAt.
+      const elapsed = Math.max(0, Math.floor((now - phase.startedAt) / 1000));
       return (
         <div className="mt-6 space-y-4" aria-live="polite">
           <div className="flex items-start gap-2 rounded-xl border border-border bg-muted/40 p-4">
@@ -384,10 +389,10 @@ export function RechargePanel({
     }
     if (phase.kind === "success") {
       return (
-        <div className="mt-6 space-y-4 text-center" aria-live="polite">
-          <CheckCircle2 aria-hidden className="mx-auto h-14 w-14" />
+        <div className="vse-pop-in mt-6 space-y-4 text-center" aria-live="polite">
+          <CheckCircle2 aria-hidden className="mx-auto h-14 w-14 text-success-ink" />
           <div>
-            <p className="text-lg font-semibold">{t("Recharge réussie")}</p>
+            <p className="text-lg font-semibold">{t("Asante ! Votre recharge est confirmée")}</p>
             <p className="mt-1 text-sm text-muted-foreground">
               +{nf(kwh)} kWh · {charged}
               {phase.balanceKwh !== undefined && <> — {t("nouveau solde")} <strong className="text-foreground">{nf(phase.balanceKwh)} kWh</strong></>}
@@ -565,7 +570,7 @@ export function RechargePanel({
               />
               <div className="flex justify-between gap-2">
                 <Button type="button" variant="ghost" onClick={() => setStep(2)} className="min-h-11"><ArrowLeft aria-hidden className="mr-2 h-4 w-4" />{t("Retour")}</Button>
-                <Button type="submit" disabled={busy || Boolean(lockedUntil)} className="min-h-12 flex-1 bg-brand-blue text-sm font-semibold sm:flex-none sm:px-8">
+                <Button type="submit" disabled={busy || Boolean(lockedUntil)} aria-busy={busy} className="min-h-12 flex-1 bg-brand-blue text-sm font-semibold sm:flex-none sm:px-8">
                   {busy ? (
                     <Loader2 aria-hidden className="h-5 w-5 animate-spin" />
                   ) : isCard ? (
@@ -573,7 +578,7 @@ export function RechargePanel({
                   ) : (
                     <Smartphone aria-hidden className="h-5 w-5" />
                   )}
-                  {busy ? t("Envoi…") : t("Payer {v}", { v: charged })}
+                  {busy ? t("Paiement en cours…") : t("Payer {v}", { v: charged })}
                 </Button>
               </div>
             </form>

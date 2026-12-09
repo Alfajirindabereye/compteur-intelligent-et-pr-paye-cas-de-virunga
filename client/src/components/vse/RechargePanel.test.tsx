@@ -26,8 +26,10 @@ const mocks = vi.hoisted(() => {
     downloadReceiptPdf: vi.fn(),
     getRememberedIdentity: vi.fn(() => null),
     setRememberedIdentity: vi.fn(),
+    toastSuccess: vi.fn(),
   };
 });
+vi.mock("sonner", () => ({ toast: { success: mocks.toastSuccess } }));
 
 vi.mock("@/lib/djangoEnergy", () => mocks);
 
@@ -69,7 +71,9 @@ describe("RechargePanel", () => {
     await user.click(screen.getByRole("button", { name: /Payer 25.000 FC/ }));
     expect(mocks.initiatePayment).toHaveBeenCalledWith("tok", "pawapay", 25000, "CDF", { secretCode: "Kiv@2580", phoneNumber: "0993456789", network: "ORANGE_COD" });
 
-    expect(await screen.findByText("Recharge réussie")).toBeInTheDocument();
+    expect(await screen.findByText("Asante ! Votre recharge est confirmée")).toBeInTheDocument();
+    // Message bref (toast) qui se ferme seul, en plus de l'écran de confirmation.
+    expect(mocks.toastSuccess).toHaveBeenCalledWith("Recharge confirmée", { description: "Asante ! Votre recharge est confirmée" });
     expect(screen.getByText("26,40 kWh")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Télécharger le reçu PDF/ })).toBeInTheDocument();
     expect(onDone).toHaveBeenCalled();
@@ -110,7 +114,7 @@ describe("RechargePanel", () => {
 describe("SubscriberAuthDialog", () => {
   it("logs in with name, first name and secret code, then locks with a countdown", async () => {
     const submit = vi.fn()
-      .mockRejectedValueOnce(new mocks.ApiError("Nom, prénom ou code secret incorrect. Il vous reste 4 essais avant un blocage de 15 minutes.", 401, { code: "secret_invalid" }))
+      .mockRejectedValueOnce(new mocks.ApiError("Identifiants incorrects.", 401, { code: "secret_invalid" }))
       .mockRejectedValueOnce(new mocks.ApiError("Trop d'essais : compte verrouillé. Réessayez dans 15 min.", 423, { code: "secret_locked", retry_after: 900 }));
     const user = userEvent.setup();
     render(<SubscriberAuthDialog open setOpen={vi.fn()} submit={submit} register={vi.fn()} />);
@@ -121,8 +125,11 @@ describe("SubscriberAuthDialog", () => {
     await user.type(screen.getByLabelText("Prénom"), "Amani");
     await user.type(screen.getByLabelText("Code secret"), "Bad#9999");
     await user.click(screen.getByRole("button", { name: "Se connecter" }));
-    expect(submit).toHaveBeenCalledWith({ lastName: "Kambale", firstName: "Amani", secretCode: "Bad#9999", remember: true });
-    expect(await screen.findByText(/Il vous reste 4 essais/)).toBeInTheDocument();
+    // « Se souvenir de moi » est décoché par défaut.
+    expect(screen.getByLabelText(/Se souvenir de moi/)).not.toBeChecked();
+    expect(submit).toHaveBeenCalledWith({ lastName: "Kambale", firstName: "Amani", secretCode: "Bad#9999", remember: false });
+    // Message neutre : il ne dit pas si le compte existe.
+    expect(await screen.findByText("Identifiants incorrects.")).toBeInTheDocument();
     // Le code erroné est effacé pour une nouvelle saisie.
     expect(screen.getByLabelText("Code secret")).toHaveValue("");
 
@@ -145,9 +152,9 @@ describe("SubscriberAuthDialog", () => {
     await user.click(screen.getByRole("button", { name: "Afficher le code" }));
     expect(code).toHaveAttribute("type", "text");
     await user.type(code, "Kiv@2580");
-    await user.click(screen.getByLabelText(/Rester connecté/));
+    await user.click(screen.getByLabelText(/Se souvenir de moi/));
     await user.click(screen.getByRole("button", { name: "Se connecter" }));
-    expect(submit).toHaveBeenCalledWith({ lastName: "Kambale", firstName: "Amani", secretCode: "Kiv@2580", remember: false });
+    expect(submit).toHaveBeenCalledWith({ lastName: "Kambale", firstName: "Amani", secretCode: "Kiv@2580", remember: true });
     mocks.getRememberedIdentity.mockReturnValue(null);
   });
 });

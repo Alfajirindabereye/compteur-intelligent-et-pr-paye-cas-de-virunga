@@ -18,7 +18,7 @@ et sur le serveur, dans un fichier `.env` lisible par son seul propriétaire (`c
 | `PAWAPAY_API_TOKEN` | `backend/.env` | exploitant | ouverture de paiements | à la remise, tableau de bord PawaPay |
 | `FLUTTERWAVE_SECRET_KEY`, `FLW_SECRET_HASH` | `backend/.env` | exploitant | paiements, faux webhooks | à la remise, tableau de bord Flutterwave |
 | Twilio, Meta WhatsApp, mot de passe d'application Gmail | `backend/.env` | exploitant | envois au nom de la plateforme, frais | à la remise |
-| `DEEPSEEK_API_KEY` | `backend/.env` | exploitant | consommation facturée | à la remise |
+| `DEEPSEEK_API_KEY` | `backend/.env` | exploitant | consommation facturée (coût estimé du mois visible dans `/admin`, limite `ASSISTANT_DAILY_LIMIT` par personne) | à la remise |
 | Code secret d'un abonné ou d'un revendeur | base (haché PBKDF2) | la personne seule | accès à son espace | par la personne, en agence |
 
 Aucun de ces secrets ne figure dans le code ni dans l'historique Git : `.env` est ignoré,
@@ -63,8 +63,12 @@ et `check --deploy` refuse une clé IoT réutilisée ailleurs.
 
 ## 4. Accès administrateur discret
 
-Aucun lien de l'application ne mène à l'administration : `/admin` (espace React) et le
-back-office Django se tapent à la main.
+Un seul lien discret mène à la connexion du personnel : « Espace personnel », en petit et en
+gris dans le pied de page de l'accueil, après la mention « Projet académique… ». Il ouvre
+`/connexion?espace=personnel`. Après connexion, le **serveur** répond où aller (personnel :
+`/admin` ; autre compte : `/`). L'adresse du back-office Django n'apparaît ni dans le HTML, ni
+dans le JavaScript, ni dans les réponses de l'API : elle se tape toujours à la main.
+`/admin` est une route protégée : sans session, retour à `/connexion?espace=personnel&suivant=/admin`.
 
 | Espace | Adresse | Qui |
 | --- | --- | --- |
@@ -85,7 +89,12 @@ Protections en place :
 - 5 mots de passe faux → compte bloqué 15 minutes (API et back-office, même compteur,
   partagé entre processus par Redis) ; limite de débit par adresse IP en plus ;
 - un seul message d'échec, « Identifiants incorrects. », quelle que soit la cause (compte
-  inconnu, non administrateur, mot de passe faux, compte bloqué) ;
+  inconnu, mot de passe faux) ; un bon mot de passe d'un compte non administrateur ne donne
+  aucun jeton et renvoie vers l'accueil ;
+- jeton d'accès gardé en mémoire de la page (jamais localStorage ni sessionStorage) ; une
+  page rechargée en redemande un par le cookie HTTP-only de session `vse_admin_refresh`
+  (Secure en HTTPS, SameSite=Lax, fermé avec le navigateur, 12 h au plus) ; la déconnexion
+  révoque la session en base ;
 - `X-Robots-Tag: noindex, nofollow` sur `/admin`, le back-office et l'API ; `robots.txt` et
   `sitemap.xml` ne citent que `/` et `/revendeur` (y écrire l'adresse secrète la révélerait) ;
 - déconnexion après 30 minutes d'inactivité (back-office : `ADMIN_IDLE_SECONDS`, session
@@ -97,7 +106,24 @@ Protections en place :
 Authenticator) pour les comptes administrateur. Elle demande une nouvelle dépendance
 (`django-otp`) et une migration : elle n'a pas été ajoutée sans validation.
 
-## 5. Postes de développement
+## 5. Comptes abonnés et revendeurs
+
+- Code secret de 8 caractères, haché (hacheur de Django), jamais stocké ni renvoyé en clair.
+- Connexion refusée : toujours « Identifiants incorrects. », sans nombre d'essais restants ;
+  5 échecs bloquent 15 minutes, **y compris pour un nom inconnu** (compteur dans le cache),
+  pour que la réponse ne révèle pas si un compte existe.
+- « Se souvenir de moi » décoché par défaut : cookie HTTP-only de session (`vse_refresh`,
+  `vse_reseller_refresh`) ; coché : 30 jours. Le jeton d'accès reste en mémoire de la page.
+- Chaque connexion révoque la session déjà présente dans le navigateur ; la déconnexion
+  révoque la session en base.
+- « Code oublié » : `POST /api/auth/subscriber/code-oublie/` (réponse identique dans tous les
+  cas), lien signé avec `SECRET_KEY`, valable 30 minutes, inutilisable dès que le code change ;
+  envoyé seulement à l'e-mail et au Telegram déjà enregistrés. Adresse du lien :
+  `VSE_PUBLIC_URL` (sinon `https://VSE_DOMAIN`, sinon l'adresse de la requête).
+- Comptes de démonstration : `manage.py creer_demo` (code saisi ou variable d'environnement),
+  jamais de code écrit dans le dépôt ; `purge_demo` avant la mise en ligne.
+
+## 6. Postes de développement
 
 - Ne jamais copier les valeurs de production sur un poste de développement : utiliser des
   clés de test (bac à sable PawaPay, `FLWSECK_TEST-…`).

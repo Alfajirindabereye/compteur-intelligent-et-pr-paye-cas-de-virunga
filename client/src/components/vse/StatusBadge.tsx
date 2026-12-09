@@ -80,7 +80,8 @@ export function StatusBadge({
         className={cn(
           "h-1.5 w-1.5 shrink-0 rounded-full",
           style.dot,
-          pulse && "animate-pulse"
+          // Plus de clignotement en boucle (charte) : un point plein suffit.
+          pulse && "ring-2 ring-current/20"
         )}
       />
       {children}

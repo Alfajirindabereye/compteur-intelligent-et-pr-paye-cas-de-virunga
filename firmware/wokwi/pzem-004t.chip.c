@@ -10,9 +10,16 @@
 //
 // Mesures réalistes : tension 220 V ± 1,5 V, facteur de puissance 1 (P = U·I), index d'énergie
 // intégré au fil du temps simulé, au wattheure près.
-// Curseur « Accélération de la consommation (x) » (démonstration des alertes de crédit) : l'INDEX
-// d'énergie avance x fois plus vite ; la puissance et le courant affichés restent ceux des appareils
-// (P = U·I reste vrai, le serveur l'exige). x = 1 : temps réel, comme le vrai PZEM.
+// Curseur « Profil de consommation » (démonstration des alertes de crédit) : seul l'INDEX d'énergie
+// est accéléré ; la puissance, le courant et la tension affichés restent ceux des appareils
+// (P <= U·I reste vrai, le serveur l'exige).
+//   0 = Réel   : temps réel, comme le vrai PZEM ;
+//   1 = Lent   : 0,5 kWh par minute ;
+//   2 = Démo   : 1 kWh par minute (par défaut) ;
+//   3 = Rapide : 2 kWh par minute.
+// Facteur = débit visé × 60 / P (kW), plafonné à ×600 : le débit ne dépend plus des appareils
+// allumés ni du curseur 0–20 A (plus de chute brutale du solde). P = 0 : rien ne s'use.
+// Garde-fou : au plus 0,25 kWh entre deux lectures du compteur (une mesure de 15 s en GSM).
 #include "wokwi-api.h"
 
 #include <math.h>
@@ -32,16 +39,41 @@ typedef struct {
   pin_t switches[3];
   pin_t leds[3];
   uint32_t extra_amps;  // attribut du curseur « Charge supplémentaire (A) »
-  uint32_t speedup;     // attribut du curseur « Accélération de la consommation (x) »
+  uint32_t profile;     // attribut du curseur « Profil de consommation » (0 à 3)
   uint8_t request[8];
   uint8_t length;
   uint64_t last_byte_nanos;
   uint64_t last_tick_nanos;
   double energy_wh;  // index d'énergie (Wh)
+  double read_wh;    // index rendu à la dernière lecture (garde-fou de 0,25 kWh par mesure)
   float voltage;
   float current;
   float power;
 } chip_state_t;
+
+#define MAX_SPEEDUP 600.0
+#define MAX_WH_PER_READ 250.0
+
+// Débit visé par profil, en kWh par minute (0 = temps réel).
+static const double kProfileKwhPerMinute[4] = {0.0, 0.5, 1.0, 2.0};
+
+static int profile_index(chip_state_t* chip) {
+  int index = (int)lroundf(attr_read_float(chip->profile));
+  if (index < 0) index = 0;
+  if (index > 3) index = 3;
+  return index;
+}
+
+// Facteur d'accélération de l'index pour une puissance donnée (W).
+static double speedup_for(int profile, double watts) {
+  if (watts <= 0) return 0;  // rien ne consomme : l'index ne bouge pas
+  double target = kProfileKwhPerMinute[profile];
+  if (target <= 0) return 1.0;  // profil Réel
+  double factor = target * 60.0 / (watts / 1000.0);
+  if (factor > MAX_SPEEDUP) factor = MAX_SPEEDUP;
+  if (factor < 1.0) factor = 1.0;
+  return factor;
+}
 
 static uint16_t crc16(const uint8_t* data, int length) {
   uint16_t crc = 0xFFFF;  // CRC Modbus (polynôme 0xA001)
@@ -80,9 +112,11 @@ static void on_tick(void* user_data) {
   uint64_t now = get_sim_nanos();
   double hours = (now - chip->last_tick_nanos) / 3.6e12;
   chip->last_tick_nanos = now;
-  float speedup = attr_read_float(chip->speedup);
-  if (speedup < 1.0f) speedup = 1.0f;
-  chip->energy_wh += chip->power * hours * speedup;  // puissance de la période écoulée (accélérée)
+  int profile = profile_index(chip);
+  chip->energy_wh += chip->power * hours * speedup_for(profile, chip->power);
+  // Profils accélérés : jamais plus de 0,25 kWh entre deux lectures (une alerte à la fois).
+  if (profile > 0 && chip->energy_wh > chip->read_wh + MAX_WH_PER_READ)
+    chip->energy_wh = chip->read_wh + MAX_WH_PER_READ;
   measure(chip);
 }
 
@@ -92,6 +126,7 @@ static void answer_measures(chip_state_t* chip, uint8_t address) {
   uint32_t current = (uint32_t)lroundf(chip->current * 1000.0f);    // 0,001 A
   uint32_t power = (uint32_t)lroundf(chip->power * 10.0f);          // 0,1 W
   uint32_t energy = (uint32_t)chip->energy_wh;                      // 1 Wh
+  chip->read_wh = chip->energy_wh;
   // Le firmware vérifie P <= U·I : la puissance arrondie ne dépasse jamais le produit arrondi.
   uint64_t product_tenths = (uint64_t)voltage * current / 1000;     // (0,1 V × 0,001 A) -> 0,1 W
   if (power > product_tenths) power = (uint32_t)product_tenths;
@@ -121,6 +156,7 @@ static void handle_request(chip_state_t* chip) {
   if (function == 0x42 && chip->length == 4) {  // remise à zéro de l'index d'énergie
     if (crc16(request, 2) != (request[2] | request[3] << 8)) return;
     chip->energy_wh = 0;
+    chip->read_wh = 0;
     uint8_t frame[4] = {request[0], 0x42};
     send_frame(chip, frame, 2);
   } else if (chip->length == 8) {
@@ -163,7 +199,7 @@ void chip_init(void) {
     chip->leds[i] = pin_init(leds[i], OUTPUT_LOW);
   }
   chip->extra_amps = attr_init_float("charge_a", 0.0f);
-  chip->speedup = attr_init_float("acceleration", 1.0f);
+  chip->profile = attr_init_float("profil", 2.0f);  // Démo par défaut
   chip->last_tick_nanos = get_sim_nanos();
   const uart_config_t uart = {
       .tx = pin_init("TX", INPUT_PULLUP),
@@ -179,6 +215,7 @@ void chip_init(void) {
   };
   timer_start(timer_init(&timer), TICK_MICROS, true);
   measure(chip);
+  static const char* kProfileNames[4] = {"réel", "lent 0,5 kWh/min", "démo 1 kWh/min", "rapide 2 kWh/min"};
   printf("PZEM-004T simulé prêt (ampoule 100 W, télévision 150 W, fer 2000 W, curseur 0-20 A, "
-         "consommation accélérée x%.0f)\n", attr_read_float(chip->speedup));
+         "profil %s)\n", kProfileNames[profile_index(chip)]);
 }

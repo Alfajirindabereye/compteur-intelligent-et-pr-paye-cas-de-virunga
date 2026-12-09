@@ -37,19 +37,24 @@ static pin_t pin_named(const char* name) {
 uint32_t pin_read(pin_t pin) { return pin_values[pin]; }
 void pin_write(pin_t pin, uint32_t value) { pin_values[pin] = value; }
 /* Attributs de la puce : « charge_a » (curseur, piloté par le test via extra_amps) et
-   « acceleration » (valeur par défaut). Chacun garde son identifiant : sans cela, le
-   dernier attribut déclaré écraserait le curseur. */
-static float speedup_value = 1.0f;
+   « profil » (0 réel, 1 lent, 2 démo, 3 rapide ; piloté via profile_value). Chacun garde
+   son identifiant : sans cela, le dernier attribut déclaré écraserait le curseur. */
+static float profile_value = -1.0f;
+static float profile_default = -1.0f;
 uint32_t attr_init_float(const char* name, float default_value) {
   if (strcmp(name, "charge_a") == 0) {
     extra_amps = default_value;
     return 1;
   }
-  speedup_value = default_value;
-  return 2;
+  if (strcmp(name, "profil") == 0) {
+    profile_default = profile_value = default_value;
+    return 2;
+  }
+  fprintf(stderr, "attribut inconnu %s\n", name);
+  exit(2);
 }
 float attr_read_float(uint32_t attr_id) {
-  return attr_id == 1 ? extra_amps : speedup_value;
+  return attr_id == 1 ? extra_amps : profile_value;
 }
 uart_dev_t uart_init(const uart_config_t* config) {
   uart_config = *config;
@@ -130,6 +135,10 @@ int main(void) {
   pin_t lamp = pin_named("INTER_LAMPE"), tv = pin_named("INTER_TV"), iron = pin_named("INTER_FER");
   pin_t led_lamp = pin_named("LED_LAMPE"), led_iron = pin_named("LED_FER");
 
+  /* Profil Démo (1 kWh/min) par défaut ; les contrôles « temps réel » passent en profil Réel. */
+  CHECK(profile_default == 2.0f);
+  profile_value = 0;
+
   /* Relais ouvert : appareils allumés mais rien ne passe, LED éteintes. */
   pin_values[lamp] = pin_values[tv] = pin_values[iron] = HIGH;
   reading_t value = read_values();
@@ -165,6 +174,66 @@ int main(void) {
   float frozen = read_values().energy_kwh;
   run_seconds(600);
   CHECK(read_values().energy_kwh == frozen);
+
+  /* --- Profils accélérés : seul l'index d'énergie va plus vite ------------------------------- */
+  pin_values[relay] = HIGH;
+  pin_values[lamp] = pin_values[tv] = pin_values[iron] = HIGH; /* 2,25 kW */
+  {
+    /* Démo : ≈ 1 kWh par minute, lu toutes les 5 s comme sur Wokwi ; P <= U·I reste vrai. */
+    profile_value = 2;
+    float before = read_values().energy_kwh;
+    float max_step = 0;
+    for (int i = 0; i < 12; ++i) {
+      float previous = read_values().energy_kwh;
+      run_seconds(5);
+      reading_t r = read_values();
+      if (r.energy_kwh - previous > max_step) max_step = r.energy_kwh - previous;
+      CHECK(r.power <= r.voltage * r.current + 0.05f);
+      CHECK(fabsf(r.power - 2250.0f) < 0.5f); /* la puissance affichée reste réelle */
+    }
+    float minute = read_values().energy_kwh - before;
+    CHECK(minute > 0.97f && minute < 1.03f);
+    CHECK(max_step <= 0.251f);
+
+    /* Même débit avec la lampe seule (100 W, facteur plafonné à ×600) … */
+    pin_values[tv] = pin_values[iron] = LOW;
+    before = read_values().energy_kwh;
+    for (int i = 0; i < 12; ++i) { run_seconds(5); read_values(); }
+    minute = read_values().energy_kwh - before;
+    CHECK(minute > 0.97f && minute < 1.03f);
+
+    /* … et avec le curseur à 20 A : pas de chute brutale du solde. */
+    extra_amps = 20.0f;
+    before = read_values().energy_kwh;
+    for (int i = 0; i < 12; ++i) { run_seconds(5); read_values(); }
+    minute = read_values().energy_kwh - before;
+    CHECK(minute > 0.97f && minute < 1.03f);
+    extra_amps = 0;
+
+    /* Lent : 0,5 kWh par minute. */
+    profile_value = 1;
+    before = read_values().energy_kwh;
+    for (int i = 0; i < 12; ++i) { run_seconds(5); read_values(); }
+    minute = read_values().energy_kwh - before;
+    CHECK(minute > 0.48f && minute < 0.52f);
+
+    /* Rapide (2 kWh/min) lu toutes les 15 s (GSM) : jamais plus de 0,25 kWh par mesure. */
+    profile_value = 3;
+    read_values();
+    for (int i = 0; i < 4; ++i) {
+      float previous = read_values().energy_kwh;
+      run_seconds(15);
+      float step = read_values().energy_kwh - previous;
+      CHECK(step <= 0.251f && step > 0.24f);
+    }
+
+    /* Rien d'allumé (P = 0) : rien ne s'use, quel que soit le profil. */
+    profile_value = 2;
+    pin_values[lamp] = LOW;
+    float idle = read_values().energy_kwh;
+    run_seconds(120);
+    CHECK(read_values().energy_kwh == idle);
+  }
 
   /* Trame abîmée (CRC faux) : aucune réponse, comme le vrai module. */
   uint8_t bad[8] = {0xF8, 0x04, 0x00, 0x00, 0x00, 0x0A, 0x00, 0x00};

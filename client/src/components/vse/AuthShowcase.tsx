@@ -35,7 +35,7 @@ function TokenTicket() {
     <div className="vse-auth-glass w-full max-w-[340px] rounded-xl p-6 text-white">
       <div className="flex items-center justify-between">
         <span className="inline-flex items-center gap-2 rounded-full bg-emerald-400/15 px-2 py-1 text-xs font-semibold uppercase tracking-wider text-emerald-300">
-          <span className="vse-auth-pulse h-1.5 w-1.5 rounded-full bg-emerald-400" />
+          <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
           {t("Vente réussie")}
         </span>
         <span className="font-mono text-xs text-white/55">REV-0042</span>
@@ -63,7 +63,7 @@ export function LiveMeter() {
     <div className="vse-auth-glass w-full max-w-[340px] rounded-xl p-6 text-white">
       <div className="flex items-center justify-between">
         <span className="inline-flex items-center gap-2 rounded-full bg-emerald-400/15 px-2 py-1 text-xs font-semibold uppercase tracking-wider text-emerald-300">
-          <span className="vse-auth-pulse h-1.5 w-1.5 rounded-full bg-emerald-400" />
+          <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
           {t("En ligne")}
         </span>
         {/* Illustration (page publique) : aucune donnée réelle d'abonné n'est montrée ici. */}

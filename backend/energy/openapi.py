@@ -9,7 +9,7 @@ from drf_spectacular.extensions import OpenApiAuthenticationExtension
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
 
-from . import broadcasts, health, resellers, views
+from . import admin_ai, broadcasts, health, resellers, views
 from . import serializers as s
 
 IOT = "Compteur (IoT)"
@@ -58,7 +58,13 @@ DOCUMENTATION = {
     views.SubscriberLoginView: {"post": op(AUTH, "Connexion abonné (nom, prénom, code secret)", s.SubscriberLoginSerializer)},
     views.SubscriberRegisterView: {"post": op(AUTH, "Création du compte abonné (code compteur à 20 chiffres)",
                                               s.SubscriberRegisterSerializer)},
-    views.AdminLoginView: {"post": op(AUTH, "Connexion administrateur", s.AdminLoginSerializer)},
+    views.AdminLoginView: {"post": op(AUTH, "Connexion du personnel (redirection décidée par le serveur)", s.AdminLoginSerializer)},
+    views.AdminRefreshView: {"post": op(AUTH, "Renouvellement de session du personnel (cookie vse_admin_refresh)")},
+    views.AdminLogoutView: {"post": op(AUTH, "Déconnexion du personnel (révoque la session)")},
+    views.SubscriberCodeForgotView: {"post": op(AUTH, "Code oublié : lien envoyé aux contacts enregistrés (réponse neutre)",
+                                                s.CodeForgotSerializer)},
+    views.SubscriberCodeResetView: {"post": op(AUTH, "Nouveau code secret depuis le lien reçu (usage unique, 30 min)",
+                                               s.CodeResetSerializer)},
     views.TokenRefreshView: {"post": op(AUTH, "Renouvellement de session abonné (cookie vse_refresh)", s.TokenRefreshSerializer)},
     views.SubscriberLogoutView: {"post": op(AUTH, "Déconnexion abonné (révoque le refresh token)")},
     resellers.ResellerRegisterView: {"post": op(AUTH, "Inscription revendeur (multipart, document de commerce)",
@@ -119,6 +125,15 @@ DOCUMENTATION = {
     broadcasts.AdminBroadcastDetailView: {"patch": op(ADMIN, "Corriger un brouillon", broadcasts.BroadcastEditSerializer),
                                           "delete": op(ADMIN, "Supprimer un brouillon", responses={204: None})},
     broadcasts.AdminBroadcastActionView: {"post": op(ADMIN, "Publier ou archiver un avis", broadcasts.BroadcastActionSerializer)},
+    admin_ai.AdminAiReviewView: {"get": op(ADMIN, "IA : liste « à vérifier » triée par gravité (lecture seule)")},
+    admin_ai.AdminAiForecastView: {"get": op(ADMIN, "IA : prévision de consommation sur 7 jours", parameters=[
+        OpenApiParameter("meter", str, description="Identifiant du compteur (vide : tout le réseau).")])},
+    admin_ai.AdminAiSummaryView: {"get": op(ADMIN, "IA : résumé du jour")},
+    admin_ai.AdminAiQuestionView: {"post": op(ADMIN, "IA : question sur des statistiques prédéfinies",
+                                              admin_ai.StatQuestionSerializer)},
+    admin_ai.AdminAiDraftView: {"post": op(ADMIN, "IA : brouillon de message à un client (jamais envoyé)",
+                                           admin_ai.DraftSerializer)},
+    admin_ai.AdminAiUsageView: {"get": op(ADMIN, "IA : usage et coût mensuel estimé")},
     health.AdminNotificationLogView: {"get": op(ADMIN, "Journal des notifications envoyées (paginé)", parameters=[
         *PAGE, OpenApiParameter("status", str, enum=["SENT", "FAILED"], description="Filtrer par résultat.")])},
     # Système

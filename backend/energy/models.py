@@ -679,3 +679,37 @@ class NotificationLog(models.Model):
         constraints = [
             models.CheckConstraint(condition=in_choices("status", ["SENT", "FAILED"]), name="notiflog_status_valid"),
         ]
+
+
+AI_PURPOSES = ("ABONNE", "ADMIN_AVIS", "ADMIN_QUESTION", "ADMIN_BROUILLON")
+AI_ENGINES = ("LOCAL", "DEEPSEEK", "SECOURS")
+AI_OUTCOMES = ("REPONDU", "REFUSE", "REPLI")
+
+
+class AiUsage(models.Model):
+    """Journal de l'IA : UNE ligne par question, SANS donnée personnelle.
+
+    Ni la question, ni la réponse, ni l'abonné ne sont gardés : seulement l'usage (qui
+    appelle : abonné ou administration), le moteur, le résultat, l'intention reconnue et les
+    tokens facturés par DeepSeek. Sert au coût mensuel estimé affiché dans l'administration.
+    """
+
+    PURPOSES = AI_PURPOSES
+    ENGINES = AI_ENGINES
+    OUTCOMES = AI_OUTCOMES
+
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    purpose = models.CharField(max_length=16, choices=[(value, value) for value in AI_PURPOSES])
+    engine = models.CharField(max_length=8, choices=[(value, value) for value in AI_ENGINES])
+    outcome = models.CharField(max_length=8, choices=[(value, value) for value in AI_OUTCOMES])
+    intent = models.CharField(max_length=40, blank=True, default="")
+    prompt_tokens = models.PositiveIntegerField(default=0)
+    completion_tokens = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            models.CheckConstraint(condition=in_choices("purpose", AI_PURPOSES), name="aiusage_purpose_valid"),
+            models.CheckConstraint(condition=in_choices("engine", AI_ENGINES), name="aiusage_engine_valid"),
+            models.CheckConstraint(condition=in_choices("outcome", AI_OUTCOMES), name="aiusage_outcome_valid"),
+        ]

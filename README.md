@@ -86,7 +86,11 @@ pnpm build        # produit dist/public, servi ensuite par Django sur /
 | `WHATSAPP_TEMPLATE_NAME` / `TWILIO_WHATSAPP_CONTENT_SID` | Modèle WhatsApp approuvé (une variable `{{1}}`), obligatoire pour une alerte à l'initiative de l'entreprise. |
 | `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET` | Accusés « livré / lu » Meta sur `/api/webhooks/whatsapp/` (signature `X-Hub-Signature-256` ; sans secret, tout POST est refusé). |
 | `TWILIO_STATUS_CALLBACK_URL` | URL publique `https://…/api/webhooks/twilio/status/` : accusés Twilio (SMS + WhatsApp), signés `X-Twilio-Signature`. |
-| `DEEPSEEK_API_KEY` | Assistant IA. Sans clé : moteur de règles sur les données réelles du compteur. |
+| `DEEPSEEK_API_KEY` | Assistant IA en ligne (DeepSeek). Sans clé, ou sans Internet : l'assistant répond quand même depuis ses fiches et les données du compteur, avec un message « Mode secours » si l'appel échoue. |
+| `DEEPSEEK_BASE_URL`, `DEEPSEEK_MODEL`, `DEEPSEEK_TIMEOUT` | Facultatifs : adresse de l'API (défaut `https://api.deepseek.com`), modèle, délai en secondes. |
+| `DEEPSEEK_PRICE_INPUT_USD_PER_M`, `DEEPSEEK_PRICE_OUTPUT_USD_PER_M` | Prix par million de jetons (défaut 0,28 / 0,42 US$) : coût estimé du mois affiché dans `/admin`. |
+| `ASSISTANT_DAILY_LIMIT` | Questions par personne et par jour (défaut 100 ; au-delà : 429). |
+| `VSE_SUPPORT_CONTACT` | Contact du support cité par l'assistant quand il ne sait pas (sinon « l'agence Virunga Smart Energy »). |
 | `DATABASE_URL` | `postgres://…` pour PostgreSQL (ajouter `psycopg2-binary`). |
 
 ## Tests

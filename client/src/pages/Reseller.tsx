@@ -274,7 +274,7 @@ function ResellerLogin({ onSession, goRegister }: { onSession: () => Promise<voi
   const [lastName, setLastName] = useState(remembered?.lastName ?? "");
   const [firstName, setFirstName] = useState(remembered?.firstName ?? "");
   const [secret, setSecret] = useState("");
-  const [remember, setRemember] = useState(true);
+  const [remember, setRemember] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -471,7 +471,7 @@ function ResellerRegister({ onSession }: { onSession: () => Promise<void> }) {
   const [photo, setPhoto] = useState<File | null>(null);
   const [gps, setGps] = useState<{ lat: number; lng: number; accuracy: number } | null>(null);
   const [gpsState, setGpsState] = useState<"idle" | "busy" | "error">("idle");
-  const [remember, setRemember] = useState(true);
+  const [remember, setRemember] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -829,7 +829,7 @@ function Kpi({ icon, label, value, sub, tone = "blue" }: { icon: ReactNode; labe
     emerald: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
   } as const;
   return (
-    <div className="group rounded-xl border border-border bg-card p-4 shadow-sm transition-shadow hover:shadow-sm sm:p-6">
+    <div className="vse-card-hover group rounded-xl border border-border bg-card p-4 shadow-sm sm:p-6">
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{label}</p>
         <span className={`flex h-9 w-9 items-center justify-center rounded-xl ${tones[tone]}`}>{icon}</span>
@@ -914,7 +914,7 @@ function ResellerHome({
   };
 
   return (
-    <div className="vse-auth-paper min-h-screen overflow-x-clip text-foreground">
+    <div className="vse-page-in vse-auth-paper min-h-screen overflow-x-clip text-foreground">
       <TopBar>
         <Button variant="ghost" size="sm" onClick={() => void signOut()} className="min-h-9 rounded-full">
           <LogOut aria-hidden className="h-4 w-4 sm:mr-2" />

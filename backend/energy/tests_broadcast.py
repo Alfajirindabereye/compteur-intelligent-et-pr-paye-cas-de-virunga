@@ -142,14 +142,22 @@ class PurgeDemoTests(TestCase):
         from .checks import demo_accounts_absent
         from .models import Meter, Subscriber
 
+        import os
+        from unittest.mock import patch
+
         meter = Meter.objects.get(meter_id="VSF-DEMO-ALF-001")
         self.assertTrue(meter.is_demo)
+        # Les migrations ne donnent plus de code : l'ancien code public n'ouvre rien.
         account, check = authenticate_by_name(Subscriber, "ALFAJIRI", "Ndabereye", "Vse@2026")
-        self.assertTrue(account is not None and check.ok)  # le code public ouvre bien le compte
+        self.assertFalse(check.ok)
+        with patch.dict(os.environ, {"VSE_DEMO_CODE_ABONNE": "Dem@2580"}):
+            call_command("creer_demo", "--abonne", stdout=StringIO())
+        account, check = authenticate_by_name(Subscriber, "ALFAJIRI", "Ndabereye", "Dem@2580")
+        self.assertTrue(account is not None and check.ok)
         self.assertEqual(demo_accounts_absent(None)[0].id, "energy.E001")
         call_command("purge_demo", "--confirm", stdout=StringIO())
         self.assertFalse(Meter.objects.filter(meter_id="VSF-DEMO-ALF-001").exists())
         self.assertFalse(Subscriber.objects.filter(meter=meter).exists())
-        account, check = authenticate_by_name(Subscriber, "ALFAJIRI", "Ndabereye", "Vse@2026")
+        account, check = authenticate_by_name(Subscriber, "ALFAJIRI", "Ndabereye", "Dem@2580")
         self.assertIsNone(account)
         self.assertEqual(demo_accounts_absent(None), [])

@@ -36,7 +36,7 @@ export const WORDS_COMMON: Record<string, [string, string]> = {
   "24 h": ["24 h", "Saa 24"],
   "Compteur prépayé intelligent · Nord-Kivu.": ["Smart prepaid meter · North Kivu.", "Mita janja ya malipo ya awali · Kivu Kaskazini."],
   "COMPTEUR PRÉPAYÉ · NORD-KIVU": ["PREPAID METER · NORTH KIVU", "MITA YA MALIPO YA AWALI · KIVU KASKAZINI"],
-  "Virunga Smart Energy gère votre compteur prépayé intelligent : consommation en direct, recharge par mobile money, carte ou chez un revendeur agréé, alertes et conseils pour Goma et Rutshuru.": ["Virunga Smart Energy manages your smart prepaid meter: live consumption, top-up by mobile money, card or at an approved reseller, alerts and advice for Goma and Rutshuru.", "Virunga Smart Energy inasimamia mita yako janja ya malipo ya awali: matumizi ya moja kwa moja, kuongeza salio kwa pesa ya simu, kadi au kwa muuzaji aliyeidhinishwa, tahadhari na ushauri kwa Goma na Rutshuru."],
+  "Virunga Smart Energy gère votre compteur prépayé (cash power) intelligent : consommation en direct, recharge par mobile money, carte ou chez un revendeur agréé, alertes et conseils pour Goma et Rutshuru.": ["Virunga Smart Energy manages your smart prepaid (cash power) meter: live consumption, top-up by mobile money, card or at an approved reseller, alerts and advice for Goma and Rutshuru.", "Virunga Smart Energy inasimamia mita yako janja ya malipo ya awali (cash power): matumizi ya moja kwa moja, kuongeza salio kwa pesa ya simu, kadi au kwa muuzaji aliyeidhinishwa, tahadhari na ushauri kwa Goma na Rutshuru."],
   "© 2026 Virunga Smart Energy · Compteur intelligent v{version}": ["© 2026 Virunga Smart Energy · Smart meter v{version}", "© 2026 Virunga Smart Energy · Mita janja v{version}"],
   // --- Identité du projet et avertissement académique ---
   "Virunga Smart Energy": ["Virunga Smart Energy", "Virunga Smart Energy"],
@@ -342,5 +342,5 @@ export const WORDS_COMMON: Record<string, [string, string]> = {
   "Alertes ({n})": ["Alerts ({n})", "Arifa ({n})"],
   "Mon compte : {name}": ["My account: {name}", "Akaunti yangu: {name}"],
   "Mon compte": ["My account", "Akaunti yangu"],
-  "Session fermÃ©e aprÃ¨s 30 minutes d'inactivitÃ©. Reconnectez-vous.": ["Session closed after 30 minutes of inactivity. Please sign in again.", "Kikao kimefungwa baada ya dakika 30 bila shughuli. Ingia tena."],
+  "Session fermée après 30 minutes d'inactivité. Reconnectez-vous.": ["Session closed after 30 minutes of inactivity. Please sign in again.", "Kikao kimefungwa baada ya dakika 30 bila shughuli. Ingia tena."],
 };

@@ -11,7 +11,10 @@ Règles :
   revendeur, connexion comme paiement) ;
 - chaque refresh token est enregistré (``AuthSession``) et n'est accepté qu'une
   fois : la rotation l'invalide, la déconnexion le révoque ;
-- « Rester connecté » prolonge la session à 30 jours (cookie HTTP-only) ;
+- « Se souvenir de moi » (décoché par défaut) prolonge la session à 30 jours (cookie
+  HTTP-only) ; sinon le cookie disparaît à la fermeture du navigateur ;
+- connexion refusée : toujours « Identifiants incorrects. », que le compte existe ou non
+  (un nom inconnu est compté et bloqué de la même façon, dans le cache) ;
 - ``Subscriber`` est la source de vérité du profil ; les champs
   ``Meter.subscriber_*`` n'en sont qu'une copie, écrite UNIQUEMENT ici.
 """
@@ -22,8 +25,11 @@ import uuid
 from dataclasses import dataclass
 from datetime import timedelta
 
+import hashlib
+
 import jwt
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.contrib.auth.hashers import check_password, make_password
 from django.db import transaction
 from django.utils import timezone
@@ -124,21 +130,45 @@ def verify_secret(account, code: str) -> SecretCheck:
         return SecretCheck(ok=False, remaining=MAX_SECRET_ATTEMPTS - row.failed_secret_attempts)
 
 
-LOGIN_FAILED_DETAIL = "Nom, prénom ou code secret incorrect."
+LOGIN_FAILED_DETAIL = "Identifiants incorrects."
+
+
+def unknown_identity_check(identity: str) -> SecretCheck:
+    """Échec pour une identité INCONNUE (nom ou code compteur), compté comme un vrai compte.
+
+    Sans cela, un nom inconnu ne serait jamais bloqué et trahirait qu'il n'existe pas.
+    Compteur dans le cache (Redis en production, partagé entre processus), 15 min.
+    """
+    key = "vse:unknown-login:" + hashlib.sha256(identity.encode()).hexdigest()[:32]
+    lock_seconds = int(SECRET_LOCK_DURATION.total_seconds())
+    try:
+        failures = cache.incr(key)
+    except ValueError:
+        cache.set(key, 1, lock_seconds)
+        failures = 1
+    if failures >= MAX_SECRET_ATTEMPTS:
+        if failures == MAX_SECRET_ATTEMPTS:
+            cache.touch(key, lock_seconds)  # le blocage dure 15 min à partir du 5e échec
+        return SecretCheck(ok=False, locked=True, remaining=0, retry_after=lock_seconds)
+    return SecretCheck(ok=False, remaining=MAX_SECRET_ATTEMPTS - failures)
 
 
 def secret_failure_payload(check: SecretCheck, context: str = "login") -> tuple[dict, int]:
-    """Réponse uniforme (corps, statut HTTP) pour un code refusé — connexion comme paiement."""
+    """Réponse (corps, statut HTTP) pour un code refusé.
+
+    Connexion : message neutre, sans nombre d'essais restants (il dirait que le compte
+    existe). Paiement (abonné déjà connecté) : le nombre d'essais restants reste affiché.
+    """
+    minutes = max(1, -(-check.retry_after // 60))
     if check.locked:
-        minutes = max(1, -(-check.retry_after // 60))
-        return ({"detail": f"Trop d'essais : compte verrouillé. Réessayez dans {minutes} min.",
+        return ({"detail": f"Trop d'essais. Réessayez dans {minutes} min.",
                  "code": "secret_locked", "retry_after": check.retry_after}, 423)
-    if check.not_set:
-        return ({"detail": "Ce compte n'est pas encore activé : créez votre code secret depuis « Créer mon compte ».",
-                 "code": "secret_not_set"}, 401)
+    if check.not_set and context != "login":
+        return ({"detail": "Ce compte n'a pas encore de code secret.", "code": "secret_not_set"}, 401)
+    if context == "login":
+        return ({"detail": LOGIN_FAILED_DETAIL, "code": "secret_invalid"}, 401)
     plural = "s" if check.remaining > 1 else ""
-    prefix = LOGIN_FAILED_DETAIL if context == "login" else "Code secret incorrect."
-    return ({"detail": f"{prefix} Il vous reste {check.remaining} essai{plural} "
+    return ({"detail": f"Code secret incorrect. Il vous reste {check.remaining} essai{plural} "
                        f"avant un blocage de {int(SECRET_LOCK_DURATION.total_seconds() // 60)} minutes.",
              "code": "secret_invalid", "remaining_attempts": check.remaining}, 401)
 
@@ -165,9 +195,10 @@ def authenticate_by_name(model, last_name: str, first_name: str, code: str):
     c'est le code secret qui désigne le bon compte (l'inscription refuse deux
     homonymes avec le même code). Retourne ``(compte | None, SecretCheck)``.
     """
-    candidates = list(model.objects.filter(name_key=name_key(last_name, first_name)).order_by("pk"))
+    key = name_key(last_name, first_name)
+    candidates = list(model.objects.filter(name_key=key).order_by("pk"))
     if not candidates:
-        return None, SecretCheck(ok=False, remaining=MAX_SECRET_ATTEMPTS)
+        return None, unknown_identity_check(f"{model.__name__}|{key}")
     # Un homonyme dont le code correspond l'emporte, sans pénaliser les autres.
     now = timezone.now()
     for account in candidates:
@@ -348,6 +379,21 @@ def issue_session_tokens(username: str, role: str, remember: bool = True, claims
     return access, refresh
 
 
+def issue_admin_session(user) -> tuple[str, str]:
+    """Personnel : jeton d'accès + refresh token (cookie HTTP-only de session, 12 h au plus)."""
+    return issue_session_tokens(user.username, ROLE_ADMIN, remember=False)
+
+
+def rotate_admin_refresh_token(token: str):
+    """Personnel : consomme le refresh token et renvoie (user, access, refresh)."""
+    payload = _consume_refresh(token, ROLE_ADMIN)
+    user = get_user_model().objects.filter(username=payload.get("sub", "")).first()
+    if user is None or not user.is_active or not user.is_staff:
+        raise SessionError("Session expirée ou révoquée : reconnectez-vous.")
+    access, refresh = issue_admin_session(user)
+    return user, access, refresh
+
+
 def issue_admin_token(user) -> str:
     """Jeton d'accès administrateur (8 h, sans refresh : l'administrateur se reconnecte)."""
     now = timezone.now()
@@ -424,6 +470,12 @@ def rotate_reseller_refresh_token(token: str):
         raise SessionError("Compte revendeur introuvable.")
     access, refresh = issue_reseller_tokens(reseller, remember)
     return reseller, access, refresh, remember
+
+
+def revoke_all_sessions(username: str) -> None:
+    """Code secret changé : toutes les sessions ouvertes du compte sont fermées."""
+    AuthSession.objects.filter(username=username, revoked_at__isnull=True).update(
+        revoked_at=timezone.now(), revoked_reason=AuthSession.REASON_LOGOUT)
 
 
 def revoke_refresh_token(token: str) -> None:

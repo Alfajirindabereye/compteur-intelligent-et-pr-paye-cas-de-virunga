@@ -1,7 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import { newIdempotencyKey } from "@/lib/relayCommands";
 
-const SUBSCRIBER_TOKEN_KEY = "virunga-subscriber-token";
+// Jetons d'accès : en MÉMOIRE de la page seulement (jamais localStorage ni sessionStorage,
+// lisibles par un script injecté). Une page rechargée en redemande un au serveur grâce au
+// cookie HTTP-only de session (vse_refresh, vse_admin_refresh).
+let subscriberAccessToken: string | null = null;
+let adminAccessToken: string | null = null;
+
+// Nettoyage des versions précédentes, qui rangeaient le jeton dans sessionStorage.
+try {
+  for (const key of ["virunga-subscriber-token", "virunga-admin-token", "virunga-reseller-token", "vse-cookie"])
+    sessionStorage.removeItem(key);
+  localStorage.removeItem("vse-user-info");
+} catch {
+  // Stockage indisponible : rien à nettoyer.
+}
 
 export type DjangoSnapshot = {
   mode: "DEMO" | "PERSISTED";
@@ -252,7 +265,7 @@ export function setRememberedIdentity(
 // Indice « une session a été ouverte sur ce navigateur » (aucun secret : le jeton reste
 // dans le cookie HTTP-only). Sans lui, la reconnexion automatique n'est pas tentée : un
 // visiteur qui ne s'est jamais connecté ne déclenche plus de requête 401 à chaque visite.
-export function hasSessionHint(key: "subscriber" | "reseller"): boolean {
+export function hasSessionHint(key: "subscriber" | "reseller" | "admin"): boolean {
   try {
     return localStorage.getItem(`vse-session-${key}`) === "1";
   } catch {
@@ -260,7 +273,7 @@ export function hasSessionHint(key: "subscriber" | "reseller"): boolean {
   }
 }
 
-export function setSessionHint(key: "subscriber" | "reseller", active: boolean) {
+export function setSessionHint(key: "subscriber" | "reseller" | "admin", active: boolean) {
   try {
     if (active) localStorage.setItem(`vse-session-${key}`, "1");
     else localStorage.removeItem(`vse-session-${key}`);
@@ -474,7 +487,7 @@ function toSession(
       meterCode: data.subscriber?.meter_code ?? "",
     },
   };
-  sessionStorage.setItem(SUBSCRIBER_TOKEN_KEY, session.accessToken);
+  subscriberAccessToken = session.accessToken;
   setSessionHint("subscriber", true);
   return session;
 }
@@ -608,12 +621,12 @@ export async function logoutSubscriber(): Promise<void> {
 }
 
 export function clearSubscriberSession() {
-  sessionStorage.removeItem(SUBSCRIBER_TOKEN_KEY);
+  subscriberAccessToken = null;
   setSessionHint("subscriber", false);
 }
 
 export function getSubscriberToken() {
-  return sessionStorage.getItem(SUBSCRIBER_TOKEN_KEY);
+  return subscriberAccessToken;
 }
 
 export async function requestRelayCommand(
@@ -1020,6 +1033,21 @@ export function useLocalNews() {
   return { data, error, isLoading };
 }
 
+/** Bouton proposé par l'assistant : il n'agit jamais lui-même, l'abonné clique. */
+export type AssistantAction = {
+  type: "RECHARGER" | "COUPER_COURANT" | "RETABLIR_COURANT" | "VOIR_ALERTES" | "VOIR_CONSOMMATION";
+  label: string;
+};
+export type AssistantReply = {
+  answer: string;
+  engine: "deepseek" | "rules";
+  sources?: string[];
+  actions?: AssistantAction[];
+  refused?: boolean;
+  /** Présent en mode secours (assistant en ligne indisponible). */
+  note?: string;
+};
+
 export async function askDjangoAssistant(
   question: string,
   accessToken?: string | null
@@ -1031,7 +1059,7 @@ export async function askDjangoAssistant(
     },
     body: JSON.stringify({ question }),
   });
-  return parseJson<{ answer: string }>(response);
+  return parseJson<AssistantReply>(response);
 }
 
 export async function initiatePayment(
@@ -1333,7 +1361,6 @@ export async function acknowledgeAlert(accessToken: string, alertId: number) {
 
 // --- Espace administrateur (compte Django is_staff) ---
 
-const ADMIN_TOKEN_KEY = "virunga-admin-token";
 
 export type AdminOverview = {
   totalMeters: number;
@@ -1351,25 +1378,85 @@ export type AdminOverview = {
 };
 
 export function getAdminToken() {
-  return sessionStorage.getItem(ADMIN_TOKEN_KEY);
+  return adminAccessToken;
 }
 
 export function clearAdminSession() {
-  sessionStorage.removeItem(ADMIN_TOKEN_KEY);
+  adminAccessToken = null;
+  setSessionHint("admin", false);
 }
 
-export async function loginAdmin(username: string, password: string) {
+export type StaffLoginResult = {
+  // Page où aller, décidée par le SERVEUR (personnel : /admin ; autre compte : /).
+  redirect: string;
+  access_token?: string;
+  admin?: { username: string };
+};
+
+// Connexion « Espace personnel ». Le serveur répond où aller : la page ne connaît jamais
+// l'adresse du back-office Django.
+export async function loginAdmin(
+  username: string,
+  password: string,
+  suivant = ""
+): Promise<StaffLoginResult> {
   const response = await fetch("/api/auth/admin/login/", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ username, password }),
+    credentials: "include",
+    body: JSON.stringify({ username, password, suivant }),
   });
-  const data = await parseJson<{
-    access_token: string;
-    admin: { username: string };
-  }>(response);
-  sessionStorage.setItem(ADMIN_TOKEN_KEY, data.access_token);
+  const data = await parseJson<StaffLoginResult>(response);
+  if (data.access_token) {
+    adminAccessToken = data.access_token;
+    setSessionHint("admin", true);
+  }
   return data;
+}
+
+// Page rechargée : nouveau jeton d'accès depuis le cookie HTTP-only de session.
+export async function refreshAdminSession(): Promise<string> {
+  const response = await fetch("/api/auth/admin/refresh/", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+  });
+  try {
+    const data = await parseJson<{ access_token: string }>(response);
+    adminAccessToken = data.access_token;
+    return data.access_token;
+  } catch (error) {
+    clearAdminSession();
+    throw error;
+  }
+}
+
+export async function logoutAdmin(): Promise<void> {
+  try {
+    await fetch("/api/auth/admin/logout/", { method: "POST", credentials: "include" });
+  } catch {
+    // Hors ligne : la session expire d'elle-même (cookie de session).
+  }
+  clearAdminSession();
+}
+
+// « Code oublié » : la réponse est la même que le compteur existe ou non.
+export async function requestCodeReset(meterCode: string): Promise<string> {
+  const response = await fetch("/api/auth/subscriber/code-oublie/", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ meter_code: meterCode }),
+  });
+  return (await parseJson<{ detail: string }>(response)).detail;
+}
+
+export async function resetSecretCode(token: string, secretCode: string): Promise<string> {
+  const response = await fetch("/api/auth/subscriber/nouveau-code/", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token, secret_code: secretCode }),
+  });
+  return (await parseJson<{ detail: string }>(response)).detail;
 }
 
 export async function getAdminOverview(accessToken: string) {

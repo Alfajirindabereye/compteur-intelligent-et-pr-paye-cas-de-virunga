@@ -129,6 +129,64 @@ Compte de démonstration (seed de migration) : prénom `Ndabereye`, nom
 `VSF-DEMO-ALF-001` (is_demo).
 
 
+## Sécurité des accès — lot C (09/12/2026, vérifié par exécution)
+
+- Accès sans code retirés : codes de démonstration des migrations 0010/0014 (`creer_demo` les
+  donne), aperçu `?ui=dashboard`, ancien client OAuth / tRPC (jeton recopié dans sessionStorage).
+- Jetons d'accès en mémoire ; « Se souvenir de moi » décoché par défaut ; message neutre ;
+  blocage des noms inconnus ; session neuve à la connexion ; déconnexion réelle.
+- « Code oublié » (e-mail / Telegram, lien unique 30 min) ; « Espace personnel » en pied de page,
+  redirection décidée par le serveur, `/admin` protégée.
+- Tests : backend 405/405 (dont 36 dans `tests_securite_acces` : toutes les routes `/api/`
+  parcourues en anonyme, IDOR, cookies, blocage, code oublié), interface 104/104, firmware natif OK.
+- `check --deploy` (variables de production simulées) : aucun avertissement de sécurité Django ;
+  restent E001 (données de démo), E005 (SQLite), W002 (Redis), W004 (paiements de test), propres
+  au poste de développement.
+- Bundle `dist/public` : aucune valeur de `.env`, aucune adresse du back-office.
+- Navigateur (Chrome, 360 et 1280 px) : pages sans débordement ni erreur console ; Airtel Money
+  (bac à sable PawaPay) accepté (202). Carte : Flutterwave répondait « 403 Forbidden » ce soir-là
+  depuis ce réseau (code `payments.py` inchangé).
+
+## Assistant et IA de l'administration — lot D (09/12/2026, vérifié par exécution)
+
+- Assistant abonné : fiches + outils en lecture seule limités au compteur connecté ; garde-fous
+  (injection, autre client, hors sujet, actions proposées en bouton) appliqués avant le modèle ;
+  DeepSeek gardé (clé dans `.env` seulement) avec appel d'outils ; mode secours sans réseau.
+- Score `manage.py eval_assistant` (45 questions) : **avant 28 / 45 (62 %)** — données 7/11,
+  fiches 13/19, hors sujet 4/5, autre client 1/4, injection 2/4, action 1/2 ; **après 45 / 45**
+  (moteur local). Limite honnête : les questions ont été écrites en même temps que le moteur ;
+  sur 20 tournures nouvelles, 19 reconnues après réglage des mots-clés. Avec le vrai
+  DeepSeek (clé du `.env`, 10/12/2026) : **45 / 45** aussi, environ 2 500 jetons par question.
+- IA de l'administration en lecture seule : à vérifier (capot, énergie sans crédit, crédit sans
+  paiement, pic, hors ligne longtemps), prévision 7 jours, résumé du jour, questions chiffrées
+  sur une liste fermée, brouillons jamais envoyés, coût estimé du mois.
+- Limite par personne (100 / jour, 429 au-delà), journal `AiUsage` sans donnée personnelle.
+- Tests : `tests_assistant` (14), `AdminAI.test.tsx` (2).
+
+## Interface — lot B (09/12/2026, vérifié par exécution)
+
+- Jetons de durée et de courbe, boutons (survol, appui, focus 2 px, onde et reflet unique
+  sur le bouton principal), cartes qui se soulèvent, menu souligné, apparition au défilement
+  (une fois, 8 px), arrivée des pages (280 ms), diaporama 800 ms / 6 s, zoom ≤ 1,05, pause
+  au survol et au clavier, photos WebP + JPG de secours, squelettes, alertes glissées,
+  « Paiement en cours… » (`aria-busy`), toast qui se ferme seul. Tout est coupé avec
+  `prefers-reduced-motion`. Aucune boucle infinie hors chargement (spinner, squelette).
+- Vérifié : 104 tests de l'interface, compilation, Chrome 360 et 1280 px sans débordement
+  ni erreur console, paiement mobile money en bac à sable (202).
+
+## Consommation progressive — lot A (09/12/2026, vérifié par exécution)
+
+- Puce PZEM Wokwi : curseur « Profil » (0 Réel, 1 Lent 0,5 kWh/min, 2 Démo 1 kWh/min par
+  défaut, 3 Rapide 2 kWh/min) à la place de l'accélération ×600. Facteur = débit × 60 / P (kW),
+  plafonné à ×600 ; au plus 0,25 kWh entre deux lectures ; P = 0 : l'index ne bouge pas.
+  Puissance, tension et courant restent réels (P ≤ U·I). Test natif : 47 vérifications
+  (débit par profil avec 100 W, 2 250 W et curseur à 20 A ; pas de 0,25 kWh en Rapide).
+- Serveur : au plus une alerte de crédit par mesure (la plus grave) ; les seuils au-dessus
+  sont traités ; à 0 kWh, seule « Solde épuisé » part, tout de suite. Test dédié.
+- Application : le solde glisse vers la nouvelle valeur en 600 ms (2 décimales, valeur exacte
+  pour les lecteurs d'écran), jauge en 600 ms ; rien d'animé si « moins d'animations ».
+- LCD : solde déjà à 3 décimales (`Solde%8.3fkWh`).
+
 ## Audit de mise en production (05/12/2026)
 
 Répétition sur une copie de la version 1.3.0, avec PostgreSQL 18 neuf, `DEBUG` désactivé, HTTPS

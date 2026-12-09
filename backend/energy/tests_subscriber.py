@@ -172,11 +172,17 @@ class SubscriberRegistrationApiTests(TestCase):
         self.assertEqual(subscriber.whatsapp_phone, "+243970000111")
 
     def test_remember_me_sets_a_30_day_cookie_otherwise_a_session_cookie(self):
-        remembered = self.register()
+        self.register()
+        remembered = APIClient().post("/api/auth/subscriber/login/", {**LOGIN, "remember": True}, format="json")
         self.assertEqual(remembered.cookies["vse_refresh"]["max-age"], 30 * 24 * 3600)
-        session_only = APIClient().post("/api/auth/subscriber/login/", {**LOGIN, "remember": False}, format="json")
+        self.assertTrue(remembered.cookies["vse_refresh"]["httponly"])
+        self.assertEqual(remembered.cookies["vse_refresh"]["samesite"], "Lax")
+        # Case décochée par défaut : cookie de session (effacé à la fermeture du navigateur).
+        session_only = APIClient().post("/api/auth/subscriber/login/", LOGIN, format="json")
         self.assertEqual(session_only.status_code, 200)
+        self.assertFalse(session_only.data["remember"])
         self.assertEqual(session_only.cookies["vse_refresh"]["max-age"], "")
+        self.assertEqual(session_only.cookies["vse_refresh"]["expires"], "")
         # La rotation conserve le choix de l'abonné.
         client = APIClient()
         client.cookies["vse_refresh"] = session_only.cookies["vse_refresh"].value
@@ -206,7 +212,8 @@ class SubscriberRegistrationApiTests(TestCase):
                                   last_name="Alfajiri", email="", whatsapp_phone="")
         refused = APIClient().post("/api/auth/subscriber/login/", LOGIN, format="json")
         self.assertEqual(refused.status_code, 401)
-        self.assertEqual(refused.data["code"], "secret_not_set")
+        # Message neutre : il ne dit pas que ce profil existe sans code.
+        self.assertEqual(refused.data["detail"], "Identifiants incorrects.")
         # La création du compte ACTIVE ce profil (pas de 409, pas de doublon).
         self.assertEqual(self.register().status_code, 201)
         self.assertEqual(Subscriber.objects.filter(meter=self.meter).count(), 1)

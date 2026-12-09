@@ -17,7 +17,8 @@ from django.utils import timezone
 
 from .consumption import daily_series, hourly_readings, hourly_series, weekly_consumption_breakdown
 from .models import NewsArticle, NotificationLog, Telemetry
-from .services import _average_daily_kwh, _consumption_last_24h, _peak_hour, consumption_between
+from .assistant import _average_daily_kwh, _peak_hour
+from .services import _consumption_last_24h, consumption_between
 from .tests_api import ApiTestBase
 
 

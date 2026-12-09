@@ -5,31 +5,46 @@ protocole que le vrai boîtier. On achète une **toute petite recharge (500 FC =
 allume les grosses charges, et le jury voit en quelques minutes les alertes 15 / 10 / 5 / 3 / 1 %,
 la coupure à 0 kWh, puis le rétablissement après une nouvelle recharge.
 
-## Accélérer la consommation (curseur de la puce PZEM)
+## Profil de consommation (curseur de la puce PZEM)
 
-Wokwi tourne à environ **8 % de la vitesse réelle** : 1 seconde simulée ≈ 12 secondes réelles.
-Pour voir les alertes sans attendre, cliquer sur la puce PZEM et régler **« Accélération de la
-consommation (x) »** (1 à 3 600 ; **×60 par défaut** dans `diagram.json`). Seul l'index d'énergie
-avance plus vite : la puissance affichée reste celle des appareils (P = U·I, exigé par le serveur).
-×1 = temps réel, comme le vrai PZEM.
+Cliquer sur la puce PZEM et régler **« Profil »** (**2 = Démo par défaut** dans `diagram.json`) :
 
-Durée réelle ≈ kWh × 3 600 000 ÷ (watts × x) × 12 secondes. Exemples :
+| Profil | Débit (temps simulé) | Usage |
+|---|---|---|
+| 0 Réel | puissance réelle des appareils, comme le vrai PZEM | vérification technique |
+| 1 Lent | 0,5 kWh par minute | petite recharge (500 FC), alertes bien séparées |
+| 2 Démo | 1 kWh par minute | recharge de 5 à 20 kWh |
+| 3 Rapide | 2 kWh par minute | démonstration très courte |
 
-| Crédit | Charges | x | Coupure après (temps réel, environ) |
+Seul l'index d'énergie va plus vite ; la puissance, la tension et le courant affichés restent ceux
+des appareils (P ≤ U·I, exigé par le serveur). En profil accéléré, le débit **ne dépend plus** des
+appareils allumés ni du curseur « Charge supplémentaire » : le solde descend régulièrement, sans
+chute brutale (au plus 0,25 kWh par mesure). Aucun appareil allumé : rien ne s'use.
+
+Le serveur envoie **au plus une alerte de crédit par mesure** : si une mesure franchit plusieurs
+seuils, seule la plus grave part (les seuils au-dessus sont considérés comme traités). L'alerte de
+coupure (« Solde épuisé ») part toujours tout de suite.
+
+Durées en **temps simulé** (une mesure toutes les 5 s simulées). Wokwi tourne souvent plus
+lentement que le temps réel : la vitesse est affichée en haut de la simulation (par exemple
+« 50 % » = durées doublées).
+
+| Recharge | Lent | Démo | Rapide |
 |---|---|---|---|
-| 500 FC (0,8 kWh) | Ampoule + télévision (250 W) | 240 | 10 min |
-| 500 FC (0,8 kWh) | Fer seul (2 000 W) | 60 | 5 min |
-| 20 kWh | Fer seul (2 000 W) | 3 600 | 2 min |
-| 20 kWh | Ampoule + télévision (250 W) | 3 600 | 17 min |
+| 500 FC (0,8 kWh) | 1 min 36 | 48 s | 24 s |
+| 5 kWh | 10 min | 5 min | 2 min 30 |
+| 10 kWh | 20 min | 10 min | 5 min |
+| 20 kWh | 40 min | 20 min | 10 min |
 
-Plus c'est rapide, plus les seuils proches tombent dans la même mesure : les alertes sont quand
-même toutes créées et envoyées, mais ensemble.
+Écart entre deux alertes en Démo : 5 kWh → 15 s, 15 s, 6 s, 6 s ; 10 kWh → 30 s, 30 s, 12 s,
+12 s ; 20 kWh → 60 s, 60 s, 24 s, 24 s. Quand l'écart est plus court qu'une mesure (petite
+recharge en Démo ou Rapide), une alerte arrive à la mesure suivante et un seuil peut être sauté :
+pour montrer les cinq alertes avec 500 FC, choisir le profil **Lent**, ou recharger 5 kWh en Démo.
 
-## Durées (en temps simulé, accélération ×1)
+## Durées (en temps simulé, profil 0 Réel)
 
 Tarif : 625 FC/kWh (40 kWh = 25 000 FC = 10 US$), donc 500 FC = **0,800 kWh**. Une mesure toutes les 5 secondes simulées,
-envoyée aussitôt. Diviser les durées par l'accélération choisie, puis multiplier par 12 environ
-pour le temps réel dans Wokwi.
+envoyée aussitôt. En profil Réel, la puissance des appareils compte (tableau ci-dessous).
 
 | Charges allumées | Puissance | 15 % | 10 % | 5 % | 3 % | 1 % | **Coupure** |
 |---|---|---|---|---|---|---|---|
@@ -38,11 +53,11 @@ pour le temps réel dans Wokwi.
 | Fer seul | 2 000 W | 20 min 24 | 21 min 36 | 22 min 48 | 23 min 17 | 23 min 46 | **24 min 00** |
 
 Durées comptées depuis l'arrivée de la recharge sur le compteur. Chaque alerte arrive au plus
-5 s après le seuil (rythme des mesures) ; avec toutes les charges, deux seuils proches (3 % et
-1 %) peuvent arriver dans la même mesure : les deux alertes sont quand même créées et envoyées.
+5 s après le seuil (rythme des mesures) ; si deux seuils proches (3 % et 1 %) tombent dans la
+même mesure, seule l'alerte la plus grave (1 %) part.
 Au-dessus de 5 000 W, l'alerte « Surconsommation » s'ajoute.
 
-**Démonstration complète avec toutes les charges : environ 10 minutes simulées (accélération ×1) ; régler l'accélération pour l'adapter au temps disponible.**
+**Démonstration complète avec toutes les charges : environ 10 minutes simulées en profil Réel ; les profils Lent, Démo et Rapide raccourcissent la descente (tableau plus haut).**
 
 - 15 s : premier achat de 500 FC, crédit reçu par le compteur.
 - 10 s : mise en route des appareils.
@@ -98,13 +113,13 @@ Au-dessus de 5 000 W, l'alerte « Surconsommation » s'ajoute.
 3. **Allumer** l'ampoule, la télévision et le fer (interrupteurs : leurs LED s'allument), puis
    cliquer sur la puce PZEM et pousser **« Charge supplémentaire »** à **20 A**. L'écran affiche
    ≈ 6 650 W ; l'application montre la puissance en direct.
-4. **Commenter la descente** (≈ 6 min à ×1) : la courbe et le solde baissent en direct.
-5. **Alertes** de 6 min 08 à 7 min 09 (à ×1) : 15 %, 10 %, 5 %, 3 %, 1 %. À chacune :
+4. **Commenter la descente** (≈ 6 min en profil Réel, ≈ 1 min 30 en Lent) : la courbe et le solde baissent en direct.
+5. **Alertes** de 6 min 08 à 7 min 09 (profil Réel) : 15 %, 10 %, 5 %, 3 %, 1 %, une par mesure au plus. À chacune :
    - dans l'application, une nouvelle alerte ; elle est aussi envoyée par WhatsApp / e-mail si
      les prestataires sont configurés (journal : `/api/admin/notifications/`) ;
    - sur le compteur, `Credit a 10%` / `Rechargez vite` et 3 bips ; la LED rouge clignote
      sous 15 %.
-6. **Coupure** à 7 min 13 (à ×1) :
+6. **Coupure** à 7 min 13 (profil Réel) :
    - le compteur affiche `Credit epuise` / `Courant coupe` ;
    - le relais s'ouvre, la LED rouge est fixe et les LED des appareils s'éteignent ;
    - l'application montre un solde de 0 kWh, le courant coupé et l'alerte « Solde épuisé ».

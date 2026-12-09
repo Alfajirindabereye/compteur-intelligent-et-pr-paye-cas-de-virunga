@@ -14,7 +14,7 @@
     { "type": "wokwi-resistor", "id": "r_rouge", "top": 140, "left": -190, "rotate": 90, "attrs": { "value": "220" } },
     { "type": "wokwi-slide-switch", "id": "capot", "top": -20, "left": -230, "attrs": {} },
 
-    { "type": "chip-pzem-004t", "id": "pzem", "top": 380, "left": -60, "attrs": { "acceleration": "600" } },
+    { "type": "chip-pzem-004t", "id": "pzem", "top": 380, "left": -60, "attrs": { "profil": "2" } },
 
     { "type": "wokwi-slide-switch", "id": "inter_lampe", "top": 520, "left": -240, "attrs": {} },
     { "type": "wokwi-led", "id": "led_lampe", "top": 440, "left": -240, "attrs": { "color": "yellow", "label": "Ampoule 100 W" } },

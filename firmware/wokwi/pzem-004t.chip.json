@@ -24,11 +24,11 @@
       "step": 0.5
     },
     {
-      "id": "acceleration",
-      "label": "Accélération de la consommation (x)",
+      "id": "profil",
+      "label": "Profil : 0 réel · 1 lent · 2 démo · 3 rapide",
       "type": "range",
-      "min": 1,
-      "max": 3600,
+      "min": 0,
+      "max": 3,
       "step": 1
     }
   ]

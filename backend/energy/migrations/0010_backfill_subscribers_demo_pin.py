@@ -4,14 +4,12 @@
    reçoit un profil ``Subscriber`` : c'est désormais la seule source de vérité
    du profil et le porteur du PIN haché. Sans PIN, le compte est « non activé »
    et l'abonné l'active via l'inscription.
-2. Le compte de démonstration ALFAJIRI (compteur VSF-DEMO-ALF-001) reçoit le
-   PIN de démonstration 1234, stocké HACHÉ (PBKDF2), jamais en clair.
-"""
-from django.contrib.auth.hashers import make_password
-from django.db import migrations
 
-DEMO_METER_CODE = "16985283257989916672"
-DEMO_PIN = "1234"
+Révision du 9 décembre 2026 (sécurité) : le PIN de démonstration n'est plus écrit ici
+(il ouvrait le compte de démonstration à quiconque le connaissait). Les codes de
+démonstration se donnent avec ``manage.py creer_demo``. Les bases déjà migrées ne changent pas.
+"""
+from django.db import migrations
 
 
 def backfill(apps, schema_editor):
@@ -33,7 +31,6 @@ def backfill(apps, schema_editor):
             sector=meter.sector,
             territory=meter.sector.territory if meter.sector_id else "",
         )
-    Subscriber.objects.filter(meter_code=DEMO_METER_CODE, pin_hash="").update(pin_hash=make_password(DEMO_PIN))
 
 
 def noop(apps, schema_editor):

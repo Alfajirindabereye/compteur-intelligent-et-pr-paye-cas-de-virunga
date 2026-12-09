@@ -74,8 +74,8 @@ def login_secret_field():
     # comparé à l'empreinte (les anciens PIN restent donc valables).
     return serializers.CharField(min_length=4, max_length=64, trim_whitespace=False,
                                  error_messages={**SECRET_FIELD_ERRORS,
-                                                 "min_length": "Code secret incorrect.",
-                                                 "max_length": "Code secret incorrect."})
+                                                 "min_length": "Identifiants incorrects.",
+                                                 "max_length": "Identifiants incorrects."})
 
 
 def phone_field(required=True, label="Le numéro WhatsApp"):
@@ -105,7 +105,8 @@ class NamedLoginSerializer(serializers.Serializer):
     last_name = optional_text(80)
     first_name = optional_text(80)
     secret_code = login_secret_field()
-    remember = serializers.BooleanField(required=False, default=True)
+    # « Se souvenir de moi » : décoché par défaut (cookie de session, fermé avec le navigateur).
+    remember = serializers.BooleanField(required=False, default=False)
 
     def validate(self, attrs):
         if len(attrs.get("last_name", "")) < 2 or len(attrs.get("first_name", "")) < 2:
@@ -167,7 +168,8 @@ class SubscriberRegisterSerializer(IdentitySerializer):
     phone_2 = phone_field(label="Le numéro WhatsApp du 2e responsable")
     responsible_2_name = optional_text(120)
     email = serializers.EmailField(required=False, allow_blank=True, default="")
-    remember = serializers.BooleanField(required=False, default=True)
+    # « Se souvenir de moi » : décoché par défaut (cookie de session, fermé avec le navigateur).
+    remember = serializers.BooleanField(required=False, default=False)
 
     def validate_phone(self, value):
         return _check_phone(value)
@@ -234,7 +236,8 @@ class ResellerRegisterSerializer(IdentitySerializer):
     latitude = serializers.FloatField(min_value=-90, max_value=90, required=False, allow_null=True)
     longitude = serializers.FloatField(min_value=-180, max_value=180, required=False, allow_null=True)
     location_photo = serializers.FileField(required=False, allow_null=True)
-    remember = serializers.BooleanField(required=False, default=True)
+    # « Se souvenir de moi » : décoché par défaut (cookie de session, fermé avec le navigateur).
+    remember = serializers.BooleanField(required=False, default=False)
 
     def validate_phone(self, value):
         return _check_phone(value)
@@ -284,6 +287,19 @@ class ResellerReviewSerializer(serializers.Serializer):
 class AdminLoginSerializer(serializers.Serializer):
     username = serializers.CharField(max_length=150)
     password = serializers.CharField(max_length=128, trim_whitespace=False)
+    # Page demandée avant la connexion (« ramener l'utilisateur ») : chemin du site seulement,
+    # vérifié par le serveur (jamais une adresse extérieure).
+    suivant = serializers.CharField(max_length=200, required=False, allow_blank=True, default="")
+
+
+class CodeForgotSerializer(serializers.Serializer):
+    meter_code = serializers.RegexField(r"^\d{20}$", error_messages={
+        "invalid": "Le code compteur doit contenir exactement 20 chiffres."})
+
+
+class CodeResetSerializer(serializers.Serializer):
+    token = serializers.CharField(max_length=400)
+    secret_code = serializers.CharField(min_length=8, max_length=8, trim_whitespace=False, error_messages=SECRET_FIELD_ERRORS)
 
 
 class SubscriberProfileSerializer(serializers.Serializer):

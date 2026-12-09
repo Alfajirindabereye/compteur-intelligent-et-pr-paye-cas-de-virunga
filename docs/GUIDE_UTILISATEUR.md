@@ -28,14 +28,23 @@ une icône et un texte l'accompagnent (ex. « Coupé », « Crédit bas »).
 
 ### Se connecter
 
-**Espace Abonné** → nom, prénom et code secret. « Rester connecté » garde la session 30 jours
-sur cet appareil ; le décocher sur un téléphone partagé. Après **5 codes faux**, le compte
-est bloqué 15 minutes.
+**Espace Abonné** → nom, prénom et code secret. La case « Se souvenir de moi » est **décochée**
+par défaut : la session se ferme avec le navigateur. Cochée, elle dure 30 jours sur cet
+appareil (à laisser décochée sur un téléphone partagé). En cas d'erreur, le message est
+toujours « Identifiants incorrects. ». Après **5 essais faux**, le compte est bloqué 15 minutes.
 
 L'accueil est public (abonnés, revendeurs, visiteurs) : il ne montre aucune donnée de compteur.
-Même avec « Rester connecté », l'espace abonné ne s'ouvre qu'en cliquant sur **Espace Abonné**.
+Même avec « Se souvenir de moi », l'espace abonné ne s'ouvre qu'en cliquant sur **Espace Abonné**.
 
-Code oublié : se présenter en agence avec une pièce d'identité.
+**Code oublié ?** (sous le bouton « Se connecter ») : saisir le code du compteur (20 chiffres).
+Si une adresse e-mail ou un compte Telegram est lié au compteur, un lien y arrive ; il sert
+une seule fois et reste valable 30 minutes. Il permet de choisir un nouveau code (8 caractères :
+lettres, chiffres, un signe) ; toutes les sessions ouvertes sont alors fermées. Sans e-mail ni
+Telegram : contacter un agent ou son revendeur (pièce d'identité).
+
+**Espace personnel** (personnel de la plateforme) : petit lien gris en bas de la page d'accueil,
+après « Projet académique… ». Il ouvre `/connexion?espace=personnel` (identifiant + mot de passe) ;
+le serveur envoie ensuite le personnel vers l'administration, les autres comptes vers l'accueil.
 
 ### Le tableau de bord
 
@@ -87,7 +96,8 @@ double. L'historique des recharges affiche le montant payé, en FC ou en US$.
 
 Une alerte part (tableau de bord, WhatsApp, e-mail selon vos choix) quand le crédit descend
 à **15 %, 10 %, 5 %, 3 % puis 1 %** de la dernière recharge, si le compteur ne communique
-plus, ou en cas de consommation anormale. Le courant est coupé automatiquement à 0 kWh et
+plus, ou en cas de consommation anormale. Une seule alerte de crédit part par mesure : si le
+crédit chute de plusieurs seuils d'un coup, vous recevez seulement la plus importante. Le courant est coupé automatiquement à 0 kWh et
 rétabli après la recharge suivante.
 
 **Telegram (gratuit)** : dans Paramètres, touchez « Relier Telegram (gratuit) », puis
@@ -155,12 +165,24 @@ trouve à l'adresse réglée par `ADMIN_URL_PATH` (défaut `/gestion/`, voir
 | --- | --- |
 | Superviser compteurs, alertes, communications | `/admin`, tableau de bord |
 | Vérifier un revendeur (document, photo, GPS) puis approuver ou refuser | `/admin` → Revendeurs (les dossiers en attente sont en tête) |
+| Voir ce qu'il faut vérifier (capot ouvert, énergie sans crédit, crédit sans paiement, pic, compteur muet), le résumé du jour, la prévision sur 7 jours, poser une question chiffrée, préparer un brouillon de message, suivre le coût de l'IA | `/admin` → « Aide à la décision (IA, lecture seule) ». L'IA ne coupe rien et n'envoie rien : le brouillon se copie et s'envoie à la main. |
 | Publier un avis de coupure ou de maintenance | `/admin` → avis : saisir les faits, « Rédiger l'avis avec l'agent IA », relire, choisir le secteur, « Valider et publier » |
 | Suivre les envois e-mail / SMS / WhatsApp | back-office (`ADMIN_URL_PATH`) → Notification logs (lecture seule) |
 | Données de référence (secteurs, actualités, plans d'énergie) | back-office Django (`ADMIN_URL_PATH`, défaut `/gestion/`) |
 
 Le solde d'un compteur ne se modifie jamais à la main : toute énergie entre par une recharge
 tracée (paiement, revendeur ou token manuel).
+
+### L'assistant (abonné)
+
+Dans le tableau de bord, « Assistant IA » répond sur **votre** compteur : solde, consommation
+(aujourd'hui, 24 h, 7 jours), alertes, paiements, jours restants, facture, et sur les
+questions courantes (recharger par M-Pesa, Airtel Money, Orange Money ou carte, codes à 20
+chiffres, alertes, coupure, tarifs, panne). Il ne recharge, ne coupe et ne modifie rien : il
+propose un bouton (« Recharger », « Couper le courant »…) et c'est vous qui cliquez. Il refuse
+les sujets sans rapport avec l'énergie et ne parle jamais d'un autre client. Sans connexion au
+service en ligne, il répond depuis ses fiches avec la mention « Mode secours ». Limite : 100
+questions par jour.
 
 ## 4. Questions fréquentes
 
