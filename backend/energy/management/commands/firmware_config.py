@@ -80,7 +80,7 @@ class Command(BaseCommand):
         with transaction.atomic():
             meter = Meter.objects.select_for_update().filter(meter_id=options["meter"]).first()
             if meter is None:
-                raise CommandError(f"Compteur inconnu : {options['meter']} (créez-le d'abord dans /gestion/).")
+                raise CommandError(f"Compteur inconnu : {options['meter']} (créez-le d'abord dans le back-office).")
             created = not meter.hmac_secret
             if created:
                 meter.hmac_secret = secrets.token_urlsafe(KEY_BYTES)

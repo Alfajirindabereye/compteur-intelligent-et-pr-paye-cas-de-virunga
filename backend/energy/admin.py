@@ -1,4 +1,4 @@
-"""Back-office d'exploitation (``/gestion/``), réservé aux comptes ``is_staff``.
+"""Back-office d'exploitation (``ADMIN_URL_PATH``, défaut ``/gestion/``), réservé aux comptes ``is_staff``.
 
 Règles :
 - RÉFÉRENTIELS modifiables : secteurs, compteurs (installation), coordonnées des
@@ -16,6 +16,7 @@ les vérifie avant l'enregistrement et affiche un message clair.
 """
 from django import forms
 from django.contrib import admin, messages
+from django.contrib.admin.forms import AdminAuthenticationForm
 from django.utils import timezone
 
 from .accounts import sync_meter_identity
@@ -23,9 +24,29 @@ from .models import (Alert, AuthSession, BudgetSetting, Broadcast, EnergyPlan, M
                      NotificationLog, PaymentEvent, Recharge, RelayCommand, RelayCommandEvent, Reseller, ResellerSale, Sector, Subscriber,
                      Telemetry)
 
-admin.site.site_header = "Virunga Smart Energy — gestion"
-admin.site.site_title = "VSE gestion"
+# Intitulés neutres : la page de connexion ne décrit ni l'outil ni son contenu.
+admin.site.site_header = "Virunga Smart Energy"
+admin.site.site_title = "Virunga Smart Energy"
 admin.site.index_title = "Référentiels et historiques"
+
+
+class NeutralAdminLoginForm(AdminAuthenticationForm):
+    """Connexion au back-office : un seul message, quelle que soit la cause de l'échec
+    (mot de passe faux, compte inconnu, non administrateur, inactif ou bloqué après
+    5 essais par ``LockoutModelBackend``), pour ne rien révéler des comptes."""
+
+    error_messages = {
+        **AdminAuthenticationForm.error_messages,
+        "invalid_login": "Identifiants incorrects.",
+        "inactive": "Identifiants incorrects.",
+    }
+
+    def confirm_login_allowed(self, user):
+        if not user.is_active or not user.is_staff:
+            raise forms.ValidationError(self.error_messages["invalid_login"], code="invalid_login")
+
+
+admin.site.login_form = NeutralAdminLoginForm
 
 
 class HistoryAdmin(admin.ModelAdmin):

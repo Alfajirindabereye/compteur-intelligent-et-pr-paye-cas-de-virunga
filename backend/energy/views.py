@@ -463,13 +463,14 @@ class AdminLoginView(APIView):
         serializer.is_valid(raise_exception=True)
         username = serializer.validated_data["username"]
         if admin_lock_remaining(username) == 0:
-            response = Response({"detail": "Trop d'essais : compte bloqué 15 minutes."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+            # Message neutre : il ne dit pas si le compte existe.
+            response = Response({"detail": "Trop d'essais. Réessayez dans 15 minutes."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
             response["Retry-After"] = str(ADMIN_LOCK_SECONDS)
             return response
         user = authenticate(request, username=username, password=serializer.validated_data["password"])
         # Même réponse pour un mot de passe faux et un compte non administrateur.
         if user is None or not user.is_staff:
-            return Response({"detail": "Identifiants administrateur invalides."}, status=status.HTTP_401_UNAUTHORIZED)
+            return Response({"detail": "Identifiants incorrects."}, status=status.HTTP_401_UNAUTHORIZED)
         return Response({
             "access_token": issue_admin_token(user),
             "token_type": "Bearer",

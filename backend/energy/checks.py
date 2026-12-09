@@ -108,7 +108,7 @@ def production_infrastructure(app_configs, **kwargs):
             hint="VSE_DOMAIN=compteur.exemple.cd dans le fichier .env à la racine (docker-compose).", id="energy.E006"))
     elif getattr(settings, "HTTPS", False) and not settings.CSRF_TRUSTED_ORIGINS:
         problems.append(CheckWarning(
-            "DJANGO_CSRF_TRUSTED_ORIGINS est vide : la connexion au back-office /gestion/ sera refusée en HTTPS.",
+            "DJANGO_CSRF_TRUSTED_ORIGINS est vide : la connexion au back-office (ADMIN_URL_PATH) sera refusée en HTTPS.",
             hint=f"DJANGO_CSRF_TRUSTED_ORIGINS=https://{domains[0]}", id="energy.W003"))
     # Seuls les moyens de paiement CONFIGURÉS sont jugés : sans clé, un fournisseur est
     # simplement désactivé (503), ce n'est pas un « mode test ».

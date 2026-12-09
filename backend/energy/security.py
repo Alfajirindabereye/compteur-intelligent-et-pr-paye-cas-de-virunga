@@ -10,12 +10,14 @@
 2. ``SecurityHeadersMiddleware`` : Content-Security-Policy (aucun script étranger ni
    en ligne ne peut s'exécuter, ce qui neutralise une injection XSS éventuelle),
    Permissions-Policy, et aucune mise en cache des réponses de l'API (données
-   personnelles, jetons).
+   personnelles, jetons). Les espaces d'administration (``/admin`` React, back-office
+   ``ADMIN_URL_PATH``) et l'API portent ``X-Robots-Tag: noindex, nofollow``.
 """
 from __future__ import annotations
 
 import hashlib
 
+from django.conf import settings
 from django.contrib.auth.backends import ModelBackend
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
@@ -100,4 +102,16 @@ class SecurityHeadersMiddleware:
         response.headers.setdefault("Permissions-Policy", PERMISSIONS_POLICY)
         if path.startswith("/api/") and "Cache-Control" not in response.headers:
             response.headers["Cache-Control"] = "no-store"
+        if is_private_path(path):
+            response.headers["X-Robots-Tag"] = "noindex, nofollow"
         return response
+
+
+def is_private_path(path: str) -> bool:
+    """Espaces jamais indexés : API, administration React, back-office Django."""
+    return (
+        path.startswith("/api/")
+        or path == "/admin"
+        or path.startswith("/admin/")
+        or path.startswith(f"/{settings.ADMIN_URL_PATH}")
+    )

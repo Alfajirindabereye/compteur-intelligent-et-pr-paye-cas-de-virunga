@@ -82,8 +82,27 @@ SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "same-origin"
 X_FRAME_OPTIONS = "DENY"
 
-# --- Back-office /gestion/ (seul usage des sessions Django) ---
-SESSION_COOKIE_AGE = 8 * 3600           # comme le jeton administrateur de l'API
+# --- Back-office Django (seul usage des sessions Django) ---
+# Adresse du back-office, tapée à la main (aucun lien ne la publie). Défaut « gestion/ ».
+# En production, choisir un chemin propre à l'installation : ADMIN_URL_PATH=/<chemin>/ .
+def _admin_url_path(raw):
+    import re
+    value = (raw or "").strip().strip("/")
+    if not value:
+        return "gestion/"
+    if not re.fullmatch(r"[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*", value):
+        raise ImproperlyConfigured("ADMIN_URL_PATH : lettres, chiffres, « - », « _ » et « / » seulement.")
+    if value.split("/")[0].lower() in {"api", "ws", "static", "admin", "revendeur", "robots.txt", "sitemap.xml"}:
+        raise ImproperlyConfigured(f"ADMIN_URL_PATH « {value} » est réservé par l'application.")
+    return f"{value}/"
+
+
+ADMIN_URL_PATH = _admin_url_path(os.getenv("ADMIN_URL_PATH"))
+# Déconnexion après inactivité : la session expire 30 min après la DERNIÈRE requête
+# (SESSION_SAVE_EVERY_REQUEST la prolonge à chaque page ouverte), et à la fermeture du navigateur.
+ADMIN_IDLE_SECONDS = int(os.getenv("ADMIN_IDLE_SECONDS", str(30 * 60)))
+SESSION_COOKIE_AGE = ADMIN_IDLE_SECONDS
+SESSION_SAVE_EVERY_REQUEST = True
 SESSION_EXPIRE_AT_BROWSER_CLOSE = True
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Lax"

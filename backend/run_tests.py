@@ -27,7 +27,7 @@ ROOT = BACKEND.parent
 CATEGORIES = {
     "unitaires": ["energy.tests", "energy.tests_performance"],
     "api": ["energy.tests_api", "energy.tests_subscriber", "energy.tests_reseller", "energy.tests_broadcast",
-            "energy.tests_hardening"],
+            "energy.tests_hardening", "energy.tests_admin_access"],
     "integration": ["energy.tests_payments", "energy.tests_payment_messages", "energy.tests_keypad_token", "energy.tests_notifications", "energy.tests_database",
                     "energy.tests_device_http"],
     "appareils": ["energy.tests_iot", "energy.tests_store_forward", "energy.tests_device_http", "energy.tests_relay_commands"],

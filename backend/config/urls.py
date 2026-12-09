@@ -1,8 +1,9 @@
+import re
 from pathlib import Path
 
 from django.conf import settings
 from django.contrib import admin
-from django.http import FileResponse, Http404
+from django.http import FileResponse, Http404, HttpResponse
 from django.urls import include, path, re_path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 from rest_framework.routers import DefaultRouter
@@ -65,6 +66,24 @@ router.register("energy-plans", EnergyPlanViewSet, basename="energy-plan")
 router.register("news", NewsViewSet, basename="news")
 
 
+# Pages publiques proposées aux moteurs de recherche. Les espaces d'administration
+# n'y figurent volontairement pas : ni dans le plan du site, ni dans robots.txt (y écrire
+# leur adresse la révélerait). Ils sont protégés par l'en-tête « X-Robots-Tag: noindex,
+# nofollow » (energy.security.SecurityHeadersMiddleware).
+PUBLIC_PAGES = ("/", "/revendeur")
+
+
+def robots_txt(request):
+    lines = ["User-agent: *", "Disallow: /api/", "Disallow: /ws/", f"Sitemap: {request.build_absolute_uri('/sitemap.xml')}"]
+    return HttpResponse("\n".join(lines) + "\n", content_type="text/plain; charset=utf-8")
+
+
+def sitemap_xml(request):
+    urls = "".join(f"<url><loc>{request.build_absolute_uri(page)}</loc></url>" for page in PUBLIC_PAGES)
+    body = f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>\n'
+    return HttpResponse(body, content_type="application/xml; charset=utf-8")
+
+
 def frontend_file(request, file_name="index.html"):
     root = (Path(settings.BASE_DIR).parent / "dist" / "public").resolve()
     target = (root / file_name).resolve()
@@ -122,9 +141,12 @@ urlpatterns = [
     path("api/admin/resellers/<int:reseller_id>/files/<str:kind>/", AdminResellerFileView.as_view(), name="admin-reseller-file"),
     path("api/receipts/<int:recharge_id>/", ReceiptView.as_view(), name="receipt"),
     path("api/", include(router.urls)),
-    # Back-office d'exploitation Django (comptes is_staff). « /admin » reste l'espace React.
-    path("gestion/", admin.site.urls),
-    re_path(r"^(?!api/|ws/|gestion/|static/)(?P<file_name>.*)$", frontend_file, name="frontend"),
+    path("robots.txt", robots_txt, name="robots-txt"),
+    path("sitemap.xml", sitemap_xml, name="sitemap-xml"),
+    # Back-office d'exploitation Django (comptes is_staff), adresse réglable : ADMIN_URL_PATH
+    # (défaut « gestion/ »). « /admin » reste l'espace React.
+    path(settings.ADMIN_URL_PATH, admin.site.urls),
+    re_path(rf"^(?!api/|ws/|{re.escape(settings.ADMIN_URL_PATH)}|static/)(?P<file_name>.*)$", frontend_file, name="frontend"),
 ]
 
 # Route d'API inconnue ou erreur hors DRF : réponse JSON (et non une page HTML).
