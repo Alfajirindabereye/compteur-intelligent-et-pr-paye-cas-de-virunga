@@ -347,6 +347,11 @@ class CodeResetTests(TestCase):
 
     def setUp(self):
         cache.clear()
+        # E-mail déclaré configuré : le test ne dépend pas du .env du poste (la CI n'a pas de SMTP).
+        channels = patch("energy.notifications.configured_channels",
+                         return_value={"email": True, "sms": False, "whatsapp": False, "telegram": False})
+        channels.start()
+        self.addCleanup(channels.stop)
         sector = Sector.objects.create(name="Goma — Karisimbi", territory="Goma")
         Meter.objects.create(meter_id="VSF-RST-1", sector=sector, subscriber_code="60000000000000000006")
         _register(APIClient(), "60000000000000000006", "Akilimali", "Abc#1234", email="neema@example.com")
