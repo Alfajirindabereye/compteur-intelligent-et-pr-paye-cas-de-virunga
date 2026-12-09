@@ -7,6 +7,7 @@ import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import Home from "./pages/Home";
 import Admin from "./pages/Admin";
+import Connexion from "./pages/Connexion";
 import Reseller from "./pages/Reseller";
 
 function Router() {
@@ -15,6 +16,7 @@ function Router() {
     <Switch>
       <Route path={"/"} component={Home} />
       <Route path={"/admin"} component={Admin} />
+      <Route path={"/connexion"} component={Connexion} />
       <Route path={"/revendeur"} component={Reseller} />
       <Route path={"/404"} component={NotFound} />
       {/* Final fallback route */}

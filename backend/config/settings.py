@@ -323,6 +323,8 @@ REST_FRAMEWORK = {
         "reseller_register": "10/min",
         "reseller_login": "10/min",
         "token_refresh": "30/min",
+        # « Code oublié » : demande de lien et choix du nouveau code.
+        "code_reset": "5/hour",
         # Coûteux ou sensibles : assistant IA (appel DeepSeek) et ouverture de paiement.
         "assistant": "20/min",
         "payment_initiate": "10/min",

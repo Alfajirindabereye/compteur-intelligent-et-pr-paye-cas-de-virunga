@@ -31,7 +31,7 @@ CATEGORIES = {
     "integration": ["energy.tests_payments", "energy.tests_payment_messages", "energy.tests_keypad_token", "energy.tests_notifications", "energy.tests_database",
                     "energy.tests_device_http"],
     "appareils": ["energy.tests_iot", "energy.tests_store_forward", "energy.tests_device_http", "energy.tests_relay_commands"],
-    "securite": ["energy.tests_security"],
+    "securite": ["energy.tests_security", "energy.tests_securite_acces"],
     "hebergement": ["energy.tests_deployment", "energy.tests_maintenance"],
     "frontend": [],
 }

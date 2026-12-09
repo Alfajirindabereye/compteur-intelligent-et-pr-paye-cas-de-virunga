@@ -129,6 +129,24 @@ Compte de démonstration (seed de migration) : prénom `Ndabereye`, nom
 `VSF-DEMO-ALF-001` (is_demo).
 
 
+## Sécurité des accès — lot C (09/12/2026, vérifié par exécution)
+
+- Accès sans code retirés : codes de démonstration des migrations 0010/0014 (`creer_demo` les
+  donne), aperçu `?ui=dashboard`, ancien client OAuth / tRPC (jeton recopié dans sessionStorage).
+- Jetons d'accès en mémoire ; « Se souvenir de moi » décoché par défaut ; message neutre ;
+  blocage des noms inconnus ; session neuve à la connexion ; déconnexion réelle.
+- « Code oublié » (e-mail / Telegram, lien unique 30 min) ; « Espace personnel » en pied de page,
+  redirection décidée par le serveur, `/admin` protégée.
+- Tests : backend 405/405 (dont 36 dans `tests_securite_acces` : toutes les routes `/api/`
+  parcourues en anonyme, IDOR, cookies, blocage, code oublié), interface 104/104, firmware natif OK.
+- `check --deploy` (variables de production simulées) : aucun avertissement de sécurité Django ;
+  restent E001 (données de démo), E005 (SQLite), W002 (Redis), W004 (paiements de test), propres
+  au poste de développement.
+- Bundle `dist/public` : aucune valeur de `.env`, aucune adresse du back-office.
+- Navigateur (Chrome, 360 et 1280 px) : pages sans débordement ni erreur console ; Airtel Money
+  (bac à sable PawaPay) accepté (202). Carte : Flutterwave répondait « 403 Forbidden » ce soir-là
+  depuis ce réseau (code `payments.py` inchangé).
+
 ## Audit de mise en production (05/12/2026)
 
 Répétition sur une copie de la version 1.3.0, avec PostgreSQL 18 neuf, `DEBUG` désactivé, HTTPS

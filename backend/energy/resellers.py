@@ -17,6 +17,7 @@ import uuid
 from datetime import timedelta
 from decimal import ROUND_DOWN, Decimal
 
+from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.db.models import Case, Count, IntegerField, Sum, Value, When
 from django.db.models.functions import TruncDate
@@ -167,12 +168,16 @@ def _set_cookie(response, token: str, request, remember: bool) -> None:
     response.set_cookie(
         RESELLER_REFRESH_COOKIE, token,
         max_age=int(refresh_ttl(True).total_seconds()) if remember else None,
-        httponly=True, secure=request.is_secure(), samesite="Lax", path="/",
+        httponly=True, secure=settings.HTTPS or request.is_secure(), samesite="Lax", path="/",
     )
 
 
 def _session(request, reseller: Reseller, http_status=status.HTTP_200_OK, remember=True) -> Response:
     reseller_user(reseller)
+    # Nouvelle session à chaque connexion : celle déjà présente dans ce navigateur est révoquée.
+    previous = request.COOKIES.get(RESELLER_REFRESH_COOKIE, "")
+    if previous:
+        revoke_refresh_token(previous)
     access, refresh = issue_reseller_tokens(reseller, remember)
     response = Response({
         "access_token": access,

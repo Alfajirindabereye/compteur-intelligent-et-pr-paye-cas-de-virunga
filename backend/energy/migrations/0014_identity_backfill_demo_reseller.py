@@ -1,19 +1,18 @@
 """Données : clé de connexion nom|prénom, code secret démo et revendeur démo.
 
 1. Chaque profil abonné reçoit sa clé ``name_key`` (connexion nom + prénom).
-2. Le compte de démonstration ALFAJIRI reçoit le code secret ``Vse@2026``
-   (8 caractères, lettres + chiffres + signe), stocké HACHÉ.
-3. Un revendeur de démonstration APPROUVÉ est créé (``is_demo``) pour montrer
-   le parcours de vente : Furaha KAHINDO, code secret ``Rev#2026``.
+2. Un revendeur de démonstration APPROUVÉ est créé (``is_demo``) pour montrer
+   le parcours de vente : Furaha KAHINDO, SANS code secret.
+
+Révision du 9 décembre 2026 (sécurité) : aucun code secret n'est plus écrit ici. Les
+codes de démonstration se donnent avec ``manage.py creer_demo`` (code saisi au clavier ou
+lu dans une variable d'environnement, jamais écrit dans le code). Les bases déjà migrées
+gardent leurs codes actuels.
 """
-from django.contrib.auth.hashers import make_password
 from django.db import migrations
 
 from energy.accounts import name_key
 
-DEMO_METER_CODE = "16985283225789916672"
-DEMO_SECRET = "Vse@2026"
-DEMO_RESELLER_SECRET = "Rev#2026"
 
 
 def forwards(apps, schema_editor):
@@ -26,8 +25,6 @@ def forwards(apps, schema_editor):
             account.city = account.territory
             fields.append("city")
         account.save(update_fields=fields)
-    Subscriber.objects.filter(meter_code=DEMO_METER_CODE).update(
-        secret_hash=make_password(DEMO_SECRET), failed_secret_attempts=0, secret_locked_until=None)
     if not Reseller.objects.filter(reseller_code="REV-DEMO01").exists():
         Reseller.objects.create(
             reseller_code="REV-DEMO01", username="reseller-REV-DEMO01",
@@ -36,7 +33,7 @@ def forwards(apps, schema_editor):
             business_doc_type="RCCM", business_doc_number="CD/GOM/RCCM/24-A-01234",
             shop_city="Goma", shop_locality="Himbi", shop_avenue="des Volcans", shop_number="21",
             shop_landmark="En face de la paroisse", sales_zone="Himbi, Katindo et Office (Goma)",
-            secret_hash=make_password(DEMO_RESELLER_SECRET), status="APPROVED",
+            secret_hash="", status="APPROVED",
             status_reason="Compte de démonstration", reviewed_by="seed", is_demo=True,
         )
 

@@ -114,7 +114,8 @@ class ResellerTests(TestCase):
         wrong = APIClient().post("/api/auth/reseller/login/",
                                  {"last_name": "Mumbere", "first_name": "Furaha", "secret_code": "Bad#0000"}, format="json")
         self.assertEqual(wrong.status_code, 401)
-        self.assertEqual(wrong.data["remaining_attempts"], 4)
+        self.assertEqual(wrong.data["detail"], "Identifiants incorrects.")
+        self.assertNotIn("remaining_attempts", wrong.data)
 
     def test_pending_reseller_cannot_sell(self):
         response = self.register()

@@ -329,7 +329,8 @@ export function RechargePanel({
   // ----- Écrans de suivi --------------------------------------------------
   const statusScreen = (() => {
     if (phase.kind === "pending") {
-      const elapsed = Math.floor((now - phase.startedAt) / 1000);
+      // « now » avance chaque seconde : juste après le départ il peut précéder startedAt.
+      const elapsed = Math.max(0, Math.floor((now - phase.startedAt) / 1000));
       return (
         <div className="mt-6 space-y-4" aria-live="polite">
           <div className="flex items-start gap-2 rounded-xl border border-border bg-muted/40 p-4">

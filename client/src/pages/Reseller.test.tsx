@@ -60,7 +60,7 @@ describe("Espace revendeur", () => {
     await user.type(screen.getByLabelText("Prénom"), "Furaha");
     await user.type(screen.getByLabelText("Code secret"), "Rev#2026");
     await user.click(screen.getByRole("button", { name: "Se connecter" }));
-    expect(mocks.loginReseller).toHaveBeenCalledWith({ lastName: "Kahindo", firstName: "Furaha", secretCode: "Rev#2026", remember: true });
+    expect(mocks.loginReseller).toHaveBeenCalledWith({ lastName: "Kahindo", firstName: "Furaha", secretCode: "Rev#2026", remember: false });
     expect(await screen.findByRole("heading", { name: "Kahindo Énergie Services" })).toBeInTheDocument();
     expect(screen.getByText(/Revendeur agréé/)).toBeInTheDocument();
   });

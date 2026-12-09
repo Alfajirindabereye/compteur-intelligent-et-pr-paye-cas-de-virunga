@@ -5,15 +5,17 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  clearAdminSession,
   getAdminOverview,
   getAdminToken,
+  hasSessionHint,
   issueManualToken,
-  loginAdmin,
+  logoutAdmin,
+  refreshAdminSession,
   type AdminOverview,
 } from "@/lib/djangoEnergy";
-import { Link } from "wouter";
-import { AlertTriangle, ArrowLeft, BellRing, Cpu, Gauge, LockKeyhole, LogOut, RadioTower, ShieldAlert } from "lucide-react";
+import { Link, useLocation } from "wouter";
+import { useNoIndex } from "@/pages/Connexion";
+import { AlertTriangle, ArrowLeft, BellRing, Cpu, Gauge, LogOut, RadioTower, ShieldAlert } from "lucide-react";
 import { t } from "@/i18n";
 import { AdminBroadcasts } from "@/components/vse/AdminBroadcasts";
 import { AdminNotifications } from "@/components/vse/AdminNotifications";
@@ -23,91 +25,6 @@ import { groupKeypadCode } from "@/lib/keypadCode";
 
 /** Déconnexion automatique après 30 minutes sans activité (souris, clavier, toucher). */
 export const ADMIN_IDLE_MS = 30 * 60 * 1000;
-
-/** Page privée : demande aux moteurs de recherche de ne pas l'indexer ni suivre ses liens. */
-function useNoIndex() {
-  useEffect(() => {
-    const meta = document.createElement("meta");
-    meta.name = "robots";
-    meta.content = "noindex, nofollow";
-    document.head.appendChild(meta);
-    return () => meta.remove();
-  }, []);
-}
-
-function AdminLogin({ onLogin }: { onLogin: (token: string) => void }) {
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      const session = await loginAdmin(username.trim(), password);
-      onLogin(session.access_token);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t("Connexion impossible."));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="flex min-h-screen items-center justify-center bg-muted/40 p-6">
-      <Card className="w-full max-w-md border-0 shadow-sm">
-        <CardContent className="p-8">
-          <LockKeyhole aria-hidden className="mx-auto mb-4 h-6 w-6" />
-          <h1 className="text-center text-2xl font-semibold">{t("Accès administrateur")}</h1>
-          <p className="mt-2 text-center text-sm leading-6 text-muted-foreground">{t("Réservé aux comptes administrateurs de la plateforme.")}</p>
-          <form onSubmit={submit} className="mt-6 space-y-4">
-            <div>
-              <Label htmlFor="admin-username">{t("Identifiant")}</Label>
-              <Input
-                id="admin-username"
-                className="mt-2 h-11"
-                autoComplete="username"
-                value={username}
-                onChange={event => setUsername(event.target.value)}
-                required
-              />
-            </div>
-            <div>
-              <Label htmlFor="admin-password">{t("Mot de passe")}</Label>
-              <Input
-                id="admin-password"
-                type="password"
-                className="mt-2 h-11"
-                autoComplete="current-password"
-                value={password}
-                onChange={event => setPassword(event.target.value)}
-                required
-              />
-            </div>
-            {error && (
-              <p role="alert" className="rounded-xl border border-destructive/40 bg-destructive/5 p-2 text-xs text-destructive">
-                {error}
-              </p>
-            )}
-            <Button
-              type="submit"
-              disabled={busy}
-              className="h-11 w-full"
-            >
-              {busy ? t("Connexion…") : t("Se connecter")}
-            </Button>
-          </form>
-          <Link
-            href="/"
-            className="mt-2 block py-4 text-center text-sm text-foreground hover:underline"
-          >{t("Retour à l’espace abonné")}</Link>
-        </CardContent>
-      </Card>
-    </div>
-  );
-}
 
 function TokenIssuer({ token }: { token: string }) {
   const [meterId, setMeterId] = useState("");
@@ -190,16 +107,40 @@ export default function Admin() {
   // Consomme la langue active : changer de langue rafraîchit l'écran.
   useLocale();
   useNoIndex();
+  const [, navigate] = useLocation();
   const [token, setToken] = useState<string | null>(() => getAdminToken());
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [error, setError] = useState("");
-  const [idleNotice, setIdleNotice] = useState(false);
   const idleTimer = useRef<number | undefined>(undefined);
 
-  const logout = () => {
-    clearAdminSession();
+  // Route protégée : sans session, retour à la connexion, qui ramènera ensuite ici.
+  const goToLogin = (reason?: "inactif") => {
+    const back = encodeURIComponent(window.location.pathname);
+    navigate(`/connexion?espace=personnel&suivant=${back}${reason ? `&motif=${reason}` : ""}`, { replace: true });
+  };
+
+  // Page rechargée : le jeton (en mémoire) est perdu ; le cookie HTTP-only de session en
+  // redonne un. Sans session valable : connexion.
+  useEffect(() => {
+    if (token) return;
+    let active = true;
+    (hasSessionHint("admin") ? refreshAdminSession() : Promise.reject(new Error("Aucune session")))
+      .then(next => {
+        if (active) setToken(next);
+      })
+      .catch(() => {
+        if (active) goToLogin();
+      });
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const logout = (reason?: "inactif") => {
     setToken(null);
     setOverview(null);
+    void logoutAdmin().finally(() => goToLogin(reason));
   };
 
   // Session inactive : on ferme l'accès administrateur au bout de ADMIN_IDLE_MS.
@@ -207,12 +148,7 @@ export default function Admin() {
     if (!token) return;
     const arm = () => {
       window.clearTimeout(idleTimer.current);
-      idleTimer.current = window.setTimeout(() => {
-        clearAdminSession();
-        setToken(null);
-        setOverview(null);
-        setIdleNotice(true);
-      }, ADMIN_IDLE_MS);
+      idleTimer.current = window.setTimeout(() => logout("inactif"), ADMIN_IDLE_MS);
     };
     const events = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
     events.forEach(name => window.addEventListener(name, arm, { passive: true }));
@@ -249,15 +185,9 @@ export default function Admin() {
 
   if (!token)
     return (
-      <>
-        {idleNotice && (
-          <p role="status" className="fixed inset-x-0 top-0 z-50 flex items-center justify-center gap-2 bg-card p-2 text-xs shadow-sm">
-            <AlertTriangle aria-hidden className="h-4 w-4 text-warning-ink" />
-            {t("Session fermée après 30 minutes d'inactivité. Reconnectez-vous.")}
-          </p>
-        )}
-        <AdminLogin onLogin={next => { setIdleNotice(false); setToken(next); }} />
-      </>
+      <div role="status" className="flex min-h-screen items-center justify-center bg-muted/40 p-6 text-sm text-muted-foreground">
+        {t("Vérification de la session…")}
+      </div>
     );
   if (!overview)
     return (
@@ -265,7 +195,7 @@ export default function Admin() {
         {error ? (
           <>
             <p>{error}</p>
-            <Button variant="outline" onClick={logout}>
+            <Button variant="outline" onClick={() => logout()}>
               {t("Se reconnecter")}
             </Button>
           </>
@@ -325,7 +255,7 @@ export default function Admin() {
             >
               <ArrowLeft aria-hidden className="h-4 w-4" />{t("Espace abonné")}</Link>
             <button
-              onClick={logout}
+              onClick={() => logout()}
               className="flex items-center gap-2 text-sm text-white hover:text-white"
             >
               <LogOut aria-hidden className="h-4 w-4" />{t("Se déconnecter")}</button>

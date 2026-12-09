@@ -10,6 +10,10 @@ from rest_framework.routers import DefaultRouter
 
 from energy.views import (
     AdminLoginView,
+    AdminLogoutView,
+    AdminRefreshView,
+    SubscriberCodeForgotView,
+    SubscriberCodeResetView,
     AlertAcknowledgeView,
     NotificationTestView,
     SubscriberProfileView,
@@ -106,6 +110,10 @@ urlpatterns = [
     path("api/auth/subscriber/login/", SubscriberLoginView.as_view(), name="subscriber-login"),
     path("api/auth/subscriber/register/", SubscriberRegisterView.as_view(), name="subscriber-register"),
     path("api/auth/admin/login/", AdminLoginView.as_view(), name="admin-login"),
+    path("api/auth/admin/refresh/", AdminRefreshView.as_view(), name="admin-refresh"),
+    path("api/auth/admin/logout/", AdminLogoutView.as_view(), name="admin-logout"),
+    path("api/auth/subscriber/code-oublie/", SubscriberCodeForgotView.as_view(), name="subscriber-code-forgot"),
+    path("api/auth/subscriber/nouveau-code/", SubscriberCodeResetView.as_view(), name="subscriber-code-reset"),
     path("api/auth/token/refresh/", TokenRefreshView.as_view(), name="token-refresh"),
     path("api/auth/subscriber/logout/", SubscriberLogoutView.as_view(), name="subscriber-logout"),
     path("api/recharges/manual/issue/", ManualTokenIssueView.as_view(), name="manual-token-issue"),

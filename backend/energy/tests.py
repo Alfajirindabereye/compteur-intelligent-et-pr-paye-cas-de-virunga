@@ -5,6 +5,7 @@ import os
 import uuid
 from datetime import datetime, timedelta
 from decimal import Decimal
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -15,6 +16,7 @@ from channels.testing import WebsocketCommunicator
 from django.conf import settings
 from django.contrib.auth.hashers import make_password
 from django.contrib.auth.models import User
+from django.core.management import call_command
 from django.test import TestCase
 
 from django.utils import timezone
@@ -220,11 +222,13 @@ class EnergyApiIntegrationTests(TestCase):
         self.assertEqual(self.meter.subscriber_email, "")
         self.assertEqual(self.meter.subscriber_phone, "")
 
-    def test_wrong_pin_reports_remaining_attempts_then_locks_after_five(self):
-        for remaining in (4, 3, 2, 1):
+    def test_wrong_pin_is_neutral_then_locks_after_five(self):
+        for _ in range(4):
             response = self.client.post("/api/auth/subscriber/login/", {**LOGIN, "secret_code": "Bad#9999"}, format="json")
             self.assertEqual(response.status_code, 401)
-            self.assertEqual(response.data["remaining_attempts"], remaining)
+            # Connexion : message neutre, sans nombre d'essais (il trahirait que le compte existe).
+            self.assertEqual(response.data["detail"], "Identifiants incorrects.")
+            self.assertNotIn("remaining_attempts", response.data)
         locked = self.client.post("/api/auth/subscriber/login/", {**LOGIN, "secret_code": "Bad#9999"}, format="json")
         self.assertEqual(locked.status_code, 423)
         self.assertEqual(locked.data["code"], "secret_locked")
@@ -239,8 +243,9 @@ class EnergyApiIntegrationTests(TestCase):
         self.assertEqual(self.account.failed_secret_attempts, 0)
 
     def test_login_is_rate_limited_per_client(self):
-        statuses = [self.client.post("/api/auth/subscriber/login/", {"last_name": "Inconnu", "first_name": "Personne", "secret_code": "Xy#13579"}, format="json").status_code
-                    for _ in range(11)]
+        # Noms tous différents : on mesure la limite de débit, pas le blocage d'un nom.
+        statuses = [self.client.post("/api/auth/subscriber/login/", {"last_name": f"Inconnu{i}", "first_name": "Personne", "secret_code": "Xy#13579"}, format="json").status_code
+                    for i in range(11)]
         self.assertEqual(statuses[:10], [401] * 10)
         self.assertEqual(statuses[10], 429)
 
@@ -248,8 +253,9 @@ class EnergyApiIntegrationTests(TestCase):
         unknown = self.client.post("/api/auth/subscriber/login/", {**LOGIN, "last_name": "Inconnu"}, format="json")
         wrong = self.client.post("/api/auth/subscriber/login/", {**LOGIN, "secret_code": "Bad#9999"}, format="json")
         self.assertEqual(unknown.status_code, 401)
-        self.assertTrue(unknown.data["detail"].startswith("Nom, prénom ou code secret incorrect"))
-        self.assertTrue(wrong.data["detail"].startswith("Nom, prénom ou code secret incorrect"))
+        self.assertEqual(wrong.status_code, 401)
+        self.assertEqual(unknown.data, wrong.data)
+        self.assertEqual(unknown.data["detail"], "Identifiants incorrects.")
 
     def test_login_rejects_malformed_pin(self):
         for payload in ({**LOGIN, "secret_code": "12"}, {**LOGIN, "first_name": ""}, {"secret_code": TEST_PIN}):
@@ -296,9 +302,16 @@ class EnergyApiIntegrationTests(TestCase):
         self.assertEqual(rejected.status_code, 401)
 
     def test_seeded_alfajiri_demo_subscriber_can_login_with_names_and_secret(self):
+        # Les migrations ne donnent plus aucun code : sans « creer_demo », personne n'entre.
+        demo = {"last_name": " alfajiri ", "first_name": "NDABEREYE", "secret_code": "Dem@2580"}
+        self.assertEqual(self.client.post("/api/auth/subscriber/login/", demo, format="json").status_code, 401)
+        for legacy in ("Vse@2026", "1234"):
+            refused = self.client.post("/api/auth/subscriber/login/", {**demo, "secret_code": legacy}, format="json")
+            self.assertEqual(refused.status_code, 401, legacy)
+        with patch.dict(os.environ, {"VSE_DEMO_CODE_ABONNE": "Dem@2580"}):
+            call_command("creer_demo", "--abonne", stdout=StringIO())
         # Accents, casse et espaces sont ignorés dans la recherche par nom.
-        response = self.client.post("/api/auth/subscriber/login/",
-                                    {"last_name": " alfajiri ", "first_name": "NDABEREYE", "secret_code": "Vse@2026"}, format="json")
+        response = self.client.post("/api/auth/subscriber/login/", demo, format="json")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["subscriber"]["meter_id"], "VSF-DEMO-ALF-001")
         self.assertEqual(response.data["subscriber"]["last_name"], "ALFAJIRI")
@@ -488,9 +501,13 @@ class EnergyApiIntegrationTests(TestCase):
         User.objects.create_user(username="simple", password="mot-de-passe-solide")
         client = APIClient()
         self.assertEqual(client.post("/api/auth/admin/login/", {"username": "chef", "password": "faux"}, format="json").status_code, 401)
-        self.assertEqual(client.post("/api/auth/admin/login/", {"username": "simple", "password": "mot-de-passe-solide"}, format="json").status_code, 401)
+        # Compte valable hors personnel : aucun jeton, renvoyé vers l'accueil (décision du serveur).
+        simple = client.post("/api/auth/admin/login/", {"username": "simple", "password": "mot-de-passe-solide"}, format="json")
+        self.assertEqual(simple.status_code, 200)
+        self.assertEqual(simple.data, {"redirect": "/"})
         login = client.post("/api/auth/admin/login/", {"username": "chef", "password": "mot-de-passe-solide"}, format="json")
         self.assertEqual(login.status_code, 200)
+        self.assertEqual(login.data["redirect"], "/admin")
         client.credentials(HTTP_AUTHORIZATION=f"Bearer {login.data['access_token']}")
         self.assertEqual(client.get("/api/admin/overview/").status_code, 200)
         issued = client.post("/api/recharges/manual/issue/", {"meter_id": "VSF-000001", "energy_kwh": 5}, format="json")

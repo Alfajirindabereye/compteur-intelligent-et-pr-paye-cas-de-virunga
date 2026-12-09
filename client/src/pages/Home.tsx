@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { alertTitle } from "@/lib/alertLabels";
 import { isActiveRelayStatus, newIdempotencyKey, RELAY_STATUS_LABEL } from "@/lib/relayCommands";
 import { RelayCommandHistory } from "@/components/vse/RelayCommandHistory";
+import { CodeResetDialog } from "@/components/vse/CodeResetDialog";
 import {
   Dialog,
   DialogContent,
@@ -539,7 +540,14 @@ function PublicView({ login }: { login: () => void }) {
         </div>
         <div className="border-t border-white/10">
           <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-6 text-xs leading-5 sm:px-6 md:flex-row md:justify-between lg:px-8">
-            <p>© 2026 Virunga Smart Energy · {t("Projet académique, sans affiliation officielle avec Virunga Energies.")}</p>
+            <p>
+              © 2026 Virunga Smart Energy · {t("Projet académique, sans affiliation officielle avec Virunga Energies.")}
+              {/* Accès du personnel : discret, à côté des mentions. L'adresse du back-office n'apparaît nulle part. */}
+              {" · "}
+              <a href="/connexion?espace=personnel" rel="nofollow" className="text-slate-500 underline-offset-2 hover:text-slate-300 hover:underline">
+                {t("Espace personnel")}
+              </a>
+            </p>
             <div className="max-w-md space-y-1 md:text-right">
               <p>{t("Les visuels locaux sont des illustrations éditoriales et ne constituent pas des preuves photographiques documentaires.")}</p>
               {/* Exigé par les licences CC BY / CC BY-SA (détail : /img/CREDITS.md). */}
@@ -2235,12 +2243,13 @@ function BudgetPanel({
 function Dashboard({
   subscriber,
   exit,
-  preview = false,
 }: {
   subscriber: Subscriber;
   exit: () => void;
-  preview?: boolean;
 }) {
+  // Données réelles uniquement : l'ancien aperçu de développement (?ui=dashboard, abonné
+  // fictif sans connexion) a été retiré.
+  const preview = false;
   const { data, isLoading, error, refresh, updatedAt } = useDjangoDashboard(
     subscriber.accessToken,
     preview
@@ -3220,20 +3229,24 @@ function Dashboard({
 export default function Home() {
   // Consomme la langue active : changer de langue rafraîchit tout l'écran.
   useLocale();
-  const previewMode = import.meta.env.DEV
-    ? new URLSearchParams(window.location.search).get("ui")
-    : null;
-  const previewDashboard = previewMode === "dashboard";
-  const [open, setOpen] = useState(previewMode === "login");
-  const [subscriber, setSubscriber] = useState<Subscriber | null>(
-    previewDashboard
-      ? {
-          firstName: "Amani",
-          lastName: "Kambale",
-          meterCode: "12345678901234567890",
-        }
-      : null
+  const [open, setOpen] = useState(false);
+  const [subscriber, setSubscriber] = useState<Subscriber | null>(null);
+  // Lien « Code oublié » reçu par e-mail ou Telegram (?code-oublie=…) : il est retiré de
+  // la barre d'adresse dès la lecture (historique, partage d'écran).
+  const [resetToken, setResetToken] = useState<string | null>(() =>
+    new URLSearchParams(window.location.search).get("code-oublie")
   );
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const askLogin = params.get("connexion") === "abonne";
+    if (!params.has("code-oublie") && !askLogin) return;
+    params.delete("code-oublie");
+    params.delete("connexion");
+    const query = params.toString();
+    window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`);
+    if (askLogin) void openSubscriberSpace();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const authenticate = async (input: SubscriberLogin) => {
     const session = await loginSubscriber(input);
     setSubscriber({
@@ -3255,10 +3268,11 @@ export default function Home() {
     });
   };
   // L'accueil est public : personne n'entre dans un espace abonné sans le demander. Le bouton
-  // « Espace Abonné » reprend la session gardée (« Rester connecté », cookie HTTP-only
-  // vse_refresh) ; sans session valable, il ouvre la connexion (nom, prénom, code secret).
+  // « Espace Abonné » reprend la session gardée (cookie HTTP-only vse_refresh : 30 jours avec
+  // « Se souvenir de moi », sinon jusqu'à la fermeture du navigateur) ; sans session valable,
+  // il ouvre la connexion (nom, prénom, code secret).
   const openSubscriberSpace = async () => {
-    if (!previewMode && hasSessionHint("subscriber")) {
+    if (hasSessionHint("subscriber")) {
       try {
         const session = await refreshSubscriberSession();
         setSubscriber({
@@ -3284,11 +3298,7 @@ export default function Home() {
   return (
     <>
       {subscriber ? (
-        <Dashboard
-          subscriber={subscriber}
-          preview={previewDashboard}
-          exit={leave}
-        />
+        <Dashboard subscriber={subscriber} exit={leave} />
       ) : (
         <PublicView login={() => void openSubscriberSpace()} />
       )}
@@ -3298,6 +3308,14 @@ export default function Home() {
         submit={authenticate}
         register={registerAccount}
         brand={<Brand dark />}
+      />
+      <CodeResetDialog
+        open={resetToken !== null}
+        setOpen={value => {
+          if (!value) setResetToken(null);
+        }}
+        token={resetToken}
+        onDone={() => clearSubscriberSession()}
       />
     </>
   );

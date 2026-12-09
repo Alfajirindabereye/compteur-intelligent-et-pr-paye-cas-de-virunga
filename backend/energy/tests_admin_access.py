@@ -89,11 +89,15 @@ class NeutralMessagesAndLockTests(TestCase):
         return self.client.post("/api/auth/admin/login/", {"username": username, "password": password}, content_type="application/json")
 
     def test_api_gives_the_same_message_whatever_the_cause(self):
-        for username, password in (("chef", "faux"), ("inconnu", PASSWORD), ("simple", PASSWORD)):
+        for username, password in (("chef", "faux"), ("inconnu", PASSWORD), ("simple", "faux")):
             with self.subTest(username=username):
                 response = self.api_login(username, password)
                 self.assertEqual(response.status_code, 401)
                 self.assertEqual(response.json()["detail"], "Identifiants incorrects.")
+        # Bon mot de passe d'un compte hors personnel : aucun jeton, renvoyé vers son tableau de bord.
+        simple = self.api_login("simple", PASSWORD)
+        self.assertEqual(simple.status_code, 200)
+        self.assertEqual(simple.json(), {"redirect": "/"})
 
     def test_api_lock_message_is_neutral(self):
         for _ in range(5):

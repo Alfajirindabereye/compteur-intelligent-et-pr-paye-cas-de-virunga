@@ -51,9 +51,12 @@ cd backend
 Pour modifier l'interface avec rechargement instantané : `pnpm dev` (3e terminal), qui
 relaie `/api` et `/ws` vers Django.
 
-Comptes de démonstration (créés par les migrations, **codes publics**, à supprimer avant
-toute mise en ligne) : abonné `ALFAJIRI` / `Ndabereye` / `Vse@2026`, revendeur `KAHINDO` /
-`Furaha` / `Rev#2026`. Administrateur : `.venv\Scripts\python manage.py createsuperuser`.
+Comptes de démonstration (créés par les migrations **sans code secret**, à supprimer avant
+toute mise en ligne avec `purge_demo`) : abonné `ALFAJIRI` / `Ndabereye`, revendeur `KAHINDO` /
+`Furaha`. Leur donner un code : `.venv\Scripts\python manage.py creer_demo` (code demandé deux
+fois au clavier, sans s'afficher, ou lu dans `VSE_DEMO_CODE_ABONNE` / `VSE_DEMO_CODE_REVENDEUR` ;
+jamais écrit dans le code). Une base déjà installée garde ses codes actuels.
+Administrateur : `.venv\Scripts\python manage.py createsuperuser`.
 
 ### Vérifier l'installation
 

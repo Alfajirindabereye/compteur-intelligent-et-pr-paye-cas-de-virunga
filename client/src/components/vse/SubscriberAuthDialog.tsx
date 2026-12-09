@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, KeyRound, Loader2, LockKeyhole, ShieldCheck, Use
 
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AuthShowcase } from "@/components/vse/AuthShowcase";
+import { CodeResetDialog } from "@/components/vse/CodeResetDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { t } from "@/i18n";
@@ -38,9 +39,9 @@ import {
  * - PREMIÈRE FOIS : « Créer mon compte » en 4 étapes courtes — compteur et
  *   identité (nom, postnom, prénom), adresse complète, deux responsables
  *   WhatsApp, puis code secret de 8 caractères (lettres + chiffres + signe).
- * - FOIS SUIVANTES : nom + prénom + code secret. Avec « Rester connecté »,
- *   la session dure 30 jours (cookie HTTP-only) et le nom est pré-rempli :
- *   il ne reste que le code à saisir.
+ * - FOIS SUIVANTES : nom + prénom + code secret. Avec « Se souvenir de moi »
+ *   (décoché par défaut), la session dure 30 jours (cookie HTTP-only) et le nom est
+ *   pré-rempli ; sinon elle se ferme avec le navigateur.
  */
 
 type Mode = "login" | "register";
@@ -87,7 +88,8 @@ export function SubscriberAuthDialog({
     lastName: remembered?.lastName ?? "",
     firstName: remembered?.firstName ?? "",
   }));
-  const [remember, setRemember] = useState(true);
+  const [remember, setRemember] = useState(false);
+  const [forgotOpen, setForgotOpen] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
   const [serverError, setServerError] = useState("");
   const [notice, setNotice] = useState("");
@@ -576,7 +578,9 @@ export function SubscriberAuthDialog({
             <p className="text-center text-xs leading-5 text-muted-foreground">
               {mode === "login" ? (
                 <>
-                  {t("Code oublié ? Rendez-vous chez un agent Virunga avec votre pièce d'identité.")}
+                  <button type="button" onClick={() => setForgotOpen(true)} className="inline-flex min-h-10 items-center font-semibold text-brand-blue-ink underline-offset-2 hover:underline lg:min-h-0">
+                    {t("Code oublié ?")}
+                  </button>
                   <br />
                   <button type="button" onClick={() => switchMode("register")} className="mt-1 inline-flex min-h-10 items-center font-semibold text-brand-blue-ink underline-offset-2 hover:underline lg:min-h-0">
                     {t("Première visite ? Créer mon compte")}
@@ -590,6 +594,7 @@ export function SubscriberAuthDialog({
         </div>
         </div>
       </DialogContent>
+      <CodeResetDialog open={forgotOpen} setOpen={setForgotOpen} />
     </Dialog>
   );
 }

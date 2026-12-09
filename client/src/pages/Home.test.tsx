@@ -152,7 +152,7 @@ describe("public and subscriber UI", () => {
     expect(
       await screen.findByRole("heading", { name: "Tableau de bord" })
     ).toBeInTheDocument();
-    expect(mocks.loginSubscriber).toHaveBeenCalledWith({ lastName: "Kambale", firstName: "Amani", secretCode: "Kiv@2580", remember: true });
+    expect(mocks.loginSubscriber).toHaveBeenCalledWith({ lastName: "Kambale", firstName: "Amani", secretCode: "Kiv@2580", remember: false });
   });
 
   it("creates a subscriber account in four steps and enters the dashboard", async () => {
@@ -218,7 +218,7 @@ describe("public and subscriber UI", () => {
       responsible2Name: "",
       email: "",
       secretCode: "Lac#2026",
-      remember: true,
+      remember: false,
     });
     expect(mocks.loginSubscriber).not.toHaveBeenCalled();
   });

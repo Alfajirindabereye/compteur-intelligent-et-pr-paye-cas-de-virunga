@@ -13,8 +13,6 @@ export const WORDS_RESELLER: Record<string, [string, string]> = {
   "Code secret": ["Secret code", "Namba ya siri"],
   "Les 8 caractères choisis à la création du compte.": ["The 8 characters chosen when creating the account.", "Herufi 8 ulizochagua wakati wa kufungua akaunti."],
   "Saisissez votre code secret.": ["Enter your secret code.", "Weka namba yako ya siri."],
-  "Rester connecté sur cet appareil": ["Stay signed in on this device", "Endelea kuingia kwenye kifaa hiki"],
-  "30 jours sans ressaisir le code ; votre nom sera pré-rempli. Décochez sur un appareil partagé.": ["30 days without re-entering the code; your name will be pre-filled. Untick on a shared device.", "Siku 30 bila kuweka namba tena; jina lako litajazwa. Ondoa alama kwenye kifaa cha pamoja."],
   Compteur: ["Meter", "Mita"],
   Adresse: ["Address", "Anwani"],
   Responsables: ["Household contacts", "Wasimamizi"],

@@ -28,14 +28,23 @@ une icône et un texte l'accompagnent (ex. « Coupé », « Crédit bas »).
 
 ### Se connecter
 
-**Espace Abonné** → nom, prénom et code secret. « Rester connecté » garde la session 30 jours
-sur cet appareil ; le décocher sur un téléphone partagé. Après **5 codes faux**, le compte
-est bloqué 15 minutes.
+**Espace Abonné** → nom, prénom et code secret. La case « Se souvenir de moi » est **décochée**
+par défaut : la session se ferme avec le navigateur. Cochée, elle dure 30 jours sur cet
+appareil (à laisser décochée sur un téléphone partagé). En cas d'erreur, le message est
+toujours « Identifiants incorrects. ». Après **5 essais faux**, le compte est bloqué 15 minutes.
 
 L'accueil est public (abonnés, revendeurs, visiteurs) : il ne montre aucune donnée de compteur.
-Même avec « Rester connecté », l'espace abonné ne s'ouvre qu'en cliquant sur **Espace Abonné**.
+Même avec « Se souvenir de moi », l'espace abonné ne s'ouvre qu'en cliquant sur **Espace Abonné**.
 
-Code oublié : se présenter en agence avec une pièce d'identité.
+**Code oublié ?** (sous le bouton « Se connecter ») : saisir le code du compteur (20 chiffres).
+Si une adresse e-mail ou un compte Telegram est lié au compteur, un lien y arrive ; il sert
+une seule fois et reste valable 30 minutes. Il permet de choisir un nouveau code (8 caractères :
+lettres, chiffres, un signe) ; toutes les sessions ouvertes sont alors fermées. Sans e-mail ni
+Telegram : contacter un agent ou son revendeur (pièce d'identité).
+
+**Espace personnel** (personnel de la plateforme) : petit lien gris en bas de la page d'accueil,
+après « Projet académique… ». Il ouvre `/connexion?espace=personnel` (identifiant + mot de passe) ;
+le serveur envoie ensuite le personnel vers l'administration, les autres comptes vers l'accueil.
 
 ### Le tableau de bord
 

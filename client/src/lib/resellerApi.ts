@@ -2,14 +2,15 @@
  * Client typé de l'espace revendeur (API Django `/api/auth/reseller/*`,
  * `/api/reseller/*`) et de la vérification des revendeurs par l'administrateur.
  *
- * Même modèle de session que l'abonné : jeton d'accès en sessionStorage,
+ * Même modèle de session que l'abonné : jeton d'accès en mémoire de la page seulement,
  * refresh token uniquement dans le cookie HTTP-only `vse_reseller_refresh`
- * (30 jours si « Rester connecté »).
+ * (30 jours si « Se souvenir de moi », sinon fermé avec le navigateur).
  */
 import { parseJson, setRememberedIdentity, setSessionHint } from "@/lib/djangoEnergy";
 import { formatFc } from "@/lib/format";
 
-const RESELLER_TOKEN_KEY = "virunga-reseller-token";
+// Jeton d'accès en mémoire (jamais localStorage ni sessionStorage).
+let resellerAccessToken: string | null = null;
 
 export type ResellerStatus = "PENDING" | "APPROVED" | "SUSPENDED" | "REJECTED";
 export type BusinessDocType = "RCCM" | "ID_NAT" | "PATENTE" | "AUTORISATION" | "AUTRE";
@@ -112,13 +113,13 @@ export type ResellerRegistration = {
 type SessionBody = { access_token: string; reseller: Reseller };
 
 export function getResellerToken() {
-  return sessionStorage.getItem(RESELLER_TOKEN_KEY);
+  return resellerAccessToken;
 }
 
 function storeSession(body: SessionBody) {
   if (!body?.access_token)
     throw new Error("Réponse de connexion incomplète : jeton d'accès absent.");
-  sessionStorage.setItem(RESELLER_TOKEN_KEY, body.access_token);
+  resellerAccessToken = body.access_token;
   setSessionHint("reseller", true);
   return body;
 }
@@ -209,7 +210,7 @@ export async function logoutReseller() {
   try {
     await fetch("/api/auth/reseller/logout/", { method: "POST", credentials: "include" });
   } finally {
-    sessionStorage.removeItem(RESELLER_TOKEN_KEY);
+    resellerAccessToken = null;
     setSessionHint("reseller", false);
   }
 }

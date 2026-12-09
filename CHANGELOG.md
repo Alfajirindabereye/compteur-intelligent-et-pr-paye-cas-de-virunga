@@ -23,10 +23,31 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
 - Images : 6 fichiers inutilisés retirés (4,3 Mo), les plus lourds compressés, crédits complétés.
 
 ### Sécurité
+- **Lot C (sécurité des accès)** :
+  - plus aucun accès sans code : codes de démonstration retirés des migrations 0010 et 0014
+    (`manage.py creer_demo` les donne, saisis ou lus dans une variable d'environnement),
+    aperçu `?ui=dashboard` (abonné fictif sans connexion) et ancien client OAuth / tRPC du
+    modèle de départ (connexion automatique) supprimés ;
+  - jetons d'accès en mémoire de la page seulement (abonné, revendeur, personnel) ;
+    « Se souvenir de moi » décoché par défaut (cookie HTTP-only de session, 30 jours si coché),
+    cookies `Secure` dès que `DJANGO_HTTPS=true` ;
+  - connexion refusée : « Identifiants incorrects. » sans nombre d'essais ; un nom inconnu se
+    bloque comme un vrai compte après 5 échecs ; session neuve à chaque connexion ;
+  - « Code oublié » par e-mail ou Telegram (lien à usage unique, 30 minutes) ; sinon agent ou
+    revendeur ;
+  - lien discret « Espace personnel » en pied de page → `/connexion?espace=personnel` ; le
+    serveur décide de la redirection ; `/admin` devient une route protégée (retour à la page
+    demandée), session du personnel rouverte par cookie HTTP-only ;
+  - tests : chaque route `/api/` refusée à un anonyme hors liste publique, IDOR abonnés et
+    revendeurs, durées « Se souvenir de moi », blocage, code oublié (`tests_securite_acces`).
 - Accès administrateur discret : adresse du back-office réglable (`ADMIN_URL_PATH`, défaut
   `/gestion/`), message neutre « Identifiants incorrects. », `noindex, nofollow`,
   `robots.txt` et `sitemap.xml` limités aux pages publiques, déconnexion après 30 minutes
   d'inactivité (back-office et `/admin`).
+
+### Corrigé
+- Paiement mobile money : le chronomètre « Réf. … · 0:00 » pouvait afficher « -1:-14 » juste
+  après l'envoi de la demande.
 
 ### Ajouté
 - **Alertes Telegram gratuites** : 4ᵉ canal (Bot API officielle, aucun coût par message). L'abonné

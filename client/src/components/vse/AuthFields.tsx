@@ -159,9 +159,9 @@ export function RememberCheckbox({
         className="mt-1 h-5 w-5 shrink-0 accent-brand-blue"
       />
       <span>
-        <span className="font-semibold">{t("Rester connecté sur cet appareil")}</span>
+        <span className="font-semibold">{t("Se souvenir de moi")}</span>
         <span className="block text-xs leading-5 text-muted-foreground">
-          {t("30 jours sans ressaisir le code ; votre nom sera pré-rempli. Décochez sur un appareil partagé.")}
+          {t("30 jours sans ressaisir le code sur cet appareil. Laissez décoché sur un appareil partagé.")}
         </span>
       </span>
     </label>

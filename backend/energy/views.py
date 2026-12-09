@@ -1,6 +1,7 @@
 import hmac
 import logging
 import os
+import re
 import uuid
 from datetime import timedelta
 from decimal import ROUND_DOWN, Decimal
@@ -25,7 +26,11 @@ from .accounts import (
     SessionError,
     authenticate_by_name,
     compose_address,
-    issue_admin_token,
+    issue_admin_session,
+    revoke_all_sessions,
+    rotate_admin_refresh_token,
+    secret_code_problems,
+    unknown_identity_check,
     issue_subscriber_tokens,
     name_key,
     refresh_ttl,
@@ -46,7 +51,9 @@ from .consumption import (daily_consumption_breakdown, daily_series, hourly_read
                           weekly_consumption_breakdown)
 from .ingestion import apply_live_state, device_reply, is_newest, store_reading
 from .models import Alert, BudgetSetting, EnergyPlan, Meter, NewsArticle, PaymentEvent, Recharge, RelayCommand, Sector, Subscriber
-from .notifications import dispatch_alerts, notification_channels, send_notification, to_e164
+from .code_reset import (FORGOT_NEUTRAL_DETAIL, INVALID_LINK_DETAIL, has_reset_channel, reset_link,
+                         send_reset_link, subscriber_for_token)
+from .notifications import dispatch_alerts, notification_channels, run_in_background, send_notification, to_e164
 from .telegram import link_state as telegram_link_state
 from .pagination import StandardPagination, paginate
 from .relay_commands import COMMAND_RATE_LIMIT, IdempotencyConflict, TooManyCommands
@@ -58,6 +65,8 @@ from .serializers import (
     BATCH_MAX_RECORDS,
     BUFFERED_MAX_AGE,
     AdminLoginSerializer,
+    CodeForgotSerializer,
+    CodeResetSerializer,
     AssistantQuestionSerializer,
     BudgetSerializer,
     ConsumptionQuerySerializer,
@@ -112,6 +121,8 @@ logger = logging.getLogger(__name__)
 
 
 REFRESH_COOKIE_NAME = "vse_refresh"
+# Session du personnel (connexion « Espace personnel ») : cookie HTTP-only de session.
+ADMIN_REFRESH_COOKIE_NAME = "vse_admin_refresh"
 RESELLER_REFRESH_COOKIE_NAME = "vse_reseller_refresh"
 
 
@@ -125,7 +136,9 @@ def _set_refresh_cookie(response, token: str, request=None, remember: bool = Tru
     HTTP en développement local), sinon le navigateur rejette le cookie sur
     http://127.0.0.1:8000.
     """
-    secure = request.is_secure() if request is not None else (not settings.DEBUG)
+    # Secure dès que le site est servi en HTTPS (production) ; en HTTP local, le navigateur
+    # refuserait un cookie Secure.
+    secure = settings.HTTPS or (request.is_secure() if request is not None else not settings.DEBUG)
     response.set_cookie(
         cookie_name, token,
         max_age=int(refresh_ttl(True).total_seconds()) if remember else None,
@@ -144,6 +157,11 @@ def _session_response(request, user, meter, http_status=status.HTTP_200_OK, extr
     contient que le jeton d'accès (un script de la page ne peut pas lire le
     refresh token).
     """
+    # Nouvelle session à chaque connexion : la session déjà présente dans ce navigateur
+    # (cookie) est révoquée, jamais réutilisée.
+    previous = request.COOKIES.get(REFRESH_COOKIE_NAME, "")
+    if previous:
+        revoke_refresh_token(previous)
     access_token, refresh_token = issue_subscriber_tokens(user, meter, remember)
     body = {
         "token": access_token,
@@ -354,7 +372,8 @@ class SubscriberLoginView(APIView):
         data = serializer.validated_data
         if data.get("meter_code"):
             account = Subscriber.objects.select_related("meter").filter(meter_code=data["meter_code"]).first()
-            check = verify_secret(account, data["secret_code"]) if account else None
+            check = (verify_secret(account, data["secret_code"]) if account
+                     else unknown_identity_check(f"meter|{data['meter_code']}"))
         else:
             account, check = authenticate_by_name(Subscriber, data["last_name"], data["first_name"], data["secret_code"])
         if account is None and (check is None or not check.locked):
@@ -450,8 +469,27 @@ class SubscriberRegisterView(APIView):
                                  remember=data["remember"])
 
 
+def _safe_next(requested: str, staff: bool) -> str:
+    """Page où envoyer la personne après connexion, décidée par le serveur.
+
+    Personnel : l'administration de l'application (``/admin``, ou une de ses sous-pages
+    demandée avant la connexion). Autre compte : son tableau de bord (``/``). Jamais une
+    adresse extérieure ni l'adresse du back-office (``ADMIN_URL_PATH``).
+    """
+    if not staff:
+        return "/"
+    path = (requested or "").strip()
+    if re.fullmatch(r"/admin(/[A-Za-z0-9_\-/]*)?", path) and "//" not in path:
+        return path
+    return "/admin"
+
+
 class AdminLoginView(APIView):
-    """Connexion administrateur : compte Django `is_staff` (créé par `manage.py createsuperuser`)."""
+    """Connexion du personnel (``/connexion?espace=personnel``) : compte Django ``is_staff``.
+
+    Réponse : jeton d'accès (gardé en mémoire par la page), cookie HTTP-only de session pour
+    recharger la page sans se reconnecter, et ``redirect`` : la page où aller, choisie ici.
+    """
 
     authentication_classes = []
     permission_classes = [AllowAny]
@@ -468,15 +506,117 @@ class AdminLoginView(APIView):
             response["Retry-After"] = str(ADMIN_LOCK_SECONDS)
             return response
         user = authenticate(request, username=username, password=serializer.validated_data["password"])
-        # Même réponse pour un mot de passe faux et un compte non administrateur.
-        if user is None or not user.is_staff:
+        if user is None:
             return Response({"detail": "Identifiants incorrects."}, status=status.HTTP_401_UNAUTHORIZED)
-        return Response({
-            "access_token": issue_admin_token(user),
+        if not user.is_staff:
+            # Compte valable mais hors personnel : aucun accès administrateur, retour à l'accueil.
+            return Response({"redirect": _safe_next("", staff=False)})
+        previous = request.COOKIES.get(ADMIN_REFRESH_COOKIE_NAME, "")
+        if previous:
+            revoke_refresh_token(previous)
+        access_token, refresh_token = issue_admin_session(user)
+        response = Response({
+            "access_token": access_token,
             "token_type": "Bearer",
             "expires_in": int(ACCESS_TOKEN_TTL.total_seconds()),
             "admin": {"username": user.username},
+            "redirect": _safe_next(serializer.validated_data["suivant"], staff=True),
         })
+        _set_refresh_cookie(response, refresh_token, request, remember=False, cookie_name=ADMIN_REFRESH_COOKIE_NAME)
+        return response
+
+
+class AdminRefreshView(APIView):
+    """Personnel : nouveau jeton d'accès depuis le cookie HTTP-only (page rechargée)."""
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "token_refresh"
+
+    def post(self, request):
+        token = request.COOKIES.get(ADMIN_REFRESH_COOKIE_NAME, "")
+        if not token:
+            return Response({"detail": "Aucune session."}, status=status.HTTP_401_UNAUTHORIZED)
+        try:
+            user, access_token, refresh_token = rotate_admin_refresh_token(token)
+        except SessionError as exc:
+            response = Response({"detail": str(exc)}, status=status.HTTP_401_UNAUTHORIZED)
+            _clear_refresh_cookie(response, ADMIN_REFRESH_COOKIE_NAME)
+            return response
+        response = Response({
+            "access_token": access_token, "token_type": "Bearer",
+            "expires_in": int(ACCESS_TOKEN_TTL.total_seconds()), "admin": {"username": user.username},
+        })
+        _set_refresh_cookie(response, refresh_token, request, remember=False, cookie_name=ADMIN_REFRESH_COOKIE_NAME)
+        return response
+
+
+class AdminLogoutView(APIView):
+    """Personnel : déconnexion, la session est révoquée en base et le cookie effacé."""
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        token = request.COOKIES.get(ADMIN_REFRESH_COOKIE_NAME, "")
+        if token:
+            revoke_refresh_token(token)
+        response = Response({"logged_out": True})
+        _clear_refresh_cookie(response, ADMIN_REFRESH_COOKIE_NAME)
+        return response
+
+
+class SubscriberCodeForgotView(APIView):
+    """« Code oublié » : envoie un lien de réinitialisation aux contacts déjà enregistrés.
+
+    Réponse identique dans tous les cas (compteur inconnu, sans e-mail ni Telegram…).
+    """
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "code_reset"
+
+    def post(self, request):
+        serializer = CodeForgotSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        account = Subscriber.objects.select_related("meter").filter(meter_code=serializer.validated_data["meter_code"]).first()
+        if account is not None and account.secret_hash and has_reset_channel(account):
+            link = reset_link(request, account)
+            run_in_background(send_reset_link, account, link)
+        return Response({"detail": FORGOT_NEUTRAL_DETAIL})
+
+
+class SubscriberCodeResetView(APIView):
+    """Choix d'un nouveau code secret depuis le lien reçu (usage unique, 30 minutes)."""
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "code_reset"
+
+    def post(self, request):
+        serializer = CodeResetSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        with transaction.atomic():
+            account = subscriber_for_token(data["token"])
+            if account is None:
+                return Response({"detail": INVALID_LINK_DETAIL, "code": "link_invalid"}, status=status.HTTP_400_BAD_REQUEST)
+            account = Subscriber.objects.select_for_update().select_related("meter").get(pk=account.pk)
+            if subscriber_for_token(data["token"]) is None:  # utilisé entre-temps
+                return Response({"detail": INVALID_LINK_DETAIL, "code": "link_invalid"}, status=status.HTTP_400_BAD_REQUEST)
+            problems = secret_code_problems(data["secret_code"], (account.last_name, account.first_name, account.middle_name))
+            if problems:
+                return Response({"detail": problems[0], "secret_code": [problems[0]]}, status=status.HTTP_400_BAD_REQUEST)
+            if secret_already_used_by_homonym(Subscriber, account.name_key, data["secret_code"], account.pk):
+                return Response({"detail": "Choisissez un autre code secret.", "secret_code": ["Choisissez un autre code secret."]},
+                                status=status.HTTP_400_BAD_REQUEST)
+            set_secret(account, data["secret_code"])
+            account.save(update_fields=["secret_hash", "failed_secret_attempts", "secret_locked_until", "updated_at"])
+            revoke_all_sessions(account.meter.owner_open_id)
+        return Response({"detail": "Votre nouveau code est enregistré. Connectez-vous avec votre nom, votre prénom et ce code."})
 
 
 class TokenRefreshView(APIView):
