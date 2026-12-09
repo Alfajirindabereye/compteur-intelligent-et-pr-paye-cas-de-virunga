@@ -60,7 +60,7 @@ export default function Connexion() {
   };
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-muted/40 p-6">
+    <main className="vse-page-in flex min-h-screen items-center justify-center bg-muted/40 p-6">
       <Card className="w-full max-w-md border-0 shadow-sm">
         <CardContent className="p-8">
           <LockKeyhole aria-hidden className="mx-auto mb-4 h-6 w-6 text-brand-blue" />

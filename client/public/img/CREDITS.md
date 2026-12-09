@@ -1,7 +1,8 @@
 # Crédits des images de l'application
 
 Images servies sur `/img/` (2400 px ou taille d'origine si plus petite, et une version
-`-1280` pour les téléphones).
+`-1280` pour les téléphones). Chaque JPG a une copie `.webp` (plus légère) servie en premier ;
+le JPG reste la version de secours. Exception : `hero-pylone-foret*` (JPG seul, plus léger).
 
 | Fichier | Sujet | Source | Auteur | Licence |
 | --- | --- | --- | --- | --- |

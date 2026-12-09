@@ -68,6 +68,15 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
 - Accroche : fondu enchaîné de 800 ms et zoom lent (≤ 1,05) ; photo du Virunga en fond très
   atténué derrière « Fonctionnement » (images déjà présentes dans le projet).
 - Tout est coupé si le système demande moins d'animations ; aucune dépendance ajoutée.
+- Lot B (suite) : photos en **WebP** avec le JPG en secours (`<picture>`, −20 % environ ;
+  la forêt aux pylônes reste en JPG, plus léger) ; diaporama aussi en pause quand le
+  clavier y entre ; arrivée des pages en fondu de 8 px (280 ms) ; squelettes avec reflet
+  léger ; nouvelles alertes en glissé + fondu ; bouton de paiement « Paiement en cours… »
+  (`aria-busy`) ; message bref « Recharge confirmée » qui se ferme seul (5 s).
+- Plus aucune animation en boucle hors chargement : pulsation des pastilles « en ligne »
+  et règles mortes (halos, reflet en boucle, flottement) retirées.
+- Ton local : « Karibu sur Virunga Smart Energy », « Asante ! Votre recharge est
+  confirmée », « compteur prépayé (cash power) » une fois dans l'accroche.
 
 - Paiement mobile money : le chronomètre « Réf. … · 0:00 » pouvait afficher « -1:-14 » juste
   après l'envoi de la demande.

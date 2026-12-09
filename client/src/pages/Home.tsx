@@ -122,6 +122,22 @@ type Subscriber = {
   meterCode: string;
   accessToken?: string;
 };
+// Photos du projet en WebP (plus légères), le JPG restant la version de secours. Les photos
+// dont le WebP serait plus lourd que le JPG (forêt très détaillée) restent en JPG seul.
+const JPG_ONLY = /hero-pylone-foret/;
+function toWebp(value: string): string | null {
+  return JPG_ONLY.test(value) ? null : value.replace(/\.jpg(?=\s|$)/g, ".webp");
+}
+function Photo({ src, srcSet, sizes, ...rest }: React.ComponentProps<"img"> & { src: string }) {
+  const webp = toWebp(srcSet ?? src);
+  return (
+    <picture className="contents">
+      {webp && <source type="image/webp" srcSet={webp} sizes={sizes} />}
+      <img src={src} srcSet={srcSet} sizes={sizes} {...rest} />
+    </picture>
+  );
+}
+
 function PublicView({ login }: { login: () => void }) {
   const [index, setIndex] = useState(0);
   const [menu, setMenu] = useState(false);
@@ -255,9 +271,11 @@ function PublicView({ login }: { login: () => void }) {
           aria-roledescription="carrousel"
           onMouseEnter={() => setPaused(true)}
           onMouseLeave={() => setPaused(false)}
+          onFocus={() => setPaused(true)}
+          onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setPaused(false); }}
         >
           {slides.map((slide, position) => (
-            <img
+            <Photo
               key={slide[0]}
               src={slide[0]}
               srcSet={`${slide[0].replace(/\.jpg$/, "-1280.jpg")} 1280w, ${slide[0]} 2400w`}
@@ -276,14 +294,14 @@ function PublicView({ login }: { login: () => void }) {
           <div className="mx-auto grid max-w-7xl items-center gap-14 px-4 pb-16 pt-14 sm:px-6 lg:grid-cols-[1.15fr_.85fr] lg:px-8 lg:pb-24 lg:pt-24">
             <div className="vse-auth-in">
               <p className="inline-flex w-fit items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-1 text-xs font-semibold uppercase tracking-[.18em] text-sky-100 backdrop-blur">
-                <span className="vse-auth-pulse h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
                 {t("Énergie locale, impact durable")}
               </p>
               <h1 className="vse-auth-title mt-6 max-w-2xl text-2xl font-semibold leading-tight tracking-[-.05em]">
                 {t("L’énergie qui éclaire le quotidien.")}
               </h1>
               <p className="mt-6 max-w-xl text-sm leading-7 text-white/75 sm:leading-8">
-                {t("Virunga Smart Energy gère votre compteur prépayé intelligent : consommation en direct, recharge par mobile money, carte ou chez un revendeur agréé, alertes et conseils pour Goma et Rutshuru.")}
+                {t("Virunga Smart Energy gère votre compteur prépayé (cash power) intelligent : consommation en direct, recharge par mobile money, carte ou chez un revendeur agréé, alertes et conseils pour Goma et Rutshuru.")}
               </p>
               <div className="mt-8 flex flex-wrap gap-2">
                 {/* Le seul bouton principal de l'écran (bleu plein). */}
@@ -308,7 +326,7 @@ function PublicView({ login }: { login: () => void }) {
             </div>
             {/* Accueil public : aucun chiffre ni nom d'abonné, seulement les portes d'entrée. */}
             <div className="vse-auth-glass relative mx-auto hidden w-full max-w-[360px] rounded-xl p-6 text-white sm:block">
-              <p className="text-xs font-semibold uppercase tracking-[.16em] text-white/60">{t("Bienvenue")}</p>
+              <p className="text-xs font-semibold uppercase tracking-[.16em] text-white/60">{t("Karibu sur Virunga Smart Energy")}</p>
               <p className="mt-2 text-lg font-semibold leading-snug">{t("Choisissez votre espace")}</p>
               <ul className="mt-6 space-y-4 text-sm">
                 {[
@@ -391,7 +409,7 @@ function PublicView({ login }: { login: () => void }) {
         {/* Fonctionnement */}
         <section id="fonctionnement" className="vse-photo-band scroll-mt-24">
           {/* Photo du territoire en fond, très atténuée sous un voile clair (lisibilité). */}
-          <img src="/img/hero-virunga-paysage-1280.jpg" alt="" aria-hidden loading="lazy" decoding="async" className="vse-photo-bg" />
+          <Photo src="/img/hero-virunga-paysage-1280.jpg" alt="" aria-hidden loading="lazy" decoding="async" className="vse-photo-bg" />
           <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8 lg:py-28">
           <div className="max-w-2xl">
             <p className={eyebrow}>{t("Fonctionnement")}</p>
@@ -462,7 +480,7 @@ function PublicView({ login }: { login: () => void }) {
           <div className="mt-12 grid gap-6 md:grid-cols-3">
             {impact.map(({ image, icon: Icon, title, text }) => (
               <article key={title} className="vse-card-hover vse-observe group relative isolate flex min-h-[420px] flex-col justify-end overflow-hidden rounded-xl bg-slate-900 p-8 text-white shadow-sm">
-                <img src={image} alt="" loading="lazy" decoding="async" className="absolute inset-0 -z-20 h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-105" />
+                <Photo src={image} alt="" loading="lazy" decoding="async" className="absolute inset-0 -z-20 h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-105" />
                 <div aria-hidden className="absolute inset-0 -z-10 bg-gradient-to-t from-[#060c1a] via-[#060c1a]/55 to-transparent" />
                 <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-white/15 ring-1 ring-white/25 backdrop-blur"><Icon aria-hidden className="h-6 w-6" /></span>
                 <h3 className="mt-6 text-2xl font-semibold tracking-tight">{t(title)}</h3>
@@ -480,7 +498,7 @@ function PublicView({ login }: { login: () => void }) {
             <div className="mt-12 grid auto-rows-[190px] grid-cols-2 gap-4 lg:auto-rows-[250px] lg:grid-cols-4">
               {gallery.map(({ image, badge, title }, position) => (
                 <figure key={image} className={`vse-observe group relative overflow-hidden rounded-xl bg-muted ${position === 0 ? "col-span-2 row-span-2" : ""}`}>
-                  <img src={image} alt={t(title)} loading="lazy" decoding="async" className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-105" />
+                  <Photo src={image} alt={t(title)} loading="lazy" decoding="async" className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-105" />
                   <figcaption className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent p-6 pt-14 text-white">
                     <p className="text-xs font-semibold uppercase tracking-[.16em] text-sky-200">{t(badge)}</p>
                     <p className={`mt-1 font-semibold tracking-tight ${position === 0 ? "text-2xl" : "text-sm"}`}>{t(title)}</p>
@@ -494,7 +512,7 @@ function PublicView({ login }: { login: () => void }) {
         {/* Revendeurs */}
         <section className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8">
           <div className="relative isolate overflow-hidden rounded-xl bg-[#0b1630] px-6 py-14 text-white shadow-sm sm:px-12 lg:px-16">
-            <img src="/img/pylones-champs.jpg" alt="" loading="lazy" decoding="async" className="absolute inset-0 -z-20 h-full w-full object-cover opacity-35" />
+            <Photo src="/img/pylones-champs.jpg" alt="" loading="lazy" decoding="async" className="absolute inset-0 -z-20 h-full w-full object-cover opacity-35" />
             <div aria-hidden className="absolute inset-0 -z-10 bg-gradient-to-r from-[#0b1630] via-[#0b1630]/85 to-[#0b1630]/30" />
             <div className="max-w-2xl">
               <p className="text-xs font-semibold uppercase tracking-[.18em] text-sky-200">{t("Réseau de revendeurs agréés")}</p>
@@ -2347,7 +2365,7 @@ function Dashboard({
         { opacity: 0, transform: "translateY(8px)" },
         { opacity: 1, transform: "none" },
       ],
-      { duration: 320, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+      { duration: 280, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" }
     );
   }, [activeView]);
   // Ancre demandée depuis une sous-rubrique de la barre latérale : on fait
@@ -2966,7 +2984,7 @@ function Dashboard({
                     (alert, index) => (
                       <div
                         key={alert.id ?? `${alert.kind}-${index}`}
-                        className={`flex items-start justify-between gap-2 rounded-xl border p-4 ${ALERT_STYLE[alert.severity] ?? ALERT_STYLE.INFO}`}
+                        className={`vse-alert-in flex items-start justify-between gap-2 rounded-xl border p-4 ${ALERT_STYLE[alert.severity] ?? ALERT_STYLE.INFO}`}
                       >
                         <div className="flex items-start gap-2">
                           <AlertSeverityIcon severity={alert.severity} />

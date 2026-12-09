@@ -262,7 +262,7 @@ export default function Admin() {
           </div>
         </div>
       </header>
-      <main className="container space-y-6 py-8">
+      <main className="vse-page-in container space-y-6 py-8">
         {error && (
           <p role="alert" className="flex items-start gap-2 rounded-xl border border-amber-500/40 bg-card p-4 text-xs text-foreground">
             <AlertTriangle aria-hidden className="h-4 w-4 text-warning-ink" />

@@ -147,6 +147,17 @@ Compte de démonstration (seed de migration) : prénom `Ndabereye`, nom
   (bac à sable PawaPay) accepté (202). Carte : Flutterwave répondait « 403 Forbidden » ce soir-là
   depuis ce réseau (code `payments.py` inchangé).
 
+## Interface — lot B (09/12/2026, vérifié par exécution)
+
+- Jetons de durée et de courbe, boutons (survol, appui, focus 2 px, onde et reflet unique
+  sur le bouton principal), cartes qui se soulèvent, menu souligné, apparition au défilement
+  (une fois, 8 px), arrivée des pages (280 ms), diaporama 800 ms / 6 s, zoom ≤ 1,05, pause
+  au survol et au clavier, photos WebP + JPG de secours, squelettes, alertes glissées,
+  « Paiement en cours… » (`aria-busy`), toast qui se ferme seul. Tout est coupé avec
+  `prefers-reduced-motion`. Aucune boucle infinie hors chargement (spinner, squelette).
+- Vérifié : 104 tests de l'interface, compilation, Chrome 360 et 1280 px sans débordement
+  ni erreur console, paiement mobile money en bac à sable (202).
+
 ## Consommation progressive — lot A (09/12/2026, vérifié par exécution)
 
 - Puce PZEM Wokwi : curseur « Profil » (0 Réel, 1 Lent 0,5 kWh/min, 2 Démo 1 kWh/min par

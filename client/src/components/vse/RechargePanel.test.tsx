@@ -26,8 +26,10 @@ const mocks = vi.hoisted(() => {
     downloadReceiptPdf: vi.fn(),
     getRememberedIdentity: vi.fn(() => null),
     setRememberedIdentity: vi.fn(),
+    toastSuccess: vi.fn(),
   };
 });
+vi.mock("sonner", () => ({ toast: { success: mocks.toastSuccess } }));
 
 vi.mock("@/lib/djangoEnergy", () => mocks);
 
@@ -69,7 +71,9 @@ describe("RechargePanel", () => {
     await user.click(screen.getByRole("button", { name: /Payer 25.000 FC/ }));
     expect(mocks.initiatePayment).toHaveBeenCalledWith("tok", "pawapay", 25000, "CDF", { secretCode: "Kiv@2580", phoneNumber: "0993456789", network: "ORANGE_COD" });
 
-    expect(await screen.findByText("Recharge réussie")).toBeInTheDocument();
+    expect(await screen.findByText("Asante ! Votre recharge est confirmée")).toBeInTheDocument();
+    // Message bref (toast) qui se ferme seul, en plus de l'écran de confirmation.
+    expect(mocks.toastSuccess).toHaveBeenCalledWith("Recharge confirmée", { description: "Asante ! Votre recharge est confirmée" });
     expect(screen.getByText("26,40 kWh")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Télécharger le reçu PDF/ })).toBeInTheDocument();
     expect(onDone).toHaveBeenCalled();

@@ -589,7 +589,7 @@ export const WORDS_HOME: Record<string, [string, string]> = {
   "Crédits photo": ["Photo credits", "Picha"],
   "Exemple": ["Example", "Mfano"],
   // Accueil public (aucune donnée d'abonné avant connexion)
-  "Bienvenue": ["Welcome", "Karibu"],
+  "Karibu sur Virunga Smart Energy": ["Karibu to Virunga Smart Energy", "Karibu Virunga Smart Energy"],
   "Choisissez votre espace": ["Choose your space", "Chagua sehemu yako"],
   "Abonné : votre compteur, après connexion avec votre nom et votre code secret": ["Subscriber: your meter, after signing in with your name and secret code", "Mteja: mita yako, baada ya kuingia kwa jina lako na nambari yako ya siri"],
   "Revendeur agréé : vente de crédit à vos clients": ["Approved reseller: sell credit to your customers", "Muuzaji aliyeidhinishwa: uza salio kwa wateja wako"],

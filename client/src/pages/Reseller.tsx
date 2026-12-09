@@ -914,7 +914,7 @@ function ResellerHome({
   };
 
   return (
-    <div className="vse-auth-paper min-h-screen overflow-x-clip text-foreground">
+    <div className="vse-page-in vse-auth-paper min-h-screen overflow-x-clip text-foreground">
       <TopBar>
         <Button variant="ghost" size="sm" onClick={() => void signOut()} className="min-h-9 rounded-full">
           <LogOut aria-hidden className="h-4 w-4 sm:mr-2" />
