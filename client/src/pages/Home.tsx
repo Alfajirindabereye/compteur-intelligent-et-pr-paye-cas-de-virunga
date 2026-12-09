@@ -3012,7 +3012,8 @@ function Dashboard({
           <div
             className={`grid gap-4 ${viewCls("recharges") === "" ? "xl:grid-cols-2" : ""}`}
           >
-            <div id="panel-recharges" className={viewCls("recharges")}>
+            {/* La recharge est seule dans sa vue : carte centrée, largeur de lecture confortable. */}
+            <div id="panel-recharges" className={`mx-auto w-full max-w-2xl xl:col-span-2 ${viewCls("recharges")}`}>
               <RechargePanel
                 token={subscriber.accessToken}
                 onDone={refresh}
