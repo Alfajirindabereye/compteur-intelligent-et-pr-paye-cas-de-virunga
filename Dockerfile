@@ -1,5 +1,5 @@
 # --- Étape 1 : construction de l'interface (Vite) ---------------------------
-FROM node:22-slim AS frontend
+FROM node:26-slim AS frontend
 WORKDIR /app
 RUN npm install -g corepack@latest && corepack enable
 COPY package.json pnpm-lock.yaml ./
