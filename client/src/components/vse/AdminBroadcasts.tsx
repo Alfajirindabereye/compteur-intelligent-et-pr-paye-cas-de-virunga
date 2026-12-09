@@ -4,7 +4,8 @@ import { Archive, Loader2, Megaphone, Send, Sparkles, Trash2 } from "lucide-reac
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { t, intlLocale } from "@/i18n";
+import { t } from "@/i18n";
+import { formatDateTime } from "@/lib/format";
 import {
   broadcastAction,
   deleteBroadcast,
@@ -209,7 +210,7 @@ export function AdminBroadcasts({ token }: { token: string }) {
               <p className="mt-2 text-xs text-muted-foreground">
                 {t("Information brute")} : « {item.raw_input} » · {t("rédigé par")}{" "}
                 {item.drafted_by_engine === "deepseek" ? t("l'agent IA (DeepSeek)") : t("le modèle de rédaction local (IA non configurée)")}
-                {item.published_at && ` · ${t("publié par")} ${item.published_by} ${t("le")} ${new Date(item.published_at).toLocaleString(intlLocale())}`}
+                {item.published_at && ` · ${t("publié par")} ${item.published_by} ${t("le")} ${formatDateTime(item.published_at)}`}
               </p>
               <div className="mt-4 flex flex-wrap gap-2">
                 {draft && (

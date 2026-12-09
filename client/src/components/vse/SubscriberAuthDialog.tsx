@@ -398,7 +398,7 @@ export function SubscriberAuthDialog({
               <>
                 {showRememberedCard ? (
                   <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/40 p-4">
-                    <span aria-hidden className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-brand-blue to-brand-navy text-sm font-semibold text-white ring-4 ring-brand-blue/15">
+                    <span aria-hidden className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand-blue text-sm font-semibold text-white">
                       {(remembered.firstName[0] ?? "").toUpperCase()}
                       {(remembered.lastName[0] ?? "").toUpperCase()}
                     </span>

@@ -84,7 +84,7 @@ describe("Espace revendeur", () => {
     await user.click(screen.getByRole("button", { name: /Vérifier/ }));
     expect(await screen.findByText("N. ALFAJIRI")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /^5\s000$/ }));
-    expect(screen.getByText("2 kWh")).toBeInTheDocument();
+    expect(screen.getByText("2,00 kWh")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Émettre le token" }));
     expect(mocks.sellCredit).toHaveBeenCalledWith({ meterCode: "16985283225789916672", amountCdf: 5000, customerPhone: "", sendWhatsapp: true });
     expect(await screen.findByText("VSE.abc.def")).toBeInTheDocument();

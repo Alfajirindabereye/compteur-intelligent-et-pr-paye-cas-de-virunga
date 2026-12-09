@@ -7,7 +7,7 @@
  * (30 jours si « Rester connecté »).
  */
 import { parseJson, setRememberedIdentity, setSessionHint } from "@/lib/djangoEnergy";
-import { intlLocale } from "@/i18n";
+import { formatFc } from "@/lib/format";
 
 const RESELLER_TOKEN_KEY = "virunga-reseller-token";
 
@@ -335,6 +335,7 @@ export const DOC_TYPE_LABELS: Record<BusinessDocType, string> = {
   AUTRE: "Autre document officiel",
 };
 
+/** Montant en francs congolais, au format commun de l'interface : « 25 000 FC ». */
 export function formatCdf(value: number) {
-  return `${new Intl.NumberFormat(intlLocale()).format(Math.round(value))} CDF`;
+  return formatFc(value);
 }

@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Loader2, MailCheck, RefreshCw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { t, intlLocale } from "@/i18n";
+import { t } from "@/i18n";
+import { formatDateTime } from "@/lib/format";
 import { parseJson } from "@/lib/djangoEnergy";
 
 type Channel = "email" | "sms" | "whatsapp";
@@ -133,7 +134,7 @@ export function AdminNotifications({ token }: { token: string }) {
               {journal.logs.map(row => (
                 <tr key={row.id} className="border-b border-border last:border-0 align-top">
                   <td className="whitespace-nowrap px-6 py-2 tabular-nums">
-                    {new Date(row.created_at).toLocaleString(intlLocale(), { dateStyle: "short", timeStyle: "short" })}
+                    {formatDateTime(row.created_at)}
                   </td>
                   <td className="px-4 py-2">
                     {t(PURPOSE_LABEL[row.purpose] ?? row.purpose)}

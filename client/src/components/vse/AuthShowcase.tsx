@@ -32,7 +32,7 @@ const CONTENT: Record<Variant, { image: string; eyebrow: string; title: string; 
 
 function TokenTicket() {
   return (
-    <div className="vse-auth-glass vse-auth-float w-full max-w-[340px] rounded-xl p-6 text-white">
+    <div className="vse-auth-glass w-full max-w-[340px] rounded-xl p-6 text-white">
       <div className="flex items-center justify-between">
         <span className="inline-flex items-center gap-2 rounded-full bg-emerald-400/15 px-2 py-1 text-xs font-semibold uppercase tracking-wider text-emerald-300">
           <span className="vse-auth-pulse h-1.5 w-1.5 rounded-full bg-emerald-400" />
@@ -46,7 +46,7 @@ function TokenTicket() {
         <span className="text-lg font-semibold text-white/70">kWh</span>
       </p>
       <p className="text-sm text-white/65">10 000 FC · {t("client du revendeur")}</p>
-      <div className="vse-auth-shine mt-4 rounded-xl border border-dashed border-white/25 bg-black/25 px-4 py-2">
+      <div className="mt-4 rounded-xl border border-dashed border-white/25 bg-black/25 px-4 py-2">
         <p className="truncate font-mono text-xs tracking-wide text-sky-200">4821 0937 5512 8846 3071</p>
       </div>
       <div className="mt-4 flex items-center gap-2 text-xs text-white/70">
@@ -60,7 +60,7 @@ function TokenTicket() {
 export function LiveMeter() {
   const bars = [38, 52, 44, 70, 62, 85, 58, 66, 48, 74, 90, 64];
   return (
-    <div className="vse-auth-glass vse-auth-float w-full max-w-[340px] rounded-xl p-6 text-white">
+    <div className="vse-auth-glass w-full max-w-[340px] rounded-xl p-6 text-white">
       <div className="flex items-center justify-between">
         <span className="inline-flex items-center gap-2 rounded-full bg-emerald-400/15 px-2 py-1 text-xs font-semibold uppercase tracking-wider text-emerald-300">
           <span className="vse-auth-pulse h-1.5 w-1.5 rounded-full bg-emerald-400" />
@@ -81,7 +81,7 @@ export function LiveMeter() {
         {bars.map((height, index) => (
           <span
             key={index}
-            className={`flex-1 rounded-t-md ${index === bars.length - 2 ? "bg-amber-300" : "bg-sky-300/70"}`}
+            className={`flex-1 rounded-t-md ${index === bars.length - 2 ? "bg-white" : "bg-sky-300/70"}`}
             style={{ height: `${height}%` }}
           />
         ))}
@@ -110,8 +110,6 @@ export function AuthShowcase({ variant, compact = false }: { variant: Variant; c
       <img src={content.image} alt="" aria-hidden className="absolute inset-0 -z-20 h-full w-full object-cover opacity-70" />
       <div aria-hidden className="vse-auth-veil absolute inset-0 -z-10" />
       <div aria-hidden className="vse-auth-grid absolute inset-0 -z-10" />
-      <div aria-hidden className="vse-auth-glow vse-auth-glow--blue -left-24 top-1/4 -z-10 h-72 w-72" />
-      <div aria-hidden className="vse-auth-glow vse-auth-glow--amber -right-16 bottom-10 -z-10 h-60 w-60" />
 
       <div className={`flex flex-1 flex-col ${compact ? "gap-8 p-8" : "gap-10 p-8 xl:p-14"}`}>
         <a href={variant === "reseller" ? "/revendeur" : "/"} className="flex w-fit items-center gap-2">

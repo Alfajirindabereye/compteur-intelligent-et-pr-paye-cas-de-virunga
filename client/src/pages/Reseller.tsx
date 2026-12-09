@@ -27,12 +27,14 @@ import {
   Users,
   Wallet,
   X,
+  XCircle,
   Zap,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { t, intlLocale } from "@/i18n";
+import { formatDateTime, formatKwh } from "@/lib/format";
 import { useLocale } from "@/i18n/I18nContext";
 import { Brand, ThemeToggle } from "@/components/vse/Brand";
 import { hasSessionHint } from "@/lib/djangoEnergy";
@@ -301,7 +303,7 @@ function ResellerLogin({ onSession, goRegister }: { onSession: () => Promise<voi
   return (
     <form noValidate onSubmit={submit} className="space-y-4">
       <div className="mb-2">
-        <span className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-brand-blue to-brand-navy text-white shadow-sm shadow-brand-blue/25">
+        <span className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-brand-blue text-white">
           <Store aria-hidden className="h-6 w-6" />
         </span>
         <h2 className="text-2xl font-semibold tracking-[-.035em]">{remembered ? t("Bon retour !") : t("Connexion revendeur")}</h2>
@@ -311,7 +313,7 @@ function ResellerLogin({ onSession, goRegister }: { onSession: () => Promise<voi
       </div>
       {remembered ? (
         <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/40 p-4">
-          <span aria-hidden className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-brand-blue to-brand-navy text-sm font-semibold text-white ring-4 ring-brand-blue/15">
+          <span aria-hidden className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand-blue text-sm font-semibold text-white">
             {(remembered.firstName[0] ?? "").toUpperCase()}
             {(remembered.lastName[0] ?? "").toUpperCase()}
           </span>
@@ -695,12 +697,12 @@ function ResellerRegister({ onSession }: { onSession: () => Promise<void> }) {
           <FormField id={`${uid}-gps`} label={t("Position GPS du point de vente")} optional error={errors.gps}
             hint={gps ? undefined : t("Renforce la sécurité : la boutique est retrouvée sur la carte.")}>
             {gps ? (
-              <div className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/5 p-4 text-sm">
-                <MapPin aria-hidden className="h-5 w-5 shrink-0" />
+              <div className="flex items-center gap-2 rounded-xl border border-green-600/40 bg-green-600/5 p-4 text-sm">
+                <MapPin aria-hidden className="h-5 w-5 shrink-0 text-success-ink" />
                 <span className="min-w-0 flex-1 font-mono text-xs">
                   {gps.lat.toFixed(5)}, {gps.lng.toFixed(5)} <span className="text-muted-foreground">(± {nf(gps.accuracy)} m)</span>
                 </span>
-                <button type="button" onClick={() => setGps(null)} aria-label={t("Retirer la position")} className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-muted">
+                <button type="button" onClick={() => setGps(null)} aria-label={t("Retirer la position")} title={t("Retirer la position")} className="flex h-11 w-11 items-center justify-center rounded-xl hover:bg-muted lg:h-9 lg:w-9">
                   <X aria-hidden className="h-4 w-4" />
                 </button>
               </div>
@@ -820,12 +822,11 @@ function StatusBanner({ data }: { data: ResellerDashboard }) {
   );
 }
 
-function Kpi({ icon, label, value, sub, tone = "blue" }: { icon: ReactNode; label: string; value: string; sub?: string; tone?: "blue" | "amber" | "emerald" | "violet" }) {
+function Kpi({ icon, label, value, sub, tone = "blue" }: { icon: ReactNode; label: string; value: string; sub?: string; tone?: "blue" | "amber" | "emerald" }) {
   const tones = {
     blue: "bg-brand-blue/10 text-brand-blue-ink",
     amber: "bg-amber-500/10 text-amber-700 dark:text-amber-400",
     emerald: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
-    violet: "bg-violet-500/10 text-violet-700 dark:text-violet-400",
   } as const;
   return (
     <div className="group rounded-xl border border-border bg-card p-4 shadow-sm transition-shadow hover:shadow-sm sm:p-6">
@@ -924,7 +925,6 @@ function ResellerHome({
         <div className="relative isolate overflow-hidden rounded-xl bg-[#060c1a] px-6 py-6 text-white shadow-sm sm:px-8 sm:py-8">
           <img src="/img/pylones-champs.jpg" alt="" aria-hidden className="absolute inset-0 -z-20 h-full w-full object-cover opacity-45" />
           <div aria-hidden className="vse-auth-veil absolute inset-0 -z-10" />
-          <div aria-hidden className="vse-auth-glow vse-auth-glow--blue -right-10 -top-16 -z-10 h-56 w-56" />
           <div className="flex flex-wrap items-end justify-between gap-6">
             <div className="min-w-0">
               <p className="flex items-center gap-2 text-sm text-white/70">
@@ -956,9 +956,9 @@ function ResellerHome({
 
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
           <Kpi tone="blue" icon={<ReceiptText aria-hidden className="h-4 w-4" />} label={t("Ventes du jour")} value={nf(stats.today_count)} sub={formatCdf(stats.today_amount_cdf)} />
-          <Kpi tone="emerald" icon={<Wallet aria-hidden className="h-4 w-4" />} label={t("Total encaissé")} value={nf(stats.total_amount_cdf)} sub={`CDF · ${nf(stats.total_count)} ${t("ventes")}`} />
-          <Kpi tone="amber" icon={<Zap aria-hidden className="h-4 w-4" />} label={t("Énergie vendue")} value={nf(stats.total_energy_kwh, 1)} sub="kWh" />
-          <Kpi tone="violet" icon={<Users aria-hidden className="h-4 w-4" />} label={t("Clients servis")} value={nf(stats.customers)} sub={t("compteurs distincts")} />
+          <Kpi tone="blue" icon={<Wallet aria-hidden className="h-4 w-4" />} label={t("Total encaissé")} value={formatCdf(stats.total_amount_cdf)} sub={`${nf(stats.total_count)} ${t("ventes")}`} />
+          <Kpi tone="blue" icon={<Zap aria-hidden className="h-4 w-4" />} label={t("Énergie vendue")} value={formatKwh(stats.total_energy_kwh)} sub={t("depuis l'agrément")} />
+          <Kpi tone="blue" icon={<Users aria-hidden className="h-4 w-4" />} label={t("Clients servis")} value={nf(stats.customers)} sub={t("compteurs distincts")} />
         </div>
 
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
@@ -1029,7 +1029,7 @@ function SellPanel({
     setError("");
     if (!meter) return;
     if (!Number.isFinite(effective) || effective < 500) {
-      setError(t("Montant minimum : 500 CDF."));
+      setError(t("Montant minimum : 500 FC."));
       return;
     }
     if (customerPhone && !isValidWhatsappNumber(customerPhone)) {
@@ -1060,18 +1060,18 @@ function SellPanel({
 
   const whatsappShare = result
     ? `https://wa.me/${(customerPhone || "").replace(/\D/g, "")}?text=${encodeURIComponent(
-        `${t("Virunga Smart Energy — votre code de recharge, à taper au clavier du compteur")} (${nf(result.energy_kwh, 3)} kWh) :\n${groupKeypadCode(result.token)}`
+        `${t("Virunga Smart Energy — votre code de recharge, à taper au clavier du compteur")} (${formatKwh(result.energy_kwh)}) :\n${groupKeypadCode(result.token)}`
       )}`
     : "";
 
   return (
     <section aria-labelledby={`${uid}-title`} className="relative overflow-hidden rounded-xl border border-border bg-card shadow-sm">
-      <div className="vse-auth-shine border-b border-border bg-gradient-to-br from-[#2f6fc0] via-[#1f4f8f] to-[#142f57] px-6 py-6 text-white sm:px-6">
+      <div className="border-b border-border bg-brand-blue px-6 py-6 text-white">
         <h2 id={`${uid}-title`} className="flex items-center gap-2 text-lg font-semibold tracking-tight">
           <Zap aria-hidden className="h-5 w-5" />
           {t("Vendre du crédit")}
         </h2>
-        <p className="mt-1 text-sm text-white/80">{t("1 kWh = {r} CDF · le token est signé par Virunga.", { r: nf(rate) })}</p>
+        <p className="mt-1 text-sm text-white/80">{t("1 kWh = {r} FC · le token est signé par Virunga Smart Energy.", { r: nf(rate) })}</p>
       </div>
 
       <div className="p-6 sm:p-6">
@@ -1080,7 +1080,7 @@ function SellPanel({
             <div className="flex items-center gap-2">
               <CheckCircle2 aria-hidden className="h-6 w-6 shrink-0" />
               <div>
-                <p className="text-lg font-semibold">{t("Token émis : {k} kWh", { k: nf(result.energy_kwh, 3) })}</p>
+                <p className="text-lg font-semibold">{t("Token émis : {k}", { k: formatKwh(result.energy_kwh) })}</p>
                 <p className="text-sm text-muted-foreground">{formatCdf(result.amount_cdf)} · {result.holder} · {formatMeterCode(result.meter_code)}</p>
               </div>
             </div>
@@ -1168,12 +1168,12 @@ function SellPanel({
                       </button>
                     ))}
                   </div>
-                  <FormField id={`${uid}-custom`} label={t("Autre montant (CDF)")} optional className="mt-4">
+                  <FormField id={`${uid}-custom`} label={t("Autre montant (FC)")} optional className="mt-4">
                     <Input id={`${uid}-custom`} inputMode="numeric" value={custom}
                       onChange={event => setCustom(event.target.value.replace(/\D/g, "").slice(0, 7))} className="h-12" placeholder="Ex. 7500" />
                   </FormField>
                   <p className="mt-4 rounded-xl bg-muted/60 px-4 py-4 text-sm">
-                    {t("Le client reçoit")} <span className="font-semibold">{nf(kwh, 3)} kWh</span> {t("pour")} <span className="font-semibold">{formatCdf(effective || 0)}</span>
+                    {t("Le client reçoit")} <span className="font-semibold">{formatKwh(kwh)}</span> {t("pour")} <span className="font-semibold">{formatCdf(effective || 0)}</span>
                   </p>
                 </div>
                 <FormField id={`${uid}-phone`} label={t("3. WhatsApp du client")} optional hint={t("Pour lui envoyer le token directement.")}>
@@ -1191,7 +1191,12 @@ function SellPanel({
                 </Button>
               </form>
             )}
-            {error && <p role="alert" className="mt-4 rounded-xl border border-red-500/40 bg-red-500/5 p-4 text-sm">{error}</p>}
+            {error && (
+              <p role="alert" className="mt-4 flex items-start gap-2 rounded-xl border border-red-500/40 bg-red-500/5 p-4 text-sm">
+                <XCircle aria-hidden className="h-4 w-4 text-danger-ink" />
+                {error}
+              </p>
+            )}
           </div>
         )}
       </div>
@@ -1261,10 +1266,13 @@ function SalesHistory({ sales, error, total, onMore, loadingMore }: {
         <span className="text-xs text-muted-foreground">{t("{n} sur {total}", { n: sales.length, total: Math.max(total, sales.length) })}</span>
       </div>
       {error ? (
-        <p className="p-6 text-sm text-red-600">{error}</p>
+        <p role="alert" className="flex items-start gap-2 p-6 text-sm text-danger-ink">
+          <XCircle aria-hidden className="h-4 w-4" />
+          {error}
+        </p>
       ) : sales.length === 0 ? (
         <div className="p-10 text-center text-sm text-muted-foreground">
-          <ReceiptText aria-hidden className="mx-auto mb-2 h-6 w-6 opacity-40" />
+          <ReceiptText aria-hidden className="mx-auto mb-2 h-6 w-6" />
           {t("Aucune vente pour le moment. Votre première vente apparaîtra ici.")}
         </div>
       ) : (
@@ -1272,15 +1280,16 @@ function SalesHistory({ sales, error, total, onMore, loadingMore }: {
           {sales.map(sale => (
             <li key={sale.id} className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 px-6 py-4 sm:grid-cols-[9rem_1fr_8rem_7rem_auto] sm:px-6">
               <p className="text-xs text-muted-foreground">
-                {new Date(sale.created_at).toLocaleString(intlLocale(), { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}
+                {formatDateTime(sale.created_at)}
               </p>
               <p className="order-first col-span-2 min-w-0 truncate font-semibold sm:order-none sm:col-span-1">
                 {sale.holder} <span className="font-mono text-xs font-normal text-muted-foreground">…{sale.meter_code.slice(-6)}</span>
               </p>
               <p className="text-sm font-semibold sm:text-right">{formatCdf(sale.amount_cdf)}</p>
-              <p className="hidden text-sm text-muted-foreground sm:block sm:text-right">{nf(sale.energy_kwh, 3)} kWh</p>
+              <p className="hidden text-sm text-muted-foreground sm:block sm:text-right">{formatKwh(sale.energy_kwh)}</p>
               <div className="col-span-2 flex items-center justify-between gap-2 sm:col-span-1 sm:justify-end">
-                <span className={`rounded-full px-2 py-1 text-xs font-semibold ${sale.token_used ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" : "bg-amber-500/10 text-amber-700 dark:text-amber-400"}`}>
+                <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold ${sale.token_used ? "bg-green-600/10 text-success-ink" : "bg-amber-500/10 text-warning-ink"}`}>
+                  {sale.token_used ? <CheckCircle2 aria-hidden className="h-4 w-4" /> : <Clock3 aria-hidden className="h-4 w-4" />}
                   {sale.token_used ? t("Utilisé") : t("En attente")}
                 </span>
                 {sale.token && (
@@ -1290,7 +1299,8 @@ function SalesHistory({ sales, error, total, onMore, loadingMore }: {
                       if (await copyText(sale.token ?? "")) setCopiedId(sale.id);
                     }}
                     aria-label={t("Copier le token")}
-                    className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-muted"
+                    title={t("Copier le token")}
+                    className="flex h-11 w-11 items-center justify-center rounded-xl hover:bg-muted lg:h-9 lg:w-9"
                   >
                     {copiedId === sale.id ? <CheckCircle2 aria-hidden className="h-4 w-4" /> : <Copy aria-hidden className="h-4 w-4" />}
                   </button>

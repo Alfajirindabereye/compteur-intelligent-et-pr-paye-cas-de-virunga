@@ -36,7 +36,7 @@ afterEach(() => {
 
 describe("admin supervision", () => {
   it("shows the refusal message when the administrator login fails", async () => {
-    mocks.loginAdmin.mockRejectedValue(new Error("Identifiants administrateur invalides."));
+    mocks.loginAdmin.mockRejectedValue(new Error("Identifiants incorrects."));
     const user = userEvent.setup();
     render(<Admin />);
 
@@ -44,7 +44,7 @@ describe("admin supervision", () => {
     await user.type(screen.getByLabelText("Mot de passe"), "faux");
     await user.click(screen.getByRole("button", { name: "Se connecter" }));
 
-    expect(await screen.findByText("Identifiants administrateur invalides.")).toBeInTheDocument();
+    expect(await screen.findByText("Identifiants incorrects.")).toBeInTheDocument();
     expect(mocks.getAdminOverview).not.toHaveBeenCalled();
   });
 

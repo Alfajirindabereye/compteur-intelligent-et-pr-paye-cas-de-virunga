@@ -1,5 +1,5 @@
 import { parseJson } from "@/lib/djangoEnergy";
-import { intlLocale } from "@/i18n";
+import { formatDateTime } from "@/lib/format";
 
 export type BroadcastKind = "COUPURE" | "MAINTENANCE" | "INFORMATION";
 export type BroadcastStatus = "DRAFT" | "PUBLISHED" | "ARCHIVED";
@@ -78,8 +78,7 @@ export async function broadcastAction(token: string, id: number, action: "publis
 }
 
 export function formatPeriod(start: string | null, end: string | null) {
-  const fmt = (value: string) =>
-    new Date(value).toLocaleString(intlLocale(), { weekday: "short", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+  const fmt = (value: string) => formatDateTime(value);
   if (start && end) return `${fmt(start)} → ${fmt(end)}`;
   if (start) return `À partir du ${fmt(start)}`;
   if (end) return `Jusqu'au ${fmt(end)}`;

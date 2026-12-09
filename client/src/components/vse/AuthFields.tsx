@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Check, Circle, Eye, EyeOff, Sparkles } from "lucide-react";
+import { Check, Circle, Eye, EyeOff, Sparkles, XCircle } from "lucide-react";
 
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -38,7 +38,8 @@ export function FormField({
       </Label>
       <div className="mt-2">{children}</div>
       {error ? (
-        <p id={`${id}-error`} role="alert" className="mt-2 text-xs font-normal text-red-600 dark:text-red-400">
+        <p id={`${id}-error`} role="alert" className="mt-2 flex items-start gap-2 text-xs text-danger-ink">
+          <XCircle aria-hidden className="h-4 w-4" />
           {error}
         </p>
       ) : hint ? (

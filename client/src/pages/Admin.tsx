@@ -1,4 +1,4 @@
-import React, { useEffect, useState, type FormEvent } from "react";
+import React, { useEffect, useRef, useState, type FormEvent } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -13,13 +13,27 @@ import {
   type AdminOverview,
 } from "@/lib/djangoEnergy";
 import { Link } from "wouter";
-import { ArrowLeft, BellRing, Cpu, Gauge, LockKeyhole, LogOut, RadioTower, ShieldAlert } from "lucide-react";
+import { AlertTriangle, ArrowLeft, BellRing, Cpu, Gauge, LockKeyhole, LogOut, RadioTower, ShieldAlert } from "lucide-react";
 import { t } from "@/i18n";
 import { AdminBroadcasts } from "@/components/vse/AdminBroadcasts";
 import { AdminNotifications } from "@/components/vse/AdminNotifications";
 import { AdminResellers } from "@/components/vse/AdminResellers";
 import { useLocale } from "@/i18n/I18nContext";
 import { groupKeypadCode } from "@/lib/keypadCode";
+
+/** Déconnexion automatique après 30 minutes sans activité (souris, clavier, toucher). */
+export const ADMIN_IDLE_MS = 30 * 60 * 1000;
+
+/** Page privée : demande aux moteurs de recherche de ne pas l'indexer ni suivre ses liens. */
+function useNoIndex() {
+  useEffect(() => {
+    const meta = document.createElement("meta");
+    meta.name = "robots";
+    meta.content = "noindex, nofollow";
+    document.head.appendChild(meta);
+    return () => meta.remove();
+  }, []);
+}
 
 function AdminLogin({ onLogin }: { onLogin: (token: string) => void }) {
   const [username, setUsername] = useState("");
@@ -175,15 +189,39 @@ function TokenIssuer({ token }: { token: string }) {
 export default function Admin() {
   // Consomme la langue active : changer de langue rafraîchit l'écran.
   useLocale();
+  useNoIndex();
   const [token, setToken] = useState<string | null>(() => getAdminToken());
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [error, setError] = useState("");
+  const [idleNotice, setIdleNotice] = useState(false);
+  const idleTimer = useRef<number | undefined>(undefined);
 
   const logout = () => {
     clearAdminSession();
     setToken(null);
     setOverview(null);
   };
+
+  // Session inactive : on ferme l'accès administrateur au bout de ADMIN_IDLE_MS.
+  useEffect(() => {
+    if (!token) return;
+    const arm = () => {
+      window.clearTimeout(idleTimer.current);
+      idleTimer.current = window.setTimeout(() => {
+        clearAdminSession();
+        setToken(null);
+        setOverview(null);
+        setIdleNotice(true);
+      }, ADMIN_IDLE_MS);
+    };
+    const events = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
+    events.forEach(name => window.addEventListener(name, arm, { passive: true }));
+    arm();
+    return () => {
+      window.clearTimeout(idleTimer.current);
+      events.forEach(name => window.removeEventListener(name, arm));
+    };
+  }, [token]);
 
   useEffect(() => {
     if (!token) return;
@@ -209,7 +247,18 @@ export default function Admin() {
     };
   }, [token]);
 
-  if (!token) return <AdminLogin onLogin={setToken} />;
+  if (!token)
+    return (
+      <>
+        {idleNotice && (
+          <p role="status" className="fixed inset-x-0 top-0 z-50 flex items-center justify-center gap-2 bg-card p-2 text-xs shadow-sm">
+            <AlertTriangle aria-hidden className="h-4 w-4 text-warning-ink" />
+            {t("Session fermée après 30 minutes d'inactivité. Reconnectez-vous.")}
+          </p>
+        )}
+        <AdminLogin onLogin={next => { setIdleNotice(false); setToken(next); }} />
+      </>
+    );
   if (!overview)
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-muted/40 p-6 text-center text-sm text-muted-foreground">
@@ -275,7 +324,6 @@ export default function Admin() {
               className="flex items-center gap-2 text-sm text-white hover:text-white"
             >
               <ArrowLeft aria-hidden className="h-4 w-4" />{t("Espace abonné")}</Link>
-            <Link href="/revendeur" className="hidden items-center gap-2 text-sm text-white sm:flex">{t("Espace revendeur")}</Link>
             <button
               onClick={logout}
               className="flex items-center gap-2 text-sm text-white hover:text-white"
@@ -286,7 +334,8 @@ export default function Admin() {
       </header>
       <main className="container space-y-6 py-8">
         {error && (
-          <p className="rounded-xl border border-amber-500/40 bg-card p-4 text-xs text-foreground">
+          <p role="alert" className="flex items-start gap-2 rounded-xl border border-amber-500/40 bg-card p-4 text-xs text-foreground">
+            <AlertTriangle aria-hidden className="h-4 w-4 text-warning-ink" />
             {t("Dernière actualisation impossible :")} {error}
           </p>
         )}

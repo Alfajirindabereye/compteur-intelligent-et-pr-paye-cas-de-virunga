@@ -246,15 +246,11 @@ export const WORDS_HOME: Record<string, [string, string]> = {
   "Alimentation active": ["Power on", "Umeme umewashwa"],
   "Alimentation coupée": ["Power cut", "Umeme umekatwa"],
   "Relais / Alimentation": ["RELAY / POWER", "RELAI / UMEME"],
-  "Demander l’isolement": ["Request isolation", "Omba kukatwa"],
   "Rétablir le courant": ["Restore power", "Rejesha umeme"],
-  "Confirmer la demande relais": ["Confirm relay request", "Thibitisha ombi la reli"],
-  "Confirmer le rétablissement": ["Confirm restoration", "Thibitisha kurejesha"],
   "Cette action enverra une commande au compteur intelligent.": [
     "This action will send a command to the smart meter.",
     "Kitendo hiki kitatuma amri kwa mita janja.",
   ],
-  "COMMANDE EN ATTENTE": ["PENDING COMMAND", "AMRI INASUBIRI"],
   // --- Commandes de relais : statuts et historique ---
   "Demande enregistrée": ["Request recorded", "Ombi limerekodiwa"],
   "Envoyée": ["Sent", "Imetumwa"],
@@ -359,7 +355,6 @@ export const WORDS_HOME: Record<string, [string, string]> = {
 
   // --- Recharges et paiement ---
   "Recharger mon crédit": ["Top up my credit", "Ongeza salio langu"],
-  "Acheter un token chez un revendeur": ["Buy a token from a reseller", "Nunua tokeni kwa muuzaji"],
   "Coller le token du revendeur (VSE.…)": [
     "Paste the reseller token (VSE.…)",
     "Bandika tokeni ya muuzaji (VSE.…)",
@@ -413,7 +408,6 @@ export const WORDS_HOME: Record<string, [string, string]> = {
   "SAISIE MANUELLE": ["MANUAL ENTRY", "KUINGIZA KWA MKONO"],
 
   // --- Mode budget ---
-  "Mode budget": ["Budget mode", "Hali ya bajeti"],
   "Plafond mensuel (kWh)": ["Monthly cap (kWh)", "Kikomo cha mwezi (kWh)"],
   "Plafond (kWh)": ["Cap (kWh)", "Kikomo (kWh)"],
   "aucun plafond": ["no cap", "hakuna kikomo"],
@@ -422,7 +416,6 @@ export const WORDS_HOME: Record<string, [string, string]> = {
   "utilisés": ["used", "zilizotumika"],
 
   // --- Agent IA ---
-  "Agent IA": ["AI agent", "Msaidizi wa AI"],
   CONTEXTUEL: ["CONTEXTUAL", "KWA MUKTADHA"],
   "Posez une question sur votre compteur, solde, consommation ou anomalies.": [
     "Ask a question about your meter, balance, consumption or anomalies.",
@@ -467,9 +460,7 @@ export const WORDS_HOME: Record<string, [string, string]> = {
   "Comptage intelligent": ["Smart metering", "Upimaji janja"],
   "Aucune actualité locale n’est publiée pour le moment. Les informations de projet, extension du réseau et maintenance apparaîtront ici dès leur publication par l’équipe habilitée.": ["No local news has been published yet. Project, network extension and maintenance updates will appear here as soon as the authorised team publishes them.", "Bado hakuna habari za eneo zilizochapishwa. Taarifa za mradi, upanuzi wa mtandao na matengenezo zitaonekana hapa mara timu iliyoidhinishwa itakapozichapisha."],
   "Adresse e-mail": ["Email address", "Anwani ya barua pepe"],
-  "Transactions / Recharges": ["Transactions / Top-ups", "Miamala / Malipo"],
   "{n} opérations": ["{n} transactions", "Miamala {n}"],
-  "DÉPASSÉ": ["EXCEEDED", "IMEZIDI"],
   "{kwh} kWh utilisés": ["{kwh} kWh used", "kWh {kwh} zimetumika"],
   "{percent} % du plafond": ["{percent} % of the cap", "{percent} % ya kikomo"],
   "actualisation toutes les 5 secondes": ["refreshed every 5 seconds", "inasasishwa kila sekunde 5"],
@@ -481,8 +472,6 @@ export const WORDS_HOME: Record<string, [string, string]> = {
   "Votre pic de consommation quotidien apparaît vers": ["Your daily consumption peak is around", "Kilele chako cha matumizi ya kila siku ni karibu"],
   "pas encore de données": ["no data yet", "bado hakuna data"],
   "Solde faible ({kwh} kWh) : pensez à recharger.": ["Low balance ({kwh} kWh): remember to top up.", "Salio la chini (kWh {kwh}): kumbuka kuongeza."],
-  "Le relais est actif : votre compteur fonctionne normalement.": ["The relay is on: your meter is working normally.", "Relei imewashwa: mita yako inafanya kazi kawaida."],
-  "Le relais est coupé : rétablissez le solde pour reprendre la fourniture.": ["The relay is off: top up your balance to restore supply.", "Relei imezimwa: ongeza salio ili umeme urudi."],
   "En direct": ["Live", "Moja kwa moja"],
   "Recharge": ["Top-up", "Malipo"],
   "Estimé": ["Estimated", "Makadirio"],
@@ -492,7 +481,6 @@ export const WORDS_HOME: Record<string, [string, string]> = {
   "recharge": ["top-up", "malipo"],
   "revendeur": ["reseller", "muuzaji"],
   "Afficher le visuel": ["Show picture", "Onyesha picha"],
-  "Votre question à l'agent IA": ["Your question to the AI agent", "Swali lako kwa wakala wa AI"],
   "Voir tout": ["See all", "Ona zote"],
   "Enregistrement…": ["Saving…", "Inahifadhi…"],
   "en ligne sur": ["online out of", "mtandaoni kati ya"],

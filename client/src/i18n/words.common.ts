@@ -336,11 +336,11 @@ export const WORDS_COMMON: Record<string, [string, string]> = {
   "Supervision indisponible.": ["Supervision unavailable.", "Usimamizi haupatikani."],
   "Enregistrer": ["Save", "Hifadhi"],
   "Hors ligne": ["Offline", "Nje ya mtandao"],
-  "Confirmer l’isolement": ["Confirm disconnection", "Thibitisha kukata"],
   "Objectif de la journée, remis à zéro chaque minuit.": ["Daily goal, reset every midnight.", "Lengo la siku, linaanza upya kila usiku wa manane."],
   "client du revendeur": ["reseller customer", "mteja wa muuzaji"],
   "Rechercher": ["Search", "Tafuta"],
   "Alertes ({n})": ["Alerts ({n})", "Arifa ({n})"],
   "Mon compte : {name}": ["My account: {name}", "Akaunti yangu: {name}"],
   "Mon compte": ["My account", "Akaunti yangu"],
+  "Session fermÃ©e aprÃ¨s 30 minutes d'inactivitÃ©. Reconnectez-vous.": ["Session closed after 30 minutes of inactivity. Please sign in again.", "Kikao kimefungwa baada ya dakika 30 bila shughuli. Ingia tena."],
 };
