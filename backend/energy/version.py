@@ -5,4 +5,4 @@ Doit rester égale à « version » de package.json (interface) : un test le vé
 et une étiquette Git « vX.Y.Z » (procédure : docs/EXPLOITATION.md).
 """
 
-__version__ = "1.4.0"
+__version__ = "1.5.0"

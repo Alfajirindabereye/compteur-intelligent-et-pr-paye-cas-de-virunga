@@ -7,6 +7,8 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
 
 ## [Non publié]
 
+## [1.5.0] — 2026-12-10
+
 ### Modifié
 - **Design propre** de toute l'interface (branche `design-propre`) : une palette (bleu
   principal, orange = avertissement, vert = succès, rouge = erreur et coupure ; plus de
