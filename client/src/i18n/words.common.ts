@@ -180,6 +180,7 @@ export const WORDS_COMMON: Record<string, [string, string]> = {
 
   // --- Barre latérale ---
   "Fermer le menu": ["Close menu", "Funga menyu"],
+  "Espace professionnel": ["Business area", "Eneo la kibiashara"],
   "Menu de navigation": ["Navigation menu", "Menyu ya urambazaji"],
   "Support Virunga Energies : 24h/24 et 7j/7.": [
     "Virunga Energies support: 24/7.",
@@ -338,4 +339,8 @@ export const WORDS_COMMON: Record<string, [string, string]> = {
   "Confirmer l’isolement": ["Confirm disconnection", "Thibitisha kukata"],
   "Objectif de la journée, remis à zéro chaque minuit.": ["Daily goal, reset every midnight.", "Lengo la siku, linaanza upya kila usiku wa manane."],
   "client du revendeur": ["reseller customer", "mteja wa muuzaji"],
+  "Rechercher": ["Search", "Tafuta"],
+  "Alertes ({n})": ["Alerts ({n})", "Arifa ({n})"],
+  "Mon compte : {name}": ["My account: {name}", "Akaunti yangu: {name}"],
+  "Mon compte": ["My account", "Akaunti yangu"],
 };

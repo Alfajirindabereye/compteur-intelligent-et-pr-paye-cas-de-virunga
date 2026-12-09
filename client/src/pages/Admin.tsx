@@ -43,9 +43,9 @@ function AdminLogin({ onLogin }: { onLogin: (token: string) => void }) {
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-muted/40 p-6">
-      <Card className="w-full max-w-md border-0 shadow-xl">
+      <Card className="w-full max-w-md border-0 shadow-sm">
         <CardContent className="p-8">
-          <LockKeyhole className="mx-auto mb-4 h-10 w-10 text-brand-blue-ink" />
+          <LockKeyhole aria-hidden className="mx-auto mb-4 h-6 w-6" />
           <h1 className="text-center text-2xl font-semibold">{t("Accès administrateur")}</h1>
           <p className="mt-2 text-center text-sm leading-6 text-muted-foreground">{t("Réservé aux comptes administrateurs de la plateforme.")}</p>
           <form onSubmit={submit} className="mt-6 space-y-4">
@@ -73,7 +73,7 @@ function AdminLogin({ onLogin }: { onLogin: (token: string) => void }) {
               />
             </div>
             {error && (
-              <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 p-2 text-xs text-destructive">
+              <p role="alert" className="rounded-xl border border-destructive/40 bg-destructive/5 p-2 text-xs text-destructive">
                 {error}
               </p>
             )}
@@ -87,7 +87,7 @@ function AdminLogin({ onLogin }: { onLogin: (token: string) => void }) {
           </form>
           <Link
             href="/"
-            className="mt-2 block py-3 text-center text-sm text-foreground hover:underline"
+            className="mt-2 block py-4 text-center text-sm text-foreground hover:underline"
           >{t("Retour à l’espace abonné")}</Link>
         </CardContent>
       </Card>
@@ -130,7 +130,7 @@ function TokenIssuer({ token }: { token: string }) {
       <CardContent>
         <form
           onSubmit={submit}
-          className="grid gap-3 sm:grid-cols-[1fr_140px_auto] sm:items-end"
+          className="grid gap-4 sm:grid-cols-[1fr_140px_auto] sm:items-end"
         >
           <div>
             <Label htmlFor="issue-meter">{t("Identifiant du compteur")}</Label>
@@ -158,11 +158,11 @@ function TokenIssuer({ token }: { token: string }) {
             {busy ? t("Émission…") : t("Émettre")}
           </Button>
         </form>
-        {error && <p role="alert" className="mt-3 text-xs text-destructive">{error}</p>}
+        {error && <p role="alert" className="mt-4 text-xs text-destructive">{error}</p>}
         {issued && (
-          <div className="mt-4 rounded-xl border border-brand-blue-ink/40 bg-card p-3">
+          <div className="mt-4 rounded-xl border border-brand-blue-ink/40 bg-card p-4">
             <p className="text-xs font-semibold text-foreground">{t("Code à transmettre à l’abonné, à taper au clavier du compteur (une seule fois) :")}</p>
-            <p className="mt-2 break-all font-mono text-base font-bold tracking-wider text-foreground">
+            <p className="mt-2 break-all font-mono text-sm font-semibold tracking-wider text-foreground">
               {groupKeypadCode(issued)}
             </p>
           </div>
@@ -265,7 +265,7 @@ export default function Admin() {
         <div className="container flex items-center justify-between gap-4 py-4">
           <div>
             <p className="text-xs uppercase tracking-[0.2em] text-white/70">{t("Virunga Smart Energy")}</p>
-            <h1 className="mt-1 text-xl font-semibold">
+            <h1 className="mt-1 text-lg font-semibold">
               {t("Supervision administrateur")}
             </h1>
           </div>
@@ -274,19 +274,19 @@ export default function Admin() {
               href="/"
               className="flex items-center gap-2 text-sm text-white hover:text-white"
             >
-              <ArrowLeft className="h-4 w-4" />{t("Espace abonné")}</Link>
+              <ArrowLeft aria-hidden className="h-4 w-4" />{t("Espace abonné")}</Link>
             <Link href="/revendeur" className="hidden items-center gap-2 text-sm text-white sm:flex">{t("Espace revendeur")}</Link>
             <button
               onClick={logout}
               className="flex items-center gap-2 text-sm text-white hover:text-white"
             >
-              <LogOut className="h-4 w-4" />{t("Se déconnecter")}</button>
+              <LogOut aria-hidden className="h-4 w-4" />{t("Se déconnecter")}</button>
           </div>
         </div>
       </header>
       <main className="container space-y-6 py-8">
         {error && (
-          <p className="rounded-md border border-amber-500/40 bg-card p-3 text-xs text-foreground">
+          <p className="rounded-xl border border-amber-500/40 bg-card p-4 text-xs text-foreground">
             {t("Dernière actualisation impossible :")} {error}
           </p>
         )}
@@ -295,8 +295,8 @@ export default function Admin() {
             const Icon = stat.icon;
             return (
               <Card key={stat.label} className="border-0 shadow-sm">
-                <CardContent className="flex items-center gap-4 p-5">
-                  <Icon className={`h-8 w-8 ${stat.tone}`} />
+                <CardContent className="flex items-center gap-4 p-6">
+                  <Icon aria-hidden className={`h-8 w-8 ${stat.tone}`} />
                   <div>
                     <div className="text-2xl font-semibold">{stat.value}</div>
                     <div className="text-sm text-muted-foreground">{stat.label}</div>
@@ -310,14 +310,14 @@ export default function Admin() {
           <CardHeader>
             <CardTitle>{t("État par secteur")}</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-3">
+          <CardContent className="space-y-4">
             {overview.sectors.length === 0 && (
               <p className="text-sm text-muted-foreground">{t("Aucun secteur enregistré.")}</p>
             )}
             {overview.sectors.map(sector => (
               <div
                 key={sector.name}
-                className="flex flex-col justify-between gap-3 rounded-xl border border-border p-4 sm:flex-row sm:items-center"
+                className="flex flex-col justify-between gap-2 rounded-xl border border-border p-4 sm:flex-row sm:items-center"
               >
                 <div>
                   <div className="font-semibold text-foreground">

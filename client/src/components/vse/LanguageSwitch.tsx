@@ -29,18 +29,18 @@ export function LanguageSwitch({ className }: { className?: string }) {
           aria-label={`${t("Changer la langue")} (${current.label})`}
           title={t("Changer la langue")}
           className={cn(
-            "flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue-ink/60 focus-visible:ring-offset-1",
+            "flex h-9 max-sm:h-11 items-center gap-2 rounded-xl border border-border bg-card px-2 text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue-ink/60 focus-visible:ring-offset-1",
             className
           )}
         >
-          <Languages className="h-4 w-4" />
-          <span className="text-[11px] font-semibold uppercase tracking-[.1em]">
+          <Languages aria-hidden className="h-5 w-5" />
+          <span className="text-xs font-semibold uppercase tracking-[.1em]">
             {current.short}
           </span>
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-52">
-        <DropdownMenuLabel className="text-[11px] font-semibold uppercase tracking-[.12em] text-muted-foreground">
+        <DropdownMenuLabel className="text-xs font-semibold uppercase tracking-[.12em] text-muted-foreground">
           {t("Langue")}
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
@@ -57,9 +57,9 @@ export function LanguageSwitch({ className }: { className?: string }) {
             >
               <span>{item.label}</span>
               {active ? (
-                <Check className="h-4 w-4" />
+                <Check aria-hidden className="h-4 w-4" />
               ) : (
-                <span className="text-[10px] font-semibold uppercase tracking-[.1em] text-muted-foreground">
+                <span className="text-xs font-semibold uppercase tracking-[.1em] text-muted-foreground">
                   {item.short}
                 </span>
               )}

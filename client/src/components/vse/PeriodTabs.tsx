@@ -35,7 +35,7 @@ export function PeriodTabs({
       <div
         role="tablist"
         aria-label={t("Période d'analyse")}
-        className="inline-flex w-full flex-wrap gap-1 rounded-lg border border-border bg-muted/50 p-1 sm:w-auto"
+        className="inline-flex w-full flex-wrap gap-1 rounded-xl border border-border bg-muted/50 p-1 sm:w-auto"
       >
         {PERIODS.map(period => {
           const active = period.key === value;
@@ -48,7 +48,7 @@ export function PeriodTabs({
               title={period.label}
               onClick={() => onChange(period.key)}
               className={cn(
-                "flex-1 rounded-md px-3 py-1.5 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 sm:flex-none",
+                "flex-1 rounded-xl px-4 py-2 text-xs font-normal transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 sm:flex-none",
                 active
                   ? "bg-card text-foreground shadow-sm"
                   : "text-muted-foreground hover:bg-card/60 hover:text-foreground"
@@ -61,7 +61,7 @@ export function PeriodTabs({
         })}
       </div>
       {value === "custom" && (
-        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card p-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card p-2 text-xs">
           <label className="flex items-center gap-2">
             <span className="text-muted-foreground">Du</span>
             <input
@@ -71,7 +71,7 @@ export function PeriodTabs({
               onChange={event =>
                 onRangeChange?.(event.target.value, to ?? "")
               }
-              className="rounded-md border border-input bg-background px-2 py-1 font-mono text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="rounded-xl border border-input bg-background px-2 py-1 font-mono text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
           </label>
           <label className="flex items-center gap-2">
@@ -83,7 +83,7 @@ export function PeriodTabs({
               onChange={event =>
                 onRangeChange?.(from ?? "", event.target.value)
               }
-              className="rounded-md border border-input bg-background px-2 py-1 font-mono text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="rounded-xl border border-input bg-background px-2 py-1 font-mono text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
           </label>
         </div>

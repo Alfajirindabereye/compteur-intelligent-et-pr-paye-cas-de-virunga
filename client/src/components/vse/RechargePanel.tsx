@@ -18,7 +18,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { t, intlLocale } from "@/i18n";
+import { t } from "@/i18n";
+import { formatNumber } from "@/lib/format";
 import {
   ApiError,
   applyManualToken,
@@ -57,10 +58,10 @@ const POLL_MS = 3000;
 
 type Method = "AIRTEL_COD" | "ORANGE_COD" | "VODACOM_MPESA_COD" | "CARD";
 const METHODS: { code: Method; label: string; detail: string; tone: string }[] = [
-  { code: "AIRTEL_COD", label: "Airtel Money", detail: "Mobile money · FC ou US$", tone: "bg-red-600" },
-  { code: "ORANGE_COD", label: "Orange Money", detail: "Mobile money · FC ou US$", tone: "bg-orange-500" },
-  { code: "VODACOM_MPESA_COD", label: "M-Pesa", detail: "Vodacom · FC ou US$", tone: "bg-emerald-600" },
-  { code: "CARD", label: "Carte bancaire", detail: "Visa / Mastercard · US$", tone: "bg-slate-800" },
+  { code: "AIRTEL_COD", label: "Airtel Money", detail: "Mobile money · FC ou US$", tone: "bg-brand-blue/10 text-brand-blue-ink" },
+  { code: "ORANGE_COD", label: "Orange Money", detail: "Mobile money · FC ou US$", tone: "bg-brand-blue/10 text-brand-blue-ink" },
+  { code: "VODACOM_MPESA_COD", label: "M-Pesa", detail: "Vodacom · FC ou US$", tone: "bg-brand-blue/10 text-brand-blue-ink" },
+  { code: "CARD", label: "Carte bancaire", detail: "Visa / Mastercard · US$", tone: "bg-brand-blue/10 text-brand-blue-ink" },
 ];
 
 type Phase =
@@ -77,8 +78,8 @@ function cleanAmount(raw: string, currency: Currency) {
   return rest.length ? `${whole.slice(0, 3)},${rest.join("").slice(0, 2)}` : whole.slice(0, 3);
 }
 
-const nf = (value: number, digits = 2) =>
-  new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: digits }).format(value);
+// Décimales fixes partout : « 25 000 FC », « 10,00 US$ », « 40,00 kWh » (lib/format.ts).
+const nf = (value: number, digits = 2) => formatNumber(value, digits);
 
 function StepIndicator({ step }: { step: 1 | 2 | 3 }) {
   const labels = [t("Montant"), t("Paiement"), t("Confirmation")];
@@ -88,9 +89,9 @@ function StepIndicator({ step }: { step: 1 | 2 | 3 }) {
         const number = index + 1;
         const state = number < step ? "done" : number === step ? "current" : "todo";
         return (
-          <li key={label} aria-current={state === "current" ? "step" : undefined} className="flex flex-col gap-1.5">
+          <li key={label} aria-current={state === "current" ? "step" : undefined} className="flex flex-col gap-2">
             <span className={`h-1.5 rounded-full ${state === "todo" ? "bg-muted" : "bg-brand-blue"}`} />
-            <span className={`text-xs ${state === "current" ? "font-bold text-foreground" : "text-muted-foreground"}`}>
+            <span className={`text-xs ${state === "current" ? "font-semibold text-foreground" : "text-muted-foreground"}`}>
               {number}. {label}
             </span>
           </li>
@@ -330,9 +331,9 @@ export function RechargePanel({
     if (phase.kind === "pending") {
       const elapsed = Math.floor((now - phase.startedAt) / 1000);
       return (
-        <div className="mt-5 space-y-4" aria-live="polite">
-          <div className="flex items-start gap-3 rounded-xl border border-border bg-muted/40 p-4">
-            {phase.timedOut ? <RefreshCw className="mt-0.5 h-6 w-6 text-amber-600" /> : <Loader2 className="mt-0.5 h-6 w-6 animate-spin text-brand-blue-ink" />}
+        <div className="mt-6 space-y-4" aria-live="polite">
+          <div className="flex items-start gap-2 rounded-xl border border-border bg-muted/40 p-4">
+            {phase.timedOut ? <RefreshCw aria-hidden className="mt-1 h-6 w-6" /> : <Loader2 aria-hidden className="mt-1 h-6 w-6 animate-spin" />}
             <div>
               <p className="font-semibold">
                 {phase.timedOut ? t("Toujours en attente de confirmation") : t("Validez le paiement sur votre téléphone")}
@@ -348,14 +349,14 @@ export function RechargePanel({
             </div>
           </div>
           <ol className="space-y-2 text-sm">
-            <li className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-600" />{t("Demande envoyée à l'opérateur")}</li>
-            <li className="flex items-center gap-2"><Loader2 className={`h-4 w-4 ${phase.timedOut ? "" : "animate-spin"} text-muted-foreground`} />{t("Confirmation du paiement")}</li>
+            <li className="flex items-center gap-2"><CheckCircle2 aria-hidden className="h-4 w-4" />{t("Demande envoyée à l'opérateur")}</li>
+            <li className="flex items-center gap-2"><Loader2 aria-hidden className={`h-4 w-4 ${phase.timedOut ? "" : "animate-spin"} text-muted-foreground`} />{t("Confirmation du paiement")}</li>
             <li className="flex items-center gap-2 text-muted-foreground"><span className="inline-block h-4 w-4 rounded-full border border-border" />{t("Crédit injecté dans le compteur (< 1 min)")}</li>
           </ol>
           <div className="flex flex-wrap gap-2">
             {phase.timedOut && (
               <Button type="button" onClick={() => setPhase({ ...phase, startedAt: Date.now(), timedOut: false })} className="min-h-11 bg-brand-blue">
-                <RefreshCw className="mr-2 h-4 w-4" />{t("Vérifier à nouveau")}
+                <RefreshCw aria-hidden className="mr-2 h-4 w-4" />{t("Vérifier à nouveau")}
               </Button>
             )}
             <Button type="button" variant="outline" onClick={reset} className="min-h-11">{t("Nouvelle recharge")}</Button>
@@ -365,7 +366,7 @@ export function RechargePanel({
     }
     if (phase.kind === "card") {
       return (
-        <div className="mt-5 space-y-4" aria-live="polite">
+        <div className="mt-6 space-y-4" aria-live="polite">
           <div className="rounded-xl border border-border bg-muted/40 p-4">
             <p className="font-semibold">{t("Terminez le paiement sur la page sécurisée")}</p>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -374,7 +375,7 @@ export function RechargePanel({
           </div>
           <div className="flex flex-wrap gap-2">
             <Button type="button" asChild className="min-h-11 bg-brand-blue">
-              <a href={phase.link} target="_blank" rel="noopener noreferrer"><ExternalLink className="mr-2 h-4 w-4" />{t("Rouvrir la page de paiement")}</a>
+              <a href={phase.link} target="_blank" rel="noopener noreferrer"><ExternalLink aria-hidden className="mr-2 h-4 w-4" />{t("Rouvrir la page de paiement")}</a>
             </Button>
             <Button type="button" variant="outline" onClick={() => { onDone(); reset(); }} className="min-h-11">{t("J'ai terminé")}</Button>
           </div>
@@ -383,10 +384,10 @@ export function RechargePanel({
     }
     if (phase.kind === "success") {
       return (
-        <div className="mt-5 space-y-4 text-center" aria-live="polite">
-          <CheckCircle2 className="mx-auto h-14 w-14 text-emerald-600" />
+        <div className="mt-6 space-y-4 text-center" aria-live="polite">
+          <CheckCircle2 aria-hidden className="mx-auto h-14 w-14" />
           <div>
-            <p className="text-xl font-black">{t("Recharge réussie")}</p>
+            <p className="text-lg font-semibold">{t("Recharge réussie")}</p>
             <p className="mt-1 text-sm text-muted-foreground">
               +{nf(kwh)} kWh · {charged}
               {phase.balanceKwh !== undefined && <> — {t("nouveau solde")} <strong className="text-foreground">{nf(phase.balanceKwh)} kWh</strong></>}
@@ -396,7 +397,7 @@ export function RechargePanel({
           <div className="flex flex-wrap justify-center gap-2">
             {phase.rechargeId && (
               <Button type="button" variant="outline" disabled={receiptBusy} onClick={() => downloadReceipt(phase.rechargeId!)} className="min-h-11">
-                <Download className="mr-2 h-4 w-4" />{t("Télécharger le reçu PDF")}
+                <Download aria-hidden className="mr-2 h-4 w-4" />{t("Télécharger le reçu PDF")}
               </Button>
             )}
             <Button type="button" onClick={reset} className="min-h-11 bg-brand-blue">{t("Nouvelle recharge")}</Button>
@@ -406,9 +407,9 @@ export function RechargePanel({
     }
     if (phase.kind === "failed") {
       return (
-        <div className="mt-5 space-y-4" role="alert">
-          <div className="flex items-start gap-3 rounded-xl border border-red-500/40 bg-red-500/5 p-4">
-            <XCircle className="mt-0.5 h-6 w-6 shrink-0 text-red-600" />
+        <div className="mt-6 space-y-4" role="alert">
+          <div className="flex items-start gap-2 rounded-xl border border-red-500/40 bg-red-500/5 p-4">
+            <XCircle aria-hidden className="mt-1 h-6 w-6 shrink-0" />
             <div>
               <p className="font-semibold">{t("Paiement non abouti")}</p>
               <p className="mt-1 text-sm text-muted-foreground">{phase.message}</p>
@@ -425,13 +426,13 @@ export function RechargePanel({
   })();
 
   return (
-    <section aria-labelledby={`${uid}-title`} className="vse-card rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-6">
-      <div className="flex items-start gap-3">
+    <section aria-labelledby={`${uid}-title`} className="vse-card rounded-xl border border-border bg-card p-4 shadow-sm sm:p-6">
+      <div className="flex items-start gap-2">
         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-blue/10 text-brand-blue-ink">
-          <Wallet className="h-5 w-5" />
+          <Wallet aria-hidden className="h-5 w-5" />
         </span>
         <div>
-          <h2 id={`${uid}-title`} ref={headingRef} tabIndex={-1} className="text-lg font-bold outline-none">
+          <h2 id={`${uid}-title`} ref={headingRef} tabIndex={-1} className="text-lg font-semibold outline-none">
             {t("Recharger mon compteur")}
           </h2>
           <p className="text-sm text-muted-foreground">{t("Le crédit est injecté directement dans le compteur, sans code à recopier.")}</p>
@@ -443,24 +444,24 @@ export function RechargePanel({
           <StepIndicator step={step} />
 
           {step === 1 && (
-            <fieldset className="mt-5">
+            <fieldset className="mt-6">
               <legend className="text-sm font-semibold">{t("Combien voulez-vous recharger ?")}</legend>
-              <div role="radiogroup" aria-label={t("Devise du paiement")} className="mt-3 inline-flex rounded-xl border border-border bg-muted/50 p-1">
+              <div role="radiogroup" aria-label={t("Devise du paiement")} className="mt-4 inline-flex rounded-xl border border-border bg-muted/50 p-1">
                 {(["CDF", "USD"] as Currency[]).map(code => (
                   <button key={code} type="button" role="radio" aria-checked={currency === code} onClick={() => chooseCurrency(code)}
-                    className={`min-h-10 rounded-lg px-4 text-sm font-semibold transition ${currency === code ? "bg-card text-foreground shadow-sm ring-1 ring-brand-blue" : "text-muted-foreground hover:text-foreground"}`}>
+                    className={`min-h-10 rounded-xl px-4 text-sm font-semibold transition ${currency === code ? "bg-card text-foreground shadow-sm ring-1 ring-brand-blue" : "text-muted-foreground hover:text-foreground"}`}>
                     {code === "CDF" ? t("Francs (FC)") : t("Dollars (US$)")}
                   </button>
                 ))}
               </div>
-              <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+              <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
                 {unit.presets.map(value => {
                   const selected = !customAmount && amount === value;
                   return (
-                    <label key={value} className={`flex min-h-16 cursor-pointer flex-col justify-center rounded-xl border px-3 py-2 transition ${selected ? "border-brand-blue bg-brand-blue/10 ring-1 ring-brand-blue" : "border-border hover:bg-muted"}`}>
+                    <label key={value} className={`flex min-h-16 cursor-pointer flex-col justify-center rounded-xl border px-4 py-2 transition ${selected ? "border-brand-blue bg-brand-blue/10 ring-1 ring-brand-blue" : "border-border hover:bg-muted"}`}>
                       <input type="radio" name={`${uid}-amount`} value={value} checked={selected}
                         onChange={() => { setAmount(value); setCustomAmount(""); setErrors({}); }} className="sr-only" />
-                      <span className="text-base font-bold">{money(value, currency)}</span>
+                      <span className="text-sm font-semibold">{money(value, currency)}</span>
                       <span className="text-xs text-muted-foreground">
                         ≈ {nf((currency === "CDF" ? value : value * rateUsd) / rateKwh)} kWh · {currency === "CDF" ? money(value / rateUsd, "USD") : money(value * rateUsd, "CDF")}
                       </span>
@@ -468,15 +469,20 @@ export function RechargePanel({
                   );
                 })}
               </div>
-              <div className="mt-3">
+              <div className="mt-4">
                 <Label htmlFor={`${uid}-custom`} className="text-sm">{currency === "CDF" ? t("Autre montant (FC)") : t("Autre montant (US$)")}</Label>
                 <Input id={`${uid}-custom`} inputMode={currency === "CDF" ? "numeric" : "decimal"} value={customAmount}
                   onChange={event => { setCustomAmount(cleanAmount(event.target.value, currency)); setErrors({}); }}
                   aria-invalid={Boolean(errors.amount)} aria-describedby={errors.amount ? `${uid}-amount-error` : undefined}
-                  className="mt-1.5 h-12 text-base" placeholder={currency === "CDF" ? t("Ex. 15 000") : t("Ex. 7,50")} />
-                {errors.amount && <p id={`${uid}-amount-error`} className="mt-1.5 text-xs font-medium text-red-600">{errors.amount}</p>}
+                  className="mt-2 h-12 text-base" placeholder={currency === "CDF" ? t("Ex. 15 000") : t("Ex. 7,50")} />
+                {errors.amount && (
+                  <p id={`${uid}-amount-error`} className="mt-2 flex items-start gap-2 text-xs text-danger-ink">
+                    <XCircle aria-hidden className="h-4 w-4" />
+                    {errors.amount}
+                  </p>
+                )}
               </div>
-              <div className="mt-4 flex items-center justify-between gap-3">
+              <div className="mt-4 flex items-center justify-between gap-2">
                 {summary}
                 <Button type="button" onClick={() => validateAmount() && setStep(2)} className="min-h-11 bg-brand-blue px-6">{t("Continuer")}</Button>
               </div>
@@ -484,20 +490,21 @@ export function RechargePanel({
           )}
 
           {step === 2 && (
-            <fieldset className="mt-5">
+            <fieldset className="mt-6">
               <legend className="text-sm font-semibold">{t("Comment voulez-vous payer ?")}</legend>
-              <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              <div className="mt-4 grid gap-2 sm:grid-cols-2">
                 {METHODS.map(item => {
                   const selected = method === item.code;
                   return (
-                    <label key={item.code} className={`flex min-h-14 cursor-pointer items-center gap-3 rounded-xl border px-3 py-2 transition ${selected ? "border-brand-blue bg-brand-blue/10 ring-1 ring-brand-blue" : "border-border hover:bg-muted"}`}>
+                    <label key={item.code} className={`flex min-h-14 cursor-pointer items-center gap-2 rounded-xl border px-4 py-2 transition ${selected ? "border-brand-blue bg-brand-blue/10 ring-1 ring-brand-blue" : "border-border hover:bg-muted"}`}>
                       <input type="radio" name={`${uid}-method`} value={item.code} checked={selected}
                         onChange={() => { setMethod(item.code); setErrors({}); }} className="sr-only" />
-                      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-white ${item.tone}`}>
-                        {item.code === "CARD" ? <CreditCard className="h-5 w-5" /> : <Smartphone className="h-5 w-5" />}
+                      {/* Icône du moyen de paiement : téléphone (mobile money) ou carte bancaire. */}
+                      <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${item.tone}`}>
+                        {item.code === "CARD" ? <CreditCard aria-hidden className="h-5 w-5" /> : <Smartphone aria-hidden className="h-5 w-5" />}
                       </span>
                       <span>
-                        <span className="block text-sm font-bold">{item.label}</span>
+                        <span className="block text-sm font-semibold">{item.label}</span>
                         <span className="block text-xs text-muted-foreground">{t(item.detail)}</span>
                       </span>
                     </label>
@@ -510,25 +517,26 @@ export function RechargePanel({
                   <Input id={`${uid}-phone`} type="tel" inputMode="tel" autoComplete="tel" value={phone}
                     onChange={event => { setPhone(normalizeWhatsappNumber(event.target.value)); setErrors({}); }}
                     aria-invalid={Boolean(errors.phone)} aria-describedby={`${uid}-phone-help`}
-                    className="mt-1.5 h-12 font-mono text-base" placeholder="0993 456 789" />
-                  <p id={`${uid}-phone-help`} className={`mt-1.5 text-xs ${errors.phone ? "font-medium text-red-600" : "text-muted-foreground"}`}>
+                    className="mt-2 h-12 font-mono text-base" placeholder="0993 456 789" />
+                  <p id={`${uid}-phone-help`} className={`mt-2 flex items-start gap-2 text-xs ${errors.phone ? "text-danger-ink" : "text-muted-foreground"}`}>
+                    {errors.phone && <XCircle aria-hidden className="h-4 w-4" />}
                     {errors.phone || t("Vous recevrez une demande de confirmation sur ce téléphone.")}
                   </p>
                 </div>
               ) : (
-                <p className="mt-4 rounded-xl bg-muted/50 p-3 text-sm text-muted-foreground">
-                  {t("Vous serez redirigé vers la page sécurisée Flutterwave. Montant débité : {usd} US$.", { usd: nf(usd) })}
+                <p className="mt-4 rounded-xl bg-muted/50 p-4 text-sm text-muted-foreground">
+                  {t("Vous serez redirigé vers la page sécurisée Flutterwave. Montant débité : {usd} US$.", { usd: nf(usd, 2) })}
                 </p>
               )}
               <div className="mt-4 flex justify-between gap-2">
-                <Button type="button" variant="ghost" onClick={() => setStep(1)} className="min-h-11"><ArrowLeft className="mr-1 h-4 w-4" />{t("Retour")}</Button>
+                <Button type="button" variant="ghost" onClick={() => setStep(1)} className="min-h-11"><ArrowLeft aria-hidden className="mr-2 h-4 w-4" />{t("Retour")}</Button>
                 <Button type="button" onClick={() => validateMethod() && setStep(3)} className="min-h-11 bg-brand-blue px-6">{t("Continuer")}</Button>
               </div>
             </fieldset>
           )}
 
           {step === 3 && (
-            <form noValidate onSubmit={event => { event.preventDefault(); void pay(); }} className="mt-5 space-y-4">
+            <form noValidate onSubmit={event => { event.preventDefault(); void pay(); }} className="mt-6 space-y-4">
               <dl className="divide-y divide-border rounded-xl border border-border text-sm">
                 {[
                   [t("Montant"), isCard && currency === "CDF" ? `${charged} (${money(effectiveAmount, "CDF")})` : charged],
@@ -536,7 +544,7 @@ export function RechargePanel({
                   [t("Moyen de paiement"), isCard ? methodInfo.label : `${methodInfo.label} · ${phone}`],
                   [t("Destination"), t("Mon compteur")],
                 ].map(([label, value]) => (
-                  <div key={label} className="flex justify-between gap-3 px-4 py-3">
+                  <div key={label} className="flex justify-between gap-2 px-4 py-4">
                     <dt className="text-muted-foreground">{label}</dt>
                     <dd className="text-right font-semibold">{value}</dd>
                   </div>
@@ -544,7 +552,7 @@ export function RechargePanel({
               </dl>
               <SecretCodeInput
                 id={`${uid}-pin`}
-                label={t("Votre code secret pour valider l'achat")}
+                label={t("Votre code secret pour valider la recharge")}
                 value={pin}
                 onChange={setPin}
                 mode="login"
@@ -556,9 +564,15 @@ export function RechargePanel({
                 hint={t("Le code secret de votre espace abonné (8 caractères), vérifié par le serveur.")}
               />
               <div className="flex justify-between gap-2">
-                <Button type="button" variant="ghost" onClick={() => setStep(2)} className="min-h-11"><ArrowLeft className="mr-1 h-4 w-4" />{t("Retour")}</Button>
-                <Button type="submit" disabled={busy || Boolean(lockedUntil)} className="min-h-12 flex-1 bg-brand-blue text-base font-bold sm:flex-none sm:px-8">
-                  {busy ? <Loader2 className="mr-2 h-5 w-5 animate-spin" /> : <ShieldCheck className="mr-2 h-5 w-5" />}
+                <Button type="button" variant="ghost" onClick={() => setStep(2)} className="min-h-11"><ArrowLeft aria-hidden className="mr-2 h-4 w-4" />{t("Retour")}</Button>
+                <Button type="submit" disabled={busy || Boolean(lockedUntil)} className="min-h-12 flex-1 bg-brand-blue text-sm font-semibold sm:flex-none sm:px-8">
+                  {busy ? (
+                    <Loader2 aria-hidden className="h-5 w-5 animate-spin" />
+                  ) : isCard ? (
+                    <CreditCard aria-hidden className="h-5 w-5" />
+                  ) : (
+                    <Smartphone aria-hidden className="h-5 w-5" />
+                  )}
                   {busy ? t("Envoi…") : t("Payer {v}", { v: charged })}
                 </Button>
               </div>
@@ -571,20 +585,23 @@ export function RechargePanel({
       <div className="mt-6 border-t border-border pt-4">
         <button type="button" onClick={() => setTokenOpen(open => !open)} aria-expanded={tokenOpen} aria-controls={`${uid}-token`}
           className="flex min-h-11 w-full items-center justify-between gap-2 text-left text-sm font-semibold text-muted-foreground hover:text-foreground">
-          <span className="flex items-center gap-2"><KeyRound className="h-4 w-4" />{t("Mode secours : taper un code de recharge")}</span>
-          <ChevronDown className={`h-4 w-4 transition-transform ${tokenOpen ? "rotate-180" : ""}`} />
+          <span className="flex items-center gap-2"><KeyRound aria-hidden className="h-4 w-4" />{t("Mode secours : taper un code de recharge")}</span>
+          <ChevronDown aria-hidden className={`h-4 w-4 transition-transform ${tokenOpen ? "rotate-180" : ""}`} />
         </button>
         {tokenOpen && (
           <div id={`${uid}-token`} className="mt-2 space-y-2">
-            <p className="text-xs text-muted-foreground">{t("À utiliser seulement si le compteur n'a pas reçu le crédit (coupure réseau) : tapez les 20 chiffres reçus par message après votre paiement ou achetés chez un revendeur. Chaque code ne crédite qu'une fois.")}</p>
+            <p className="text-xs text-muted-foreground">{t("À utiliser seulement si le compteur n'a pas reçu le crédit (coupure réseau) : tapez les 20 chiffres reçus par message après votre paiement ou obtenus chez un revendeur. Chaque code ne crédite qu'une fois.")}</p>
+            <Label htmlFor={`${uid}-token-input`} className="block text-sm">{t("Code de recharge (20 chiffres)")}</Label>
             <div className="flex gap-2">
-              <Label htmlFor={`${uid}-token-input`} className="sr-only">{t("Code de recharge (20 chiffres)")}</Label>
               <Input id={`${uid}-token-input`} value={tokenValue} onChange={event => setTokenValue(formatKeypadInput(event.target.value))}
                 inputMode="numeric" autoComplete="off" placeholder="1234 5678 9012 3456 7890" className="h-11 font-mono tracking-wider" />
-              <Button type="button" disabled={tokenBusy || !isCompleteKeypadCode(tokenValue)} onClick={applyToken} className="h-11 bg-slate-900 text-white hover:bg-slate-800">{t("Appliquer")}</Button>
+              <Button type="button" disabled={tokenBusy || !isCompleteKeypadCode(tokenValue)} onClick={applyToken} variant="outline" className="h-11">{t("Appliquer")}</Button>
             </div>
             {tokenMessage && (
-              <p role="status" className={`text-xs ${tokenMessage.ok ? "text-emerald-700 dark:text-emerald-400" : "text-red-600"}`}>{tokenMessage.text}</p>
+              <p role={tokenMessage.ok ? "status" : "alert"} className={`flex items-start gap-2 text-xs ${tokenMessage.ok ? "text-success-ink" : "text-danger-ink"}`}>
+                {tokenMessage.ok ? <CheckCircle2 aria-hidden className="h-4 w-4" /> : <XCircle aria-hidden className="h-4 w-4" />}
+                {tokenMessage.text}
+              </p>
             )}
           </div>
         )}

@@ -1,5 +1,6 @@
-import { Cpu, Power, Radio, RefreshCw } from "lucide-react";
-import { t, intlLocale } from "@/i18n";
+import { Cpu, Power, Radio, XCircle } from "lucide-react";
+import { formatDateTime } from "@/lib/format";
+import { t } from "@/i18n";
 
 import type { DjangoDevice, DevicesSnapshot } from "@/lib/djangoEnergy";
 import { EmptyState, LoadingState } from "./EmptyState";
@@ -9,22 +10,15 @@ import { DeviceStateBadge } from "./StatusBadge";
 function deviceIcon(kind: string) {
   const value = kind.toLowerCase();
   if (value.includes("gsm") || value.includes("communication"))
-    return <Radio className="h-4 w-4" />;
+    return <Radio aria-hidden className="h-4 w-4" />;
   if (value.includes("relais") || value.includes("contacteur"))
-    return <Power className="h-4 w-4" />;
-  return <Cpu className="h-4 w-4" />;
+    return <Power aria-hidden className="h-4 w-4" />;
+  return <Cpu aria-hidden className="h-4 w-4" />;
 }
 
 function formatMoment(value: string | null): string {
   if (!value) return "—";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString(intlLocale(), {
-    day: "2-digit",
-    month: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatDateTime(value) || "—";
 }
 
 /**
@@ -51,7 +45,7 @@ export function DevicesPanel({
       eyebrow="Appareils connectés"
       title={t("Parc rattaché à votre compteur")}
       hint="État, connexion et dernière activité de chaque appareil, d'après les relevés du compteur."
-      icon={<Cpu className="h-4 w-4" />}
+      icon={<Cpu aria-hidden className="h-4 w-4" />}
       actions={
         snapshot ? (
           <span className="text-xs text-muted-foreground">
@@ -73,9 +67,9 @@ export function DevicesPanel({
       )}
 
       {!isLoading && error && devices.length === 0 && (
-        <div className="px-4 py-4 sm:px-5">
+        <div className="px-4 py-4 sm:px-6">
           <EmptyState
-            icon={<RefreshCw className="h-4 w-4" />}
+            icon={<XCircle aria-hidden className="h-6 w-6 text-danger-ink" />}
             title={t("Appareils indisponibles")}
             description={error.message}
             compact
@@ -90,14 +84,14 @@ export function DevicesPanel({
             <table className="w-full min-w-[640px] table-fixed border-collapse text-sm">
               <thead>
                 <tr className="border-b border-border text-left">
-                  <th className="w-[36%] px-4 py-2.5 text-[10px] font-semibold uppercase tracking-[.14em] text-muted-foreground sm:px-5">
-                    Appareil
+                  <th className="w-[36%] px-4 py-2 text-xs font-semibold uppercase tracking-[.14em] text-muted-foreground sm:px-6">
+                    {t("Appareil")}
                   </th>
-                  <th className="w-[22%] px-4 py-2.5 text-[10px] font-semibold uppercase tracking-[.14em] text-muted-foreground">{t("État")}</th>
-                  <th className="w-[22%] px-4 py-2.5 text-[10px] font-semibold uppercase tracking-[.14em] text-muted-foreground">
-                    Connexion
+                  <th className="w-[22%] px-4 py-2 text-xs font-semibold uppercase tracking-[.14em] text-muted-foreground">{t("État")}</th>
+                  <th className="w-[22%] px-4 py-2 text-xs font-semibold uppercase tracking-[.14em] text-muted-foreground">
+                    {t("Connexion")}
                   </th>
-                  <th className="w-[20%] px-4 py-2.5 text-[10px] font-semibold uppercase tracking-[.14em] text-muted-foreground sm:px-5">{t("Dernière activité")}</th>
+                  <th className="w-[20%] px-4 py-2 text-xs font-semibold uppercase tracking-[.14em] text-muted-foreground sm:px-6">{t("Dernière activité")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -106,38 +100,38 @@ export function DevicesPanel({
                     key={device.id}
                     className="border-b border-border transition-colors duration-150 last:border-b-0 hover:bg-muted/40"
                   >
-                    <td className="px-4 py-3 sm:px-5">
-                      <div className="flex items-start gap-3">
-                        <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/50 text-muted-foreground">
+                    <td className="px-4 py-4 sm:px-6">
+                      <div className="flex items-start gap-2">
+                        <span className="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-xl border border-border bg-muted/50 text-muted-foreground">
                           {deviceIcon(device.kind)}
                         </span>
                         <span className="min-w-0">
-                          <span className="block truncate font-medium">
+                          <span className="block truncate font-normal">
                             {device.name}
                           </span>
-                          <span className="block truncate text-[11px] text-muted-foreground">
+                          <span className="block truncate text-xs text-muted-foreground">
                             {device.kind} · {device.id}
                           </span>
                         </span>
                       </div>
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-4">
                       <DeviceStateBadge
                         state={device.state}
                         pulse={device.state === "CONNECTE"}
                       />
                     </td>
-                    <td className="px-4 py-3 text-xs text-muted-foreground">
+                    <td className="px-4 py-4 text-xs text-muted-foreground">
                       <span className="block truncate">{device.connection}</span>
-                      <span className="block truncate text-[11px]">
+                      <span className="block truncate text-xs">
                         {device.detail}
                       </span>
                     </td>
-                    <td className="px-4 py-3 sm:px-5">
+                    <td className="px-4 py-4 sm:px-6">
                       <span className="block font-mono text-xs">
                         {formatMoment(device.last_activity)}
                       </span>
-                      <span className="block text-[11px] text-muted-foreground">
+                      <span className="block text-xs text-muted-foreground">
                         {device.last_activity_label}
                       </span>
                     </td>
@@ -150,17 +144,17 @@ export function DevicesPanel({
           {/* Cartes empilées (mobile) */}
           <ul className="divide-y divide-border md:hidden">
             {devices.map(device => (
-              <li key={device.id} className="px-4 py-3.5">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex min-w-0 items-start gap-3">
-                    <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/50 text-muted-foreground">
+              <li key={device.id} className="px-4 py-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex min-w-0 items-start gap-2">
+                    <span className="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-xl border border-border bg-muted/50 text-muted-foreground">
                       {deviceIcon(device.kind)}
                     </span>
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-medium">
+                      <p className="truncate text-sm font-normal">
                         {device.name}
                       </p>
-                      <p className="truncate text-[11px] text-muted-foreground">
+                      <p className="truncate text-xs text-muted-foreground">
                         {device.kind}
                       </p>
                     </div>
@@ -170,14 +164,14 @@ export function DevicesPanel({
                     pulse={device.state === "CONNECTE"}
                   />
                 </div>
-                <dl className="mt-3 grid grid-cols-2 gap-2 text-[11px]">
+                <dl className="mt-4 grid grid-cols-2 gap-2 text-xs">
                   <div>
                     <dt className="text-muted-foreground">Connexion</dt>
-                    <dd className="mt-0.5">{device.connection}</dd>
+                    <dd className="mt-1">{device.connection}</dd>
                   </div>
                   <div>
                     <dt className="text-muted-foreground">{t("Dernière activité")}</dt>
-                    <dd className="mt-0.5 font-mono">
+                    <dd className="mt-1 font-mono">
                       {formatMoment(device.last_activity)}
                     </dd>
                     <dd className="text-muted-foreground">
@@ -189,7 +183,7 @@ export function DevicesPanel({
             ))}
           </ul>
 
-          <p className="mt-1 border-t border-border px-4 py-3 text-[11px] leading-5 text-muted-foreground sm:px-5">
+          <p className="mt-1 border-t border-border px-4 py-4 text-xs leading-5 text-muted-foreground sm:px-6">
             {t("Sources :")} {devices.map(device => device.origin).join(" · ")}.{" "}
             {t("Un appareil sans relevé récent est signalé hors ligne — aucune valeur n'est estimée.")}
           </p>
@@ -197,7 +191,7 @@ export function DevicesPanel({
       )}
 
       {!isLoading && !error && devices.length === 0 && (
-        <div className="px-4 py-4 sm:px-5">
+        <div className="px-4 py-4 sm:px-6">
           <EmptyState
             title={t("Aucun appareil rattaché")}
             description={t("Aucun appareil n'est associé à ce compteur pour le moment.")}

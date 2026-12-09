@@ -55,7 +55,7 @@ export const WORDS_RESELLER: Record<string, [string, string]> = {
   "L'avenue est requise.": ["Street is required.", "Barabara inahitajika."],
   "Le numéro de parcelle est requis.": ["Plot number is required.", "Namba ya kiwanja inahitajika."],
   "Adresse e-mail invalide.": ["Invalid email address.", "Barua pepe si sahihi."],
-  "Votre code secret pour valider l'achat": ["Your secret code to confirm the purchase", "Namba yako ya siri kuthibitisha ununuzi"],
+  "Votre code secret pour valider la recharge": ["Your secret code to confirm the top-up", "Namba yako ya siri kuthibitisha ununuzi"],
   "Le code secret de votre espace abonné (8 caractères), vérifié par le serveur.": ["Your subscriber secret code (8 characters), checked by the server.", "Namba ya siri ya akaunti yako (herufi 8), inakaguliwa na seva."],
   "Saisissez votre code secret (8 caractères).": ["Enter your secret code (8 characters).", "Weka namba yako ya siri (herufi 8)."],
   "Espace revendeur": ["Reseller space", "Eneo la muuzaji"],

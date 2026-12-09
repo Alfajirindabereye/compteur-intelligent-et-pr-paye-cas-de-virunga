@@ -331,16 +331,16 @@ export function SubscriberAuthDialog({
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="vse-auth-dialog max-h-[94vh] w-[calc(100%-1.5rem)] gap-0 overflow-hidden rounded-[1.75rem] border-border p-0 shadow-2xl sm:max-w-[540px] lg:grid lg:max-w-[1040px] lg:grid-cols-[minmax(0,1fr)_540px]">
+      <DialogContent className="vse-auth-dialog max-h-[94vh] w-[calc(100%-1.5rem)] gap-0 overflow-hidden rounded-xl border-border p-0 shadow-sm sm:max-w-[540px] lg:grid lg:max-w-[1040px] lg:grid-cols-[minmax(0,1fr)_540px]">
         {/* Grand écran : vitrine à gauche. Petit écran : simple bandeau de marque. */}
         <div className="hidden lg:block lg:max-h-[94vh]">
           <AuthShowcase variant="subscriber" compact />
         </div>
         <div className="vse-auth-paper max-h-[94vh] overflow-y-auto">
         {brand && <div className="relative overflow-hidden bg-[#060c1a] px-6 py-4 lg:hidden"><div aria-hidden className="vse-auth-veil absolute inset-0" /><div className="relative">{brand}</div></div>}
-        <div className="px-5 pb-6 pt-5 sm:px-8 sm:pt-8">
+        <div className="px-6 pb-6 pt-6 sm:px-8 sm:pt-8">
           <DialogHeader className="gap-1 text-left">
-            <DialogTitle className="text-3xl font-black tracking-[-.035em]">
+            <DialogTitle className="text-2xl font-semibold tracking-[-.035em]">
               {mode === "login"
                 ? showRememberedCard
                   ? t("Bon retour !")
@@ -356,7 +356,7 @@ export function SubscriberAuthDialog({
             </DialogDescription>
           </DialogHeader>
 
-          <div role="tablist" aria-label={t("Espace Abonné")} data-active={mode === "login" ? "0" : "1"} className="vse-auth-tabs mt-6 grid grid-cols-2 rounded-2xl border border-border bg-muted/70 p-1">
+          <div role="tablist" aria-label={t("Espace Abonné")} data-active={mode === "login" ? "0" : "1"} className="vse-auth-tabs mt-6 grid grid-cols-2 rounded-xl border border-border bg-muted/70 p-1">
             {([["login", t("Se connecter")], ["register", t("Créer mon compte")]] as const).map(([value, label]) => (
               <button
                 key={value}
@@ -366,7 +366,7 @@ export function SubscriberAuthDialog({
                 aria-selected={mode === value}
                 aria-controls={`${uid}-panel`}
                 onClick={() => switchMode(value)}
-                className={`min-h-11 rounded-xl px-3 text-sm font-bold transition-colors focus-visible:outline-2 focus-visible:outline-brand-blue ${
+                className={`min-h-11 rounded-xl px-4 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-brand-blue ${
                   mode === value ? "text-foreground" : "text-muted-foreground hover:text-foreground"
                 }`}
               >
@@ -382,14 +382,14 @@ export function SubscriberAuthDialog({
             aria-labelledby={`${uid}-tab-${mode}`}
             noValidate
             onSubmit={onSubmit}
-            className="mt-5 space-y-4"
+            className="mt-6 space-y-4"
           >
             <datalist id={`${uid}-places`}>
               {PLACE_SUGGESTIONS.map(place => <option key={place} value={place} />)}
             </datalist>
 
             {notice && (
-              <p role="status" className="rounded-xl border border-brand-blue/30 bg-brand-blue-wash p-3 text-sm leading-5">
+              <p role="status" className="rounded-xl border border-brand-blue/30 bg-brand-blue-wash p-4 text-sm leading-5">
                 {notice}
               </p>
             )}
@@ -397,13 +397,13 @@ export function SubscriberAuthDialog({
             {mode === "login" && (
               <>
                 {showRememberedCard ? (
-                  <div className="flex items-center gap-3 rounded-2xl border border-border bg-muted/40 p-3">
-                    <span aria-hidden className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-brand-blue to-brand-navy text-base font-black text-white ring-4 ring-brand-blue/15">
+                  <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/40 p-4">
+                    <span aria-hidden className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-brand-blue to-brand-navy text-sm font-semibold text-white ring-4 ring-brand-blue/15">
                       {(remembered.firstName[0] ?? "").toUpperCase()}
                       {(remembered.lastName[0] ?? "").toUpperCase()}
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate font-bold">
+                      <p className="truncate font-semibold">
                         {remembered.firstName} {remembered.lastName.toUpperCase()}
                       </p>
                       <button type="button" onClick={forgetIdentity} className="text-xs font-semibold text-brand-blue-ink underline-offset-2 hover:underline">
@@ -487,15 +487,15 @@ export function SubscriberAuthDialog({
                     <legend className="text-sm leading-6 text-muted-foreground">
                       {t("Deux responsables de la maison recevront les alertes de crédit sur WhatsApp.")}
                     </legend>
-                    <div className="rounded-2xl border border-border p-4">
-                      <p className="mb-3 flex items-center gap-2 text-sm font-bold"><UserRound className="h-4 w-4 text-brand-blue-ink" />{t("1er responsable")}</p>
+                    <div className="rounded-xl border border-border p-4">
+                      <p className="mb-4 flex items-center gap-2 text-sm font-semibold"><UserRound aria-hidden className="h-4 w-4" />{t("1er responsable")}</p>
                       <div className="space-y-4">
                         {textInput("responsible1Name", t("Nom complet"), { optional: true })}
                         {phoneInput("phone", t("Numéro WhatsApp"), t("Format 0993 456 789 ou +243 993 456 789."))}
                       </div>
                     </div>
-                    <div className="rounded-2xl border border-border p-4">
-                      <p className="mb-3 flex items-center gap-2 text-sm font-bold"><UserRound className="h-4 w-4 text-brand-blue-ink" />{t("2e responsable")}</p>
+                    <div className="rounded-xl border border-border p-4">
+                      <p className="mb-4 flex items-center gap-2 text-sm font-semibold"><UserRound aria-hidden className="h-4 w-4" />{t("2e responsable")}</p>
                       <div className="space-y-4">
                         {textInput("responsible2Name", t("Nom complet"), { optional: true })}
                         {phoneInput("phone2", t("Numéro WhatsApp"), t("Un numéro différent du premier."))}
@@ -531,7 +531,7 @@ export function SubscriberAuthDialog({
                       mode="confirm"
                     />
                     <RememberCheckbox id={`${uid}-remember`} checked={remember} onChange={setRemember} />
-                    <p className="rounded-xl bg-muted/50 p-3 text-xs leading-5 text-muted-foreground">
+                    <p className="rounded-xl bg-muted/50 p-4 text-xs leading-5 text-muted-foreground">
                       {t("Notez ce code : avec votre nom et votre prénom, il vous ouvre votre espace et valide vos achats.")}
                     </p>
                   </fieldset>
@@ -541,8 +541,8 @@ export function SubscriberAuthDialog({
 
             <div aria-live="assertive">
               {serverError && (
-                <div role="alert" className="flex gap-2 rounded-xl border border-red-500/40 bg-red-500/5 p-3 text-sm leading-5 text-foreground">
-                  <LockKeyhole className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+                <div role="alert" className="flex gap-2 rounded-xl border border-red-500/40 bg-red-500/5 p-4 text-sm leading-5 text-foreground">
+                  <LockKeyhole aria-hidden className="mt-1 h-4 w-4 shrink-0" />
                   <div>
                     <p>{serverError}</p>
                     {lockedUntil && <p className="mt-1 font-mono font-semibold">{t("Nouvel essai possible dans {d}", { d: countdown })}</p>}
@@ -553,23 +553,23 @@ export function SubscriberAuthDialog({
 
             <div className="flex gap-2">
               {mode === "register" && step > 0 && (
-                <Button type="button" variant="outline" onClick={() => setStep(current => current - 1)} className="min-h-12 rounded-2xl px-4">
-                  <ArrowLeft className="h-5 w-5" />
+                <Button type="button" variant="outline" onClick={() => setStep(current => current - 1)} className="min-h-12 rounded-xl px-4">
+                  <ArrowLeft aria-hidden className="h-5 w-5" />
                   <span className="sr-only sm:not-sr-only sm:ml-1">{t("Retour")}</span>
                 </Button>
               )}
-              <Button type="submit" disabled={submitting || Boolean(lockedUntil)} className="vse-auth-cta min-h-12 flex-1 rounded-2xl text-base font-bold">
+              <Button type="submit" disabled={submitting || Boolean(lockedUntil)} className="vse-auth-cta min-h-12 flex-1 rounded-xl text-sm font-semibold">
                 {submitting ? (
-                  <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+                  <Loader2 aria-hidden className="mr-2 h-5 w-5 animate-spin" />
                 ) : mode === "login" ? (
-                  <KeyRound className="mr-2 h-5 w-5" />
+                  <KeyRound aria-hidden className="mr-2 h-5 w-5" />
                 ) : step < 3 ? null : (
-                  <ShieldCheck className="mr-2 h-5 w-5" />
+                  <ShieldCheck aria-hidden className="mr-2 h-5 w-5" />
                 )}
                 {submitting
                   ? mode === "login" ? t("Vérification…") : t("Création du compte…")
                   : mode === "login" ? t("Se connecter") : step < 3 ? t("Continuer") : t("Créer mon compte")}
-                {!submitting && mode === "register" && step < 3 && <ArrowRight className="ml-2 h-5 w-5" />}
+                {!submitting && mode === "register" && step < 3 && <ArrowRight aria-hidden className="ml-2 h-5 w-5" />}
               </Button>
             </div>
 

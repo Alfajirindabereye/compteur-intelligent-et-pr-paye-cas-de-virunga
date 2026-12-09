@@ -1,7 +1,10 @@
 import { alertTitle } from "@/lib/alertLabels";
 import { useState } from "react";
 import {
-  BellRing,
+  Bell,
+  AlertTriangle,
+  Info,
+  XCircle,
   ChevronDown,
   LogOut,
   Menu,
@@ -15,6 +18,7 @@ import {
 import { t, intlLocale } from "@/i18n";
 
 import { cn } from "@/lib/utils";
+import { formatDateTime } from "@/lib/format";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -94,12 +98,13 @@ export function AppHeader({
   const [searchOpen, setSearchOpen] = useState(false);
 
   const iconButton =
-    "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1";
+    // 44 × 44 px sur téléphone (zone tactile), 36 px au-delà ; icônes de 20 px.
+    "flex h-9 w-9 max-sm:h-11 max-sm:w-11 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1";
 
   const searchField = (
     <div className="relative">
-      <div className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm focus-within:border-brand-blue-ink/60 focus-within:ring-2 focus-within:ring-brand-blue-ink/15">
-        <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
+      <div className="flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-2 text-sm focus-within:border-brand-blue-ink/60 focus-within:ring-2 focus-within:ring-brand-blue-ink/15">
+        <Search aria-hidden className="h-4 w-4 shrink-0" />
         <input
           value={search}
           onChange={event => onSearchChange(event.target.value)}
@@ -111,17 +116,18 @@ export function AppHeader({
           <button
             type="button"
             aria-label={t("Effacer la recherche")}
+            title={t("Effacer la recherche")}
             onClick={() => onSearchChange("")}
-            className="shrink-0 text-muted-foreground transition-colors duration-150 hover:text-foreground"
+            className="-m-2 flex h-11 w-11 shrink-0 items-center justify-center text-muted-foreground transition-colors duration-150 hover:text-foreground lg:h-8 lg:w-8"
           >
-            <X className="h-4 w-4" />
+            <X aria-hidden className="h-4 w-4" />
           </button>
         )}
       </div>
       {search.trim() !== "" && (
-        <div className="absolute left-0 right-0 top-full z-50 mt-2 overflow-hidden rounded-lg border border-border bg-popover shadow-lg">
+        <div className="absolute left-0 right-0 top-full z-50 mt-2 overflow-hidden rounded-xl border border-border bg-popover shadow-sm">
           {searchResults.length === 0 ? (
-            <p className="px-4 py-3 text-xs text-muted-foreground">
+            <p className="px-4 py-4 text-xs text-muted-foreground">
               {t("Aucun résultat pour « {query} ».", { query: search.trim() })}
             </p>
           ) : (
@@ -133,17 +139,17 @@ export function AppHeader({
                   onSelectResult(result.target);
                   setSearchOpen(false);
                 }}
-                className="flex w-full items-center justify-between gap-2 border-b border-border px-4 py-2.5 text-left transition-colors duration-150 last:border-b-0 hover:bg-muted focus-visible:outline-none focus-visible:bg-muted"
+                className="flex w-full items-center justify-between gap-2 border-b border-border px-4 py-2 text-left transition-colors duration-150 last:border-b-0 hover:bg-muted focus-visible:outline-none focus-visible:bg-muted"
               >
                 <span className="min-w-0">
-                  <span className="block truncate text-sm font-medium">
+                  <span className="block truncate text-sm font-normal">
                     {result.title}
                   </span>
-                  <span className="block truncate text-[11px] text-muted-foreground">
+                  <span className="block truncate text-xs text-muted-foreground">
                     {result.sub}
                   </span>
                 </span>
-                <span className="shrink-0 rounded border border-border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[.1em] text-muted-foreground">
+                <span className="shrink-0 rounded border border-border px-2 py-1 text-xs font-semibold uppercase tracking-[.1em] text-muted-foreground">
                   {result.type}
                 </span>
               </button>
@@ -156,26 +162,27 @@ export function AppHeader({
 
   return (
     <header className="sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur">
-      <div className="mx-auto flex max-w-[1500px] items-center gap-2 px-3 py-3 sm:gap-3 sm:px-5 lg:px-8">
+      <div className="mx-auto flex max-w-[1500px] items-center gap-2 px-4 py-4 sm:gap-2 sm:px-6 lg:px-8">
         <button
           type="button"
           aria-label={t("Ouvrir le menu de navigation")}
+          title={t("Ouvrir le menu de navigation")}
           onClick={onOpenMenu}
           className={cn(iconButton, "lg:hidden")}
         >
-          <Menu className="h-4 w-4" />
+          <Menu aria-hidden className="h-5 w-5" />
         </button>
 
         <img
           src="/img/vse-mark.svg"
           alt=""
-          className="h-8 w-8 shrink-0 rounded-lg object-contain max-sm:hidden lg:hidden"
+          className="h-8 w-8 shrink-0 rounded-xl object-contain max-sm:hidden lg:hidden"
         />
 
         <div className="min-w-0 flex-1">
           <h1
             title={pageLabel}
-            className="truncate text-sm font-semibold tracking-tight sm:text-base"
+            className="truncate text-sm font-semibold tracking-tight"
           >
             {pageLabel}
           </h1>
@@ -189,7 +196,7 @@ export function AppHeader({
             {online ? t("En ligne") : t("Hors ligne")}
           </StatusBadge>
           {!online && lastSeen && (
-            <span className="hidden text-[11px] text-muted-foreground xl:inline">
+            <span className="hidden text-xs text-muted-foreground xl:inline">
               Vu {lastSeen}
             </span>
           )}
@@ -199,32 +206,35 @@ export function AppHeader({
 
         <button
           type="button"
-          aria-label="Rechercher"
+          aria-label={t("Rechercher")}
+          title={t("Rechercher")}
+          aria-expanded={searchOpen}
           onClick={() => setSearchOpen(open => !open)}
           className={cn(iconButton, "max-sm:hidden xl:hidden")}
         >
-          <Search className="h-4 w-4" />
+          <Search aria-hidden className="h-5 w-5" />
         </button>
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button
               type="button"
-              aria-label={`Notifications (${alerts.length})`}
+              aria-label={t("Alertes ({n})", { n: alerts.length })}
+              title={t("Alertes ({n})", { n: alerts.length })}
               className={cn(iconButton, "relative")}
             >
-              <BellRing className="h-4 w-4" />
+              <Bell aria-hidden className="h-5 w-5" />
               {alerts.length > 0 && (
-                <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full border border-card bg-amber-500 px-1 text-[9px] font-bold text-brand-navy">
+                <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full border border-card bg-amber-500 px-1 text-xs font-semibold text-brand-navy">
                   {alerts.length}
                 </span>
               )}
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-80 p-0">
-            <div className="flex items-center justify-between border-b border-border px-4 py-2.5">
+            <div className="flex items-center justify-between border-b border-border px-4 py-2">
               <p className="text-sm font-semibold">{t("Notifications")}</p>
-              <span className="text-[11px] text-muted-foreground">
+              <span className="text-xs text-muted-foreground">
                 {alerts.length} alerte{alerts.length > 1 ? "s" : ""}
               </span>
             </div>
@@ -235,28 +245,26 @@ export function AppHeader({
               {alerts.map((alert, index) => (
                 <div
                   key={`${alert.kind}-${index}`}
-                  className="flex items-start gap-2.5 border-b border-border px-4 py-3 last:border-b-0"
+                  className="flex items-start gap-2 border-b border-border px-4 py-4 last:border-b-0"
                 >
-                  <span
-                    aria-hidden
-                    className={cn(
-                      "mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full",
-                      (alert.severity ?? "").toUpperCase() === "CRITICAL" ||
-                        (alert.severity ?? "").toUpperCase() === "CRITIQUE"
-                        ? "bg-amber-500"
-                        : "bg-amber-500"
-                    )}
-                  />
+                  {/* Icône + couleur selon la gravité (jamais la couleur seule). */}
+                  {["CRITICAL", "CRITIQUE"].includes((alert.severity ?? "").toUpperCase()) ? (
+                    <XCircle aria-hidden className="h-4 w-4 text-danger-ink" />
+                  ) : (alert.severity ?? "").toUpperCase() === "INFO" ? (
+                    <Info aria-hidden className="h-4 w-4 text-muted-foreground" />
+                  ) : (
+                    <AlertTriangle aria-hidden className="h-4 w-4 text-warning-ink" />
+                  )}
                   <div className="min-w-0">
                     <p className="text-xs font-semibold">
                       {alertTitle(alert.kind)}
                     </p>
-                    <p className="mt-0.5 text-[11px] leading-4 text-muted-foreground">
+                    <p className="mt-1 text-xs leading-4 text-muted-foreground">
                       {alert.message}
                     </p>
                     {alert.created_at && (
-                      <p className="mt-1 text-[10px] text-muted-foreground">
-                        {new Date(alert.created_at).toLocaleString(intlLocale())}
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {formatDateTime(alert.created_at)}
                       </p>
                     )}
                   </div>
@@ -265,7 +273,7 @@ export function AppHeader({
             </div>
             <DropdownMenuItem
               onSelect={onOpenAlerts}
-              className="justify-center border-t border-border text-xs font-medium"
+              className="justify-center border-t border-border text-xs font-normal"
             >{t("Voir toutes les alertes")}</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -280,9 +288,9 @@ export function AppHeader({
           className={iconButton}
         >
           {theme === "dark" ? (
-            <Sun className="h-4 w-4" />
+            <Sun aria-hidden className="h-5 w-5" />
           ) : (
-            <Moon className="h-4 w-4" />
+            <Moon aria-hidden className="h-5 w-5" />
           )}
         </button>
 
@@ -290,38 +298,40 @@ export function AppHeader({
           <DropdownMenuTrigger asChild>
             <button
               type="button"
-              className="flex h-9 items-center gap-2 rounded-lg border border-border bg-card pl-1 pr-2 transition-colors duration-150 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1"
+              aria-label={t("Mon compte : {name}", { name: userName })}
+              title={t("Mon compte")}
+              className="flex h-9 items-center gap-2 rounded-xl border border-border bg-card pl-1 pr-2 max-sm:h-11 transition-colors duration-150 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1"
             >
-              <span className="flex h-7 w-7 items-center justify-center rounded-md bg-brand-blue text-[11px] font-bold text-white">
+              <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-brand-blue text-xs font-semibold text-white">
                 {initialsOf(userName)}
               </span>
-              <span className="hidden max-w-28 truncate text-xs font-medium lg:block">
+              <span className="hidden max-w-28 truncate text-xs font-normal lg:block">
                 {userName}
               </span>
-              <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground max-sm:hidden" />
+              <ChevronDown aria-hidden className="h-4 w-4 shrink-0 max-sm:hidden" />
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-60">
             <DropdownMenuLabel className="font-normal">
               <span className="block text-sm font-semibold">{userName}</span>
-              <span className="mt-0.5 block font-mono text-[11px] text-muted-foreground">
+              <span className="mt-1 block font-mono text-xs text-muted-foreground">
                 {meterId}
               </span>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={onOpenSettings}>
-              <User className="mr-2 h-4 w-4" />{t("Mon profil")}</DropdownMenuItem>
+              <User aria-hidden className="mr-2 h-4 w-4" />{t("Mon profil")}</DropdownMenuItem>
             <DropdownMenuItem onSelect={onOpenSettings}>
-              <Settings className="mr-2 h-4 w-4" />{t("Paramètres")}</DropdownMenuItem>
+              <Settings aria-hidden className="mr-2 h-4 w-4" />{t("Paramètres")}</DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={onLogout} className="text-foreground">
-              <LogOut className="mr-2 h-4 w-4 text-amber-500" />{t("Se déconnecter")}</DropdownMenuItem>
+              <LogOut aria-hidden className="mr-2 h-4 w-4" />{t("Se déconnecter")}</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
 
       {searchOpen && (
-        <div className="border-t border-border px-4 py-2.5 sm:px-5 xl:hidden">
+        <div className="border-t border-border px-4 py-2 sm:px-6 xl:hidden">
           {searchField}
         </div>
       )}

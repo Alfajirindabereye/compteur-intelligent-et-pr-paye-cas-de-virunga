@@ -1,13 +1,13 @@
 import {
   Activity,
-  AlertTriangle,
+  Bell,
   BarChart3,
   Cpu,
   FileText,
   Gauge,
   History,
   LayoutDashboard,
-  RefreshCw,
+  Zap,
   Settings,
   Target,
   type LucideIcon,
@@ -121,7 +121,7 @@ export const NAV_ITEMS: NavItem[] = [
     id: "recharges",
     label: "Recharges",
     hint: "Achat de crédit par mobile money ou carte, et token revendeur.",
-    icon: RefreshCw,
+    icon: Zap,
     blocks: ["recharges"],
   },
   {
@@ -135,7 +135,7 @@ export const NAV_ITEMS: NavItem[] = [
     id: "alertes",
     label: "Alertes",
     hint: "Alertes de crédit et notifications du compteur.",
-    icon: AlertTriangle,
+    icon: Bell,
     blocks: ["broadcasts", "alerts"],
     children: [
       { id: "alerts", label: "Alertes en cours", target: "panel-alertes" },

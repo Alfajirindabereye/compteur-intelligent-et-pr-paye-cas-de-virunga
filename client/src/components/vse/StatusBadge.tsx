@@ -18,8 +18,8 @@ export type StatusTone =
 
 const TONES: Record<StatusTone, { wrap: string; dot: string }> = {
   success: {
-    wrap: "border-brand-blue-ink/40 bg-brand-blue-ink/10 text-slate-900",
-    dot: "bg-brand-blue",
+    wrap: "border-green-600/40 bg-green-600/10 text-slate-900",
+    dot: "bg-success",
   },
   neutral: {
     wrap: "border-slate-300 bg-slate-100 text-slate-700",
@@ -29,11 +29,11 @@ const TONES: Record<StatusTone, { wrap: string; dot: string }> = {
     wrap: "border-amber-500/40 bg-amber-500/10 text-slate-900",
     dot: "bg-amber-500",
   },
-  // Avertissement = orange doux ; critique = orange plein avec texte navy
-  // (seule couleur disponible pour signaler un danger dans la palette).
+  // Avertissement = orange ; erreur = rouge (charte du 09/12/2026). Le point
+  // de couleur est toujours accompagné d'un libellé : jamais la couleur seule.
   danger: {
-    wrap: "border-amber-500 bg-amber-500 text-slate-900",
-    dot: "bg-slate-900",
+    wrap: "border-red-500/40 bg-red-500/10 text-slate-900",
+    dot: "bg-danger",
   },
   info: {
     wrap: "border-slate-300 bg-slate-50 text-slate-700",
@@ -71,7 +71,7 @@ export function StatusBadge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[.1em] whitespace-nowrap",
+        "inline-flex items-center gap-2 rounded-xl border px-2 py-1 text-xs font-semibold uppercase tracking-[.1em] whitespace-nowrap",
         style.wrap,
         className
       )}

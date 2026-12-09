@@ -48,7 +48,6 @@ import {
   BarChart3,
   BellRing,
   LockKeyhole,
-  Bolt,
   Bot,
   CheckCircle2,
   ChevronLeft,
@@ -77,6 +76,8 @@ import {
   Moon,
   Paintbrush,
   Power,
+  PowerOff,
+  RefreshCw,
   Search,
   Send,
   Server,
@@ -86,9 +87,11 @@ import {
   Store,
   Sun,
   TrendingUp,
+  Wallet,
   UserPlus,
   Wifi,
   X,
+  XCircle,
   Zap,
 } from "lucide-react";
 import { t, intlLocale } from "@/i18n";
@@ -99,7 +102,7 @@ import { Streamdown } from "streamdown";
 import { AppHeader } from "@/components/vse/AppHeader";
 import { AppShellNav } from "@/components/vse/AppSidebar";
 import { DevicesPanel } from "@/components/vse/DevicesPanel";
-import { EmptyState } from "@/components/vse/EmptyState";
+import { ChartSkeleton, DashboardSkeleton, EmptyState } from "@/components/vse/EmptyState";
 import { EnergyPlanPanel } from "@/components/vse/EnergyPlanPanel";
 import { RechargePanel } from "@/components/vse/RechargePanel";
 import { SubscriberAuthDialog } from "@/components/vse/SubscriberAuthDialog";
@@ -109,10 +112,9 @@ import { StatusBadge } from "@/components/vse/StatusBadge";
 import { Brand, ThemeToggle, useTheme } from "@/components/vse/Brand";
 import { NAV_BY_ID, PANEL_TO_NAV, type NavId } from "@/components/vse/nav";
 import { useTweened } from "@/lib/useTweened";
-const format = (value: number, digits = 2) =>
-  new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: digits }).format(
-    value
-  );
+import { formatDate, formatDateTime, formatFc, formatKwh, formatMoney, formatNumber, formatTime, formatUsd } from "@/lib/format";
+// Nombre de décimales FIXE partout (« 20,10 kWh », jamais « 20,1 ») : voir lib/format.ts.
+const format = (value: number, digits = 2) => formatNumber(value, digits);
 type Subscriber = {
   firstName: string;
   lastName: string;
@@ -181,38 +183,37 @@ function PublicView({ login }: { login: () => void }) {
     ["#impact", "Impact Social"],
     ...(hasNews ? [["#actualites", "Actualités"]] : []),
   ];
-  const eyebrow = "text-xs font-bold uppercase tracking-[.18em] text-brand-blue-ink";
-  const heading = "mt-4 text-3xl font-black tracking-[-.04em] sm:text-4xl lg:text-5xl";
+  const eyebrow = "text-xs font-semibold uppercase tracking-[.18em] text-brand-blue-ink";
+  const heading = "mt-4 text-2xl font-semibold tracking-[-.04em]";
   return (
     <div className="min-h-screen overflow-x-clip bg-background text-foreground">
       <header className="sticky top-0 z-50 border-b border-border bg-background/90 backdrop-blur-md">
-        <div className="mx-auto flex h-20 max-w-7xl items-center justify-between gap-3 px-4 sm:px-5 lg:px-8">
+        <div className="mx-auto flex h-20 max-w-7xl items-center justify-between gap-2 px-4 sm:px-6 lg:px-8">
           <Brand />
-          <nav className="hidden gap-7 text-sm font-semibold text-muted-foreground lg:flex">
+          <nav className="hidden gap-8 text-sm font-semibold text-muted-foreground lg:flex">
             {navLinks.map(([href, label]) => (
               <a key={href} href={href} className="inline-flex min-h-6 items-center transition-colors hover:text-foreground">{t(label)}</a>
             ))}
-            <a href="/revendeur" className="inline-flex min-h-6 items-center text-brand-blue-ink">{t("Espace revendeur")}</a>
           </nav>
           <div className="flex items-center gap-2">
             <LanguageSwitch />
             <ThemeToggle />
-            <Button onClick={login} className="vse-auth-cta hidden h-10 shrink-0 rounded-xl px-5 font-semibold text-white lg:inline-flex">
-              {t("Espace Abonné")}<ArrowRight className="ml-2 h-4 w-4" />
+            {/* Bouton secondaire (contour) : le bouton principal de l'écran est dans l'accroche. */}
+            <Button onClick={login} variant="outline" className="hidden h-10 shrink-0 px-4 lg:inline-flex">
+              {t("Espace Abonné")}<ArrowRight aria-hidden />
             </Button>
-            <Button size="icon" variant="ghost" className="shrink-0 lg:hidden" aria-label={t("Ouvrir le menu")} onClick={() => setMenu(!menu)}>
-              {menu ? <X /> : <Menu />}
+            <Button size="icon" variant="ghost" className="shrink-0 lg:hidden" aria-label={menu ? t("Fermer le menu") : t("Ouvrir le menu")} title={menu ? t("Fermer le menu") : t("Ouvrir le menu")} aria-expanded={menu} onClick={() => setMenu(!menu)}>
+              {menu ? <X aria-hidden /> : <Menu aria-hidden />}
             </Button>
           </div>
         </div>
         {menu && (
-          <div className="border-t border-border bg-card px-5 py-5 lg:hidden">
-            <div className="flex flex-col gap-4 text-sm font-semibold">
+          <div className="vse-menu-in border-t border-border bg-card px-6 py-6 lg:hidden">
+            <div className="flex flex-col gap-2 text-sm font-semibold">
               {navLinks.map(([href, label]) => (
-                <a key={href} onClick={() => setMenu(false)} href={href} className="inline-flex min-h-6 items-center">{t(label)}</a>
+                <a key={href} onClick={() => setMenu(false)} href={href} className="inline-flex min-h-11 items-center">{t(label)}</a>
               ))}
-              <a href="/revendeur" className="inline-flex min-h-6 items-center text-brand-blue-ink">{t("Espace revendeur")}</a>
-              <Button onClick={() => { setMenu(false); login(); }} className="vse-auth-cta h-11 rounded-xl text-white">{t("Espace Abonné")}</Button>
+              <Button onClick={() => { setMenu(false); login(); }} className="mt-2 h-11">{t("Espace Abonné")}</Button>
             </div>
           </div>
         )}
@@ -241,29 +242,26 @@ function PublicView({ login }: { login: () => void }) {
           ))}
           {/* Voile foncé seulement sous le texte : la photo reste claire à droite. */}
           <div aria-hidden className="vse-hero-veil absolute inset-0 -z-10" />
-          <div aria-hidden className="vse-auth-glow vse-auth-glow--blue -left-24 top-10 -z-10 h-96 w-96" />
 
-          <div className="mx-auto grid max-w-7xl items-center gap-14 px-4 pb-16 pt-14 sm:px-5 lg:grid-cols-[1.15fr_.85fr] lg:px-8 lg:pb-24 lg:pt-24">
+          <div className="mx-auto grid max-w-7xl items-center gap-14 px-4 pb-16 pt-14 sm:px-6 lg:grid-cols-[1.15fr_.85fr] lg:px-8 lg:pb-24 lg:pt-24">
             <div className="vse-auth-in">
-              <p className="inline-flex w-fit items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[.18em] text-sky-100 backdrop-blur">
+              <p className="inline-flex w-fit items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-1 text-xs font-semibold uppercase tracking-[.18em] text-sky-100 backdrop-blur">
                 <span className="vse-auth-pulse h-1.5 w-1.5 rounded-full bg-emerald-400" />
                 {t("Énergie locale, impact durable")}
               </p>
-              <h1 className="vse-auth-title mt-6 max-w-2xl text-5xl font-black leading-[.98] tracking-[-.05em] sm:text-6xl lg:text-7xl">
+              <h1 className="vse-auth-title mt-6 max-w-2xl text-2xl font-semibold leading-tight tracking-[-.05em]">
                 {t("L’énergie qui éclaire le quotidien.")}
               </h1>
-              <p className="mt-6 max-w-xl text-base leading-7 text-white/75 sm:text-lg sm:leading-8">
+              <p className="mt-6 max-w-xl text-sm leading-7 text-white/75 sm:leading-8">
                 {t("Virunga Smart Energy gère votre compteur prépayé intelligent : consommation en direct, recharge par mobile money, carte ou chez un revendeur agréé, alertes et conseils pour Goma et Rutshuru.")}
               </p>
-              <div className="mt-9 flex flex-wrap gap-3">
-                <Button onClick={login} className="h-12 rounded-xl bg-white px-6 text-base font-bold text-[#0b1630] shadow-lg shadow-sky-900/30 hover:bg-sky-50">
-                  {t("Accéder à mon compteur")}<ArrowRight className="ml-2 h-4 w-4" />
+              <div className="mt-8 flex flex-wrap gap-2">
+                {/* Le seul bouton principal de l'écran (bleu plein). */}
+                <Button onClick={login} className="h-12 px-6">
+                  {t("Accéder à mon compteur")}<ArrowRight aria-hidden />
                 </Button>
-                <a href="/revendeur" className="inline-flex h-12 items-center rounded-xl border border-white/25 bg-white/5 px-6 text-base font-semibold text-white backdrop-blur transition-colors hover:bg-white/15">
-                  <Store className="mr-2 h-4 w-4" />{t("Devenir revendeur")}
-                </a>
               </div>
-              <ul className="mt-9 flex flex-wrap gap-x-6 gap-y-3 text-sm text-white/75">
+              <ul className="mt-8 flex flex-wrap gap-x-6 gap-y-4 text-sm text-white/75">
                 {[
                   [Smartphone, "Mobile money ou carte"],
                   [ShieldCheck, "Code secret personnel"],
@@ -272,17 +270,17 @@ function PublicView({ login }: { login: () => void }) {
                   const I = Icon as typeof Zap;
                   return (
                     <li key={label as string} className="flex items-center gap-2">
-                      <I className="h-4 w-4 text-sky-300" />{t(label as string)}
+                      <I aria-hidden className="h-4 w-4" />{t(label as string)}
                     </li>
                   );
                 })}
               </ul>
             </div>
             {/* Accueil public : aucun chiffre ni nom d'abonné, seulement les portes d'entrée. */}
-            <div className="vse-auth-glass relative mx-auto hidden w-full max-w-[360px] rounded-3xl p-6 text-white sm:block">
-              <p className="text-[11px] font-semibold uppercase tracking-[.16em] text-white/60">{t("Bienvenue")}</p>
-              <p className="mt-2 text-xl font-bold leading-snug">{t("Choisissez votre espace")}</p>
-              <ul className="mt-5 space-y-3 text-sm">
+            <div className="vse-auth-glass relative mx-auto hidden w-full max-w-[360px] rounded-xl p-6 text-white sm:block">
+              <p className="text-xs font-semibold uppercase tracking-[.16em] text-white/60">{t("Bienvenue")}</p>
+              <p className="mt-2 text-lg font-semibold leading-snug">{t("Choisissez votre espace")}</p>
+              <ul className="mt-6 space-y-4 text-sm">
                 {[
                   [GaugeIcon, "Abonné : votre compteur, après connexion avec votre nom et votre code secret"],
                   [Store, "Revendeur agréé : vente de crédit à vos clients"],
@@ -290,40 +288,40 @@ function PublicView({ login }: { login: () => void }) {
                 ].map(([Icon, label]) => {
                   const I = Icon as typeof Zap;
                   return (
-                    <li key={label as string} className="flex items-start gap-3">
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10 text-sky-200"><I aria-hidden className="h-4 w-4" /></span>
+                    <li key={label as string} className="flex items-start gap-2">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white/10 text-sky-200"><I aria-hidden className="h-4 w-4" /></span>
                       <span className="leading-6 text-white/80">{t(label as string)}</span>
                     </li>
                   );
                 })}
               </ul>
-              <Button onClick={login} className="mt-6 h-11 w-full rounded-xl bg-white font-bold text-[#0b1630] hover:bg-sky-50">
-                <LockKeyhole aria-hidden className="mr-2 h-4 w-4" />{t("Se connecter à mon compteur")}
+              <Button onClick={login} variant="outline" className="mt-6 h-11 w-full border-white/40 bg-transparent text-white hover:bg-white/10 hover:text-white">
+                <LockKeyhole aria-hidden />{t("Se connecter à mon compteur")}
               </Button>
             </div>
           </div>
 
           {/* Repères réels de l'acteur qui inspire le projet — chiffres sourcés, aucun inventé. */}
           <div className="border-t border-white/10 bg-black/25 backdrop-blur-md">
-            <div className="mx-auto grid max-w-7xl gap-6 px-4 py-6 sm:px-5 lg:grid-cols-[1fr_auto] lg:items-center lg:px-8">
+            <div className="mx-auto grid max-w-7xl gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[1fr_auto] lg:items-center lg:px-8">
               <div>
                 <dl className="grid grid-cols-3 gap-4 sm:max-w-xl">
                   {[["42 400", "foyers raccordés"], ["4", "centrales hydroélectriques"], ["13,1 MW", "à Matebe (Rutshuru)"]].map(([value, label]) => (
                     <div key={label}>
                       <dt className="sr-only">{t(label)}</dt>
-                      <dd className="text-2xl font-black tabular-nums sm:text-3xl">{value}</dd>
-                      <dd className="mt-0.5 text-xs text-white/60">{t(label)}</dd>
+                      <dd className="text-2xl font-semibold tabular-nums">{value}</dd>
+                      <dd className="mt-1 text-xs text-white/60">{t(label)}</dd>
                     </div>
                   ))}
                 </dl>
-                <p className="mt-3 text-[11px] text-white/45">
+                <p className="mt-4 text-xs text-white/70">
                   {t("Chiffres de Virunga Energies, fin 2025 — source :")}{" "}
                   <a href="https://energies.virunga.org" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-white">energies.virunga.org</a>
                 </p>
               </div>
               <div className="flex min-w-0 max-w-full items-center justify-end gap-4">
                 <div className="min-w-0 flex-1 text-right">
-                  <p key={`tag-${index}`} className="carousel-caption text-[10px] font-bold tracking-[.16em] text-sky-200">{t(current[1])}</p>
+                  <p key={`tag-${index}`} className="carousel-caption text-xs font-semibold tracking-[.16em] text-sky-200">{t(current[1])}</p>
                   <p key={`cap-${index}`} className="carousel-caption max-w-xs truncate text-sm font-semibold text-white/85">{t(current[2])}</p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
@@ -334,7 +332,7 @@ function PublicView({ login }: { login: () => void }) {
                       aria-label={`${t("Afficher le visuel")} ${position + 1}`}
                       aria-current={position === index}
                       onClick={() => setIndex(position)}
-                      className="px-1 py-3"
+                      className="px-1 py-4"
                     >
                       <span className={`block h-1.5 rounded-full transition-all duration-500 ${position === index ? "w-8 bg-white" : "w-3 bg-white/35 hover:bg-white/70"}`} />
                     </button>
@@ -347,12 +345,12 @@ function PublicView({ login }: { login: () => void }) {
 
         {/* Moyens de paiement */}
         <section aria-label={t("Moyens de paiement")} className="border-b border-border bg-card">
-          <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-6 sm:px-5 lg:flex-row lg:items-center lg:justify-between lg:px-8">
+          <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-6 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8">
             <p className="text-sm font-semibold text-muted-foreground">{t("Rechargez comme vous payez déjà")}</p>
-            <ul className="flex flex-wrap gap-2.5">
+            <ul className="flex flex-wrap gap-2">
               {payments.map(({ icon: Icon, label }) => (
                 <li key={label} className="inline-flex items-center gap-2 rounded-full border border-border bg-background px-4 py-2 text-sm font-semibold">
-                  <Icon className="h-4 w-4 text-brand-blue-ink" />{t(label)}
+                  <Icon aria-hidden className="h-4 w-4" />{t(label)}
                 </li>
               ))}
             </ul>
@@ -360,21 +358,20 @@ function PublicView({ login }: { login: () => void }) {
         </section>
 
         {/* Fonctionnement */}
-        <section id="fonctionnement" className="mx-auto max-w-7xl scroll-mt-24 px-4 py-20 sm:px-5 lg:px-8 lg:py-28">
+        <section id="fonctionnement" className="mx-auto max-w-7xl scroll-mt-24 px-4 py-20 sm:px-6 lg:px-8 lg:py-28">
           <div className="max-w-2xl">
             <p className={eyebrow}>{t("Fonctionnement")}</p>
             <h2 className={heading}>{t("Trois étapes, et votre compteur tient dans votre poche.")}</h2>
           </div>
-          <ol className="mt-14 grid gap-5 md:grid-cols-3">
+          <ol className="mt-14 grid gap-6 md:grid-cols-3">
             {steps.map(({ icon: Icon, title, text }, position) => (
-              <li key={title} className="vse-card group relative overflow-hidden rounded-3xl border border-border bg-card p-7 shadow-sm transition-shadow hover:shadow-lg">
-                <span aria-hidden className="absolute -right-3 -top-6 text-[7rem] font-black leading-none tracking-tighter text-foreground/[.05]">0{position + 1}</span>
-                <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-[#2f6fc0] to-[#163a6b] text-white shadow-lg shadow-sky-900/20">
-                  <Icon className="h-5 w-5" />
+              <li key={title} className="vse-card vse-reveal relative overflow-hidden rounded-xl border border-border bg-card p-8 shadow-sm">
+                <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-brand-blue text-white">
+                  <Icon aria-hidden className="h-6 w-6" />
                 </span>
-                <p className="mt-6 text-xs font-bold tracking-[.16em] text-muted-foreground">{t("ÉTAPE {n}", { n: position + 1 })}</p>
-                <h3 className="mt-2 text-xl font-bold tracking-tight">{t(title)}</h3>
-                <p className="mt-3 text-sm leading-6 text-muted-foreground">{t(text)}</p>
+                <p className="mt-6 text-xs font-semibold tracking-[.16em] text-muted-foreground">{t("ÉTAPE {n}", { n: position + 1 })}</p>
+                <h3 className="mt-2 text-lg font-semibold tracking-tight">{t(title)}</h3>
+                <p className="mt-4 text-sm leading-6 text-muted-foreground">{t(text)}</p>
               </li>
             ))}
           </ol>
@@ -382,7 +379,7 @@ function PublicView({ login }: { login: () => void }) {
 
         {/* L'espace abonné : fonctions ; les données ne se voient qu'après connexion */}
         <section className="border-y border-border bg-card">
-          <div className="mx-auto max-w-7xl px-4 py-20 sm:px-5 lg:px-8 lg:py-28">
+          <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8 lg:py-28">
             <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
               <div className="max-w-2xl">
                 <p className={eyebrow}>{t("Espace abonné")}</p>
@@ -390,11 +387,11 @@ function PublicView({ login }: { login: () => void }) {
               </div>
               <p className="max-w-md text-sm leading-6 text-muted-foreground">{t("Solde, autonomie, état du courant et recharge en un geste, dans un espace réservé à chaque abonné.")}</p>
             </div>
-            <div className="mt-12 flex flex-col items-start justify-between gap-6 rounded-3xl border border-border bg-background p-8 sm:flex-row sm:items-center">
+            <div className="mt-12 flex flex-col items-start justify-between gap-6 rounded-xl border border-border bg-background p-8 sm:flex-row sm:items-center">
               <div className="flex items-start gap-4">
                 <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-brand-blue-wash text-brand-blue-ink ring-1 ring-brand-blue-ink/15"><LockKeyhole aria-hidden className="h-5 w-5" /></span>
                 <div>
-                  <p className="text-lg font-bold text-foreground">{t("Vos informations restent privées")}</p>
+                  <p className="text-lg font-semibold text-foreground">{t("Vos informations restent privées")}</p>
                   <p className="mt-1 max-w-xl text-sm leading-6 text-muted-foreground">{t("Le solde, la consommation et l'état de votre compteur ne s'affichent qu'après connexion avec votre nom, votre prénom et votre code secret.")}</p>
                 </div>
               </div>
@@ -406,11 +403,11 @@ function PublicView({ login }: { login: () => void }) {
               {features.map(({ icon: Icon, title, text }) => (
                 <div key={title} className="flex gap-4">
                   <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-blue-wash text-brand-blue-ink ring-1 ring-brand-blue-ink/15">
-                    <Icon className="h-5 w-5" />
+                    <Icon aria-hidden className="h-5 w-5" />
                   </span>
                   <div>
-                    <h3 className="font-bold tracking-tight">{t(title)}</h3>
-                    <p className="mt-1.5 text-sm leading-6 text-muted-foreground">{t(text)}</p>
+                    <h3 className="font-semibold tracking-tight">{t(title)}</h3>
+                    <p className="mt-2 text-sm leading-6 text-muted-foreground">{t(text)}</p>
                   </div>
                 </div>
               ))}
@@ -419,21 +416,21 @@ function PublicView({ login }: { login: () => void }) {
         </section>
 
         {/* Impact social */}
-        <section id="impact" className="mx-auto max-w-7xl scroll-mt-24 px-4 py-20 sm:px-5 lg:px-8 lg:py-28">
-          <div className="flex flex-col justify-between gap-5 md:flex-row md:items-end">
+        <section id="impact" className="mx-auto max-w-7xl scroll-mt-24 px-4 py-20 sm:px-6 lg:px-8 lg:py-28">
+          <div className="flex flex-col justify-between gap-6 md:flex-row md:items-end">
             <div className="max-w-2xl">
               <p className={eyebrow}>{t("Impact Social")}</p>
               <h2 className={heading}>{t("Une énergie conçue avec le territoire.")}</h2>
             </div>
             <p className="max-w-md text-sm leading-6 text-muted-foreground">{t("Qualité de service, proximité terrain, conservation et outils numériques simples à utiliser.")}</p>
           </div>
-          <div className="mt-12 grid gap-5 md:grid-cols-3">
+          <div className="mt-12 grid gap-6 md:grid-cols-3">
             {impact.map(({ image, icon: Icon, title, text }) => (
-              <article key={title} className="group relative isolate flex min-h-[420px] flex-col justify-end overflow-hidden rounded-3xl bg-slate-900 p-7 text-white shadow-lg">
-                <img src={image} alt="" className="absolute inset-0 -z-20 h-full w-full object-cover transition-transform duration-700 group-hover:scale-105" />
+              <article key={title} className="vse-reveal group relative isolate flex min-h-[420px] flex-col justify-end overflow-hidden rounded-xl bg-slate-900 p-8 text-white shadow-sm">
+                <img src={image} alt="" loading="lazy" decoding="async" className="absolute inset-0 -z-20 h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-105" />
                 <div aria-hidden className="absolute inset-0 -z-10 bg-gradient-to-t from-[#060c1a] via-[#060c1a]/55 to-transparent" />
-                <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/15 ring-1 ring-white/25 backdrop-blur"><Icon className="h-5 w-5" /></span>
-                <h3 className="mt-5 text-2xl font-bold tracking-tight">{t(title)}</h3>
+                <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-white/15 ring-1 ring-white/25 backdrop-blur"><Icon aria-hidden className="h-6 w-6" /></span>
+                <h3 className="mt-6 text-2xl font-semibold tracking-tight">{t(title)}</h3>
                 <p className="mt-2 text-sm leading-6 text-white/75">{t(text)}</p>
               </article>
             ))}
@@ -442,16 +439,16 @@ function PublicView({ login }: { login: () => void }) {
 
         {/* En images : mosaïque */}
         <section id="engagements" className="border-t border-border bg-card">
-          <div className="mx-auto max-w-7xl px-4 py-20 sm:px-5 lg:px-8 lg:py-28">
+          <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8 lg:py-28">
             <p className={eyebrow}>{t("En images")}</p>
             <h2 className={heading}>{t("Le Virunga de l'énergie, comme si vous y étiez.")}</h2>
             <div className="mt-12 grid auto-rows-[190px] grid-cols-2 gap-4 lg:auto-rows-[250px] lg:grid-cols-4">
               {gallery.map(({ image, badge, title }, position) => (
-                <figure key={image} className={`group relative overflow-hidden rounded-3xl bg-muted ${position === 0 ? "col-span-2 row-span-2" : ""}`}>
-                  <img src={image} alt={t(title)} className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105" />
-                  <figcaption className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent p-5 pt-14 text-white">
-                    <p className="text-[10px] font-bold uppercase tracking-[.16em] text-sky-200">{t(badge)}</p>
-                    <p className={`mt-1 font-bold tracking-tight ${position === 0 ? "text-2xl" : "text-base"}`}>{t(title)}</p>
+                <figure key={image} className={`vse-reveal group relative overflow-hidden rounded-xl bg-muted ${position === 0 ? "col-span-2 row-span-2" : ""}`}>
+                  <img src={image} alt={t(title)} loading="lazy" decoding="async" className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-105" />
+                  <figcaption className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent p-6 pt-14 text-white">
+                    <p className="text-xs font-semibold uppercase tracking-[.16em] text-sky-200">{t(badge)}</p>
+                    <p className={`mt-1 font-semibold tracking-tight ${position === 0 ? "text-2xl" : "text-sm"}`}>{t(title)}</p>
                   </figcaption>
                 </figure>
               ))}
@@ -460,43 +457,43 @@ function PublicView({ login }: { login: () => void }) {
         </section>
 
         {/* Revendeurs */}
-        <section className="mx-auto max-w-7xl px-4 py-20 sm:px-5 lg:px-8">
-          <div className="relative isolate overflow-hidden rounded-[2rem] bg-[#0b1630] px-6 py-14 text-white shadow-2xl sm:px-12 lg:px-16">
-            <img src="/img/pylones-champs.jpg" alt="" className="absolute inset-0 -z-20 h-full w-full object-cover opacity-35" />
+        <section className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8">
+          <div className="relative isolate overflow-hidden rounded-xl bg-[#0b1630] px-6 py-14 text-white shadow-sm sm:px-12 lg:px-16">
+            <img src="/img/pylones-champs.jpg" alt="" loading="lazy" decoding="async" className="absolute inset-0 -z-20 h-full w-full object-cover opacity-35" />
             <div aria-hidden className="absolute inset-0 -z-10 bg-gradient-to-r from-[#0b1630] via-[#0b1630]/85 to-[#0b1630]/30" />
             <div className="max-w-2xl">
-              <p className="text-xs font-bold uppercase tracking-[.18em] text-amber-300">{t("Réseau de revendeurs agréés")}</p>
-              <h2 className="mt-4 text-3xl font-black tracking-[-.04em] sm:text-4xl">{t("Vous tenez une boutique ? Devenez revendeur agréé.")}</h2>
-              <p className="mt-4 text-base leading-7 text-white/75">{t("Vendez du crédit d'électricité à vos clients : le token signé arrive sur leur WhatsApp en quelques secondes et vos ventes sont suivies en direct.")}</p>
-              <a href="/revendeur" className="mt-8 inline-flex h-12 items-center rounded-xl bg-amber-400 px-6 font-bold text-[#0b1630] transition-colors hover:bg-amber-300">
-                {t("Devenir revendeur")}<ArrowRight className="ml-2 h-4 w-4" />
+              <p className="text-xs font-semibold uppercase tracking-[.18em] text-sky-200">{t("Réseau de revendeurs agréés")}</p>
+              <h2 className="mt-4 text-2xl font-semibold tracking-[-.04em]">{t("Vous tenez une boutique ? Devenez revendeur agréé.")}</h2>
+              <p className="mt-4 text-sm leading-7 text-white/75">{t("Vendez du crédit d'électricité à vos clients : le token signé arrive sur leur WhatsApp en quelques secondes et vos ventes sont suivies en direct.")}</p>
+              <a href="/revendeur#inscription" className="mt-8 inline-flex h-12 items-center gap-2 rounded-xl border border-white/40 px-6 text-sm font-semibold text-white transition-colors hover:bg-white/10">
+                {t("Devenir revendeur")}<ArrowRight aria-hidden className="h-5 w-5" />
               </a>
             </div>
           </div>
         </section>
 
         {hasNews && (
-          <section id="actualites" className="mx-auto max-w-7xl scroll-mt-24 px-4 pb-20 sm:px-5 lg:px-8 lg:pb-28">
+          <section id="actualites" className="mx-auto max-w-7xl scroll-mt-24 px-4 pb-20 sm:px-6 lg:px-8 lg:pb-28">
             <p className={eyebrow}>{t("Actualités")}</p>
             <h2 className={heading}>{t("Sur le terrain, au plus près des usages.")}</h2>
-            <div className="mt-12 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+            <div className="mt-12 grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
               {news.map(article => (
-                <article key={article.id} className="vse-card flex min-h-full flex-col overflow-hidden rounded-3xl border border-border bg-card shadow-sm">
+                <article key={article.id} className="vse-card flex min-h-full flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm">
                   <div className="h-48 bg-muted">
                     {article.image_url ? (
-                      <img src={article.image_url} alt="" className="h-full w-full object-cover" />
+                      <img src={article.image_url} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
                     ) : (
-                      <div className="flex h-full items-center justify-center bg-gradient-to-br from-[#2f6fc0] to-[#0b1630] p-6 text-center text-xs font-bold tracking-[.14em] text-white">
+                      <div className="flex h-full items-center justify-center bg-brand-blue p-6 text-center text-xs font-semibold tracking-[.14em] text-white">
                         VIRUNGA SMART ENERGY<br />{article.territory}
                       </div>
                     )}
                   </div>
                   <div className="flex flex-1 flex-col p-6">
-                    <p className="text-[10px] font-bold uppercase tracking-[.14em] text-brand-blue-ink">{article.category} · {article.territory}</p>
-                    <h3 className="mt-3 text-xl font-bold">{article.title}</h3>
-                    <p className="mt-3 flex-1 text-sm leading-6 text-muted-foreground">{article.summary}</p>
+                    <p className="text-xs font-semibold uppercase tracking-[.14em] text-brand-blue-ink">{article.category} · {article.territory}</p>
+                    <h3 className="mt-4 text-lg font-semibold">{article.title}</h3>
+                    <p className="mt-4 flex-1 text-sm leading-6 text-muted-foreground">{article.summary}</p>
                     {article.source_url && (
-                      <a className="mt-5 text-sm font-semibold text-brand-blue-ink underline underline-offset-4" href={article.source_url} target="_blank" rel="noreferrer">{t("Lire la source")}</a>
+                      <a className="mt-6 text-sm font-semibold text-brand-blue-ink underline underline-offset-4" href={article.source_url} target="_blank" rel="noreferrer">{t("Lire la source")}</a>
                     )}
                   </div>
                 </article>
@@ -507,34 +504,41 @@ function PublicView({ login }: { login: () => void }) {
       </main>
 
       <footer className="bg-[#060c1a] text-slate-400">
-        <div className="mx-auto grid max-w-7xl gap-10 px-4 py-14 sm:px-5 md:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr] lg:px-8">
+        <div className="mx-auto grid max-w-7xl gap-10 px-4 py-14 sm:px-6 md:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr_1fr] lg:px-8">
           <div>
             <Brand dark />
             <p className="mt-4 max-w-xs text-sm leading-6">{t("Compteur prépayé intelligent : suivi en direct, recharge à distance et alertes, pour les foyers du Nord-Kivu.")}</p>
           </div>
           <div>
-            <p className="text-xs font-bold uppercase tracking-[.16em] text-white">{t("Plateforme")}</p>
-            <ul className="mt-4 space-y-2.5 text-sm">
+            <p className="text-xs font-semibold uppercase tracking-[.16em] text-white">{t("Plateforme")}</p>
+            <ul className="mt-4 space-y-2 text-sm">
               <li><a href="#fonctionnement" className="hover:text-white">{t("Fonctionnement")}</a></li>
               <li><a href="#impact" className="hover:text-white">{t("Impact Social")}</a></li>
+            </ul>
+          </div>
+          {/* Partenaires : lien discret en pied de page, comme « Vendez sur… » des grandes plateformes. */}
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[.16em] text-white">{t("Espace professionnel")}</p>
+            <ul className="mt-4 space-y-2 text-sm">
               <li><a href="/revendeur" className="hover:text-white">{t("Espace revendeur")}</a></li>
+              <li><a href="/revendeur#inscription" className="hover:text-white">{t("Devenir revendeur")}</a></li>
             </ul>
           </div>
           <div>
-            <p className="text-xs font-bold uppercase tracking-[.16em] text-white">{t("Paiements")}</p>
-            <ul className="mt-4 space-y-2.5 text-sm">
+            <p className="text-xs font-semibold uppercase tracking-[.16em] text-white">{t("Paiements")}</p>
+            <ul className="mt-4 space-y-2 text-sm">
               <li>Airtel Money · Orange Money</li>
               <li>M-Pesa</li>
               <li>Visa · Mastercard</li>
             </ul>
           </div>
           <div>
-            <p className="text-xs font-bold uppercase tracking-[.16em] text-white">{t("Territoire")}</p>
-            <p className="mt-4 flex items-start gap-2 text-sm leading-6"><MapPin className="mt-1 h-4 w-4 shrink-0 text-sky-300" />Goma · Rutshuru<br />Nord-Kivu, RDC</p>
+            <p className="text-xs font-semibold uppercase tracking-[.16em] text-white">{t("Territoire")}</p>
+            <p className="mt-4 flex items-start gap-2 text-sm leading-6"><MapPin aria-hidden className="mt-1 h-4 w-4 shrink-0" />Goma · Rutshuru<br />Nord-Kivu, RDC</p>
           </div>
         </div>
         <div className="border-t border-white/10">
-          <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-6 text-xs leading-5 sm:px-5 md:flex-row md:justify-between lg:px-8">
+          <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-6 text-xs leading-5 sm:px-6 md:flex-row md:justify-between lg:px-8">
             <p>© 2026 Virunga Smart Energy · {t("Projet académique, sans affiliation officielle avec Virunga Energies.")}</p>
             <div className="max-w-md space-y-1 md:text-right">
               <p>{t("Les visuels locaux sont des illustrations éditoriales et ne constituent pas des preuves photographiques documentaires.")}</p>
@@ -648,7 +652,7 @@ function Donut({
         y="46%"
         dominantBaseline="central"
         textAnchor="middle"
-        className="fill-foreground text-[17px] font-semibold tabular-nums"
+        className="fill-foreground text-lg font-semibold tabular-nums"
       >
         {format(current ? current.value : total)} {unit}
       </text>
@@ -657,7 +661,7 @@ function Donut({
         y="60%"
         dominantBaseline="central"
         textAnchor="middle"
-        className="fill-muted-foreground text-[11px]"
+        className="fill-muted-foreground text-xs"
       >
         {current
           ? `${current.label} · ${total > 0 ? Math.round((current.value / total) * 100) : 0} %`
@@ -694,10 +698,10 @@ function DonutLegend({
               onMouseLeave={() => onActive(null)}
               onFocus={() => onActive(index)}
               onBlur={() => onActive(null)}
-              className={`w-full rounded-lg px-2 py-1.5 text-left text-xs transition-colors ${active === index ? "bg-muted" : "hover:bg-muted/60"}`}
+              className={`w-full rounded-xl px-2 py-2 text-left text-xs transition-colors ${active === index ? "bg-muted" : "hover:bg-muted/60"}`}
             >
-              <span className="flex items-center justify-between gap-3">
-                <span className="flex min-w-0 items-center gap-2 font-medium text-foreground">
+              <span className="flex items-center justify-between gap-2">
+                <span className="flex min-w-0 items-center gap-2 font-normal text-foreground">
                   <span
                     aria-hidden
                     className="h-2.5 w-2.5 shrink-0 rounded-sm"
@@ -707,7 +711,7 @@ function DonutLegend({
                 </span>
                 <span className="shrink-0 tabular-nums text-muted-foreground">
                   {format(segment.value)} {unit}
-                  <span className="ml-1.5 inline-block w-9 text-right font-semibold text-foreground">
+                  <span className="ml-2 inline-block w-9 text-right font-semibold text-foreground">
                     {percent} %
                   </span>
                 </span>
@@ -745,10 +749,10 @@ function DonutCard({
   const [active, setActive] = useState<number | null>(null);
   const total = segments.reduce((sum, entry) => sum + entry.value, 0);
   return (
-    <div className="vse-card rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5">
-      <div className="flex items-start justify-between gap-3">
+    <div className="vse-card rounded-xl border border-border bg-card p-4 shadow-sm sm:p-6">
+      <div className="flex items-start justify-between gap-2">
         <div>
-          <p className="text-[10px] font-semibold uppercase tracking-[.16em] text-muted-foreground">
+          <p className="text-xs font-semibold uppercase tracking-[.16em] text-muted-foreground">
             {eyebrow}
           </p>
           <h2 className="mt-1 text-lg font-semibold">{title}</h2>
@@ -758,7 +762,7 @@ function DonutCard({
         )}
       </div>
       {total > 0 ? (
-        <div className="mt-5 flex flex-col items-center gap-5 2xl:flex-row 2xl:justify-around">
+        <div className="mt-6 flex flex-col items-center gap-6 2xl:flex-row 2xl:justify-around">
           <Donut
             segments={segments}
             unit={unit}
@@ -778,7 +782,7 @@ function DonutCard({
         <p className="mt-8 text-sm leading-6 text-muted-foreground">{empty}</p>
       )}
       {footnote && total > 0 && (
-        <p className="mt-4 text-[11px] leading-4 text-muted-foreground">{footnote}</p>
+        <p className="mt-4 text-xs leading-4 text-muted-foreground">{footnote}</p>
       )}
     </div>
   );
@@ -890,7 +894,9 @@ function MeterStatusHero({
   // Rétablir est impossible tant que le crédit est épuisé : seul « Recharger » a un sens.
   const restoreBlocked = relayReason === "SOLDE_EPUISE" || (!wantOn && balanceKwh <= 0);
   const percent = Math.max(0, Math.min(100, creditPercent));
-  const barTone = percent <= 15 || low ? "bg-amber-400" : "bg-sky-300";
+  // Barre de crédit : bleu ; orange (avertissement) quand le crédit est bas.
+  const creditLow = percent <= 15 || low;
+  const barTone = creditLow ? "bg-warning" : "bg-brand-blue";
   // Autonomie : au rythme instantané si du courant passe, sinon à la moyenne de la semaine.
   const autonomy =
     daysLeft !== null && Number.isFinite(daysLeft)
@@ -907,69 +913,70 @@ function MeterStatusHero({
   return (
     <section
       aria-label={t(label)}
-      className={`relative isolate overflow-hidden rounded-2xl bg-[#0b1630] text-white shadow-lg ${className}`}
+      className={`rounded-xl border border-border bg-card text-card-foreground shadow-sm ${className}`}
     >
-      <div aria-hidden className="absolute inset-0 -z-10 bg-[radial-gradient(90%_120%_at_0%_0%,rgba(47,111,192,.55),transparent_60%),radial-gradient(60%_90%_at_100%_100%,rgba(217,154,43,.18),transparent_70%)]" />
-      <div className="grid gap-6 p-5 sm:p-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_auto] lg:items-center lg:gap-8">
-        {/* Solde */}
+      <div className="grid gap-6 p-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_auto] lg:items-center lg:gap-8">
+        {/* Information principale : le solde */}
         <div className="min-w-0">
-          <p className="text-[11px] font-semibold uppercase tracking-[.18em] text-sky-200/80">{t("Solde disponible")}</p>
-          <p className="mt-1 flex items-baseline gap-2">
-            <span className="text-4xl font-black tracking-[-.03em] tabular-nums sm:text-5xl">{format(balanceKwh)}</span>
-            <span className="text-lg font-semibold text-white/70">kWh</span>
+          <h2 className="text-sm font-semibold text-muted-foreground">{t("Solde disponible")}</h2>
+          <p className="mt-2 flex items-baseline gap-2">
+            <span className="text-2xl font-semibold tabular-nums">{formatNumber(balanceKwh)}</span>
+            <span className="text-lg font-semibold text-muted-foreground">kWh</span>
           </p>
-          <p className="mt-1 text-sm text-white/65 tabular-nums">
-            ≈ {Math.round(balanceCdf).toLocaleString(intlLocale())} FC · {format(balanceUsd)} US$
+          <p className="mt-1 text-sm tabular-nums text-muted-foreground">
+            ≈ {formatFc(balanceCdf)} · {formatUsd(balanceUsd)}
           </p>
           <div className="mt-4 max-w-md">
-            <div className="flex items-center justify-between text-[11px] text-white/70">
-              <span>{t("Niveau de crédit")}</span>
-              <span className="font-semibold tabular-nums text-white">{percent} %</span>
+            <div className="flex items-center justify-between text-xs text-muted-foreground">
+              <span className="flex items-center gap-2">
+                {creditLow && <AlertTriangle aria-hidden className="h-4 w-4 text-warning-ink" />}
+                {creditLow ? t("Crédit bas") : t("Niveau de crédit")}
+              </span>
+              <span className="font-semibold tabular-nums text-foreground">{percent} %</span>
             </div>
-            <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-label={t("Niveau de crédit")}>
-              <div className={`h-full rounded-full ${barTone} transition-[width] duration-700`} style={{ width: `${percent}%` }} />
+            <div className="mt-2 h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-label={t("Niveau de crédit")}>
+              <div className={`h-full rounded-full ${barTone} transition-[width] duration-700 ease-out`} style={{ width: `${percent}%` }} />
             </div>
-            <p className="mt-2 text-xs text-white/70">{autonomyText}</p>
+            <p className="mt-2 text-xs text-muted-foreground">{autonomyText}</p>
           </div>
         </div>
 
-        {/* État */}
-        <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-1 lg:gap-2.5">
-          <div className="rounded-xl bg-white/[.06] px-3.5 py-2.5 ring-1 ring-white/10">
-            <dt className="text-[10px] font-semibold uppercase tracking-[.16em] text-white/55">{t("Courant")}</dt>
-            <dd className="mt-0.5 flex items-center gap-2 text-sm font-semibold">
-              <span className={`h-2 w-2 rounded-full ${relayOn ? "bg-emerald-400" : "bg-red-400"}`} />
+        {/* État : couleur + icône + texte, jamais la couleur seule */}
+        <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-1">
+          <div className="rounded-xl bg-muted px-4 py-2">
+            <dt className="text-xs text-muted-foreground">{t("Courant")}</dt>
+            <dd className={`mt-1 flex items-center gap-2 text-sm font-semibold ${relayOn ? "text-success-ink" : "text-danger-ink"}`}>
+              {relayOn ? <Power aria-hidden className="h-4 w-4" /> : <PowerOff aria-hidden className="h-4 w-4" />}
               {relayOn ? t("Fourni") : t("Coupé")}
             </dd>
           </div>
-          <div className="rounded-xl bg-white/[.06] px-3.5 py-2.5 ring-1 ring-white/10">
-            <dt className="text-[10px] font-semibold uppercase tracking-[.16em] text-white/55">{t("Compteur")}</dt>
-            <dd className="mt-0.5 flex items-center gap-2 text-sm font-semibold">
-              <span className={`h-2 w-2 rounded-full ${online ? "bg-emerald-400" : "bg-slate-400"}`} />
+          <div className="rounded-xl bg-muted px-4 py-2">
+            <dt className="text-xs text-muted-foreground">{t("Compteur")}</dt>
+            <dd className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 text-sm font-semibold">
+              <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${online ? "bg-success" : "bg-slate-400"}`} />
               {online ? t("En ligne") : t("Hors ligne")}
-              <span className="truncate text-xs font-normal text-white/55">· {lastSeen}</span>
+              <span className="truncate text-xs font-normal text-muted-foreground">{lastSeen}</span>
             </dd>
           </div>
-          <div className="rounded-xl bg-white/[.06] px-3.5 py-2.5 ring-1 ring-white/10">
-            <dt className="text-[10px] font-semibold uppercase tracking-[.16em] text-white/55">{t("Signal GSM")}</dt>
-            <dd className="mt-0.5 flex items-center gap-2 text-sm font-semibold tabular-nums">
-              <Signal className="h-4 w-4 text-sky-300" />
+          <div className="rounded-xl bg-muted px-4 py-2">
+            <dt className="text-xs text-muted-foreground">{t("Signal GSM")}</dt>
+            <dd className="mt-1 flex items-center gap-2 text-sm font-semibold tabular-nums">
+              <Signal aria-hidden className="h-4 w-4" />
               {signal} %
             </dd>
           </div>
         </dl>
 
-        {/* Gestes */}
+        {/* Actions importantes : Recharger (principal) et le courant (secondaire, confirmé) */}
         <div className="flex flex-col gap-2 sm:flex-row lg:flex-col">
-          <Button type="button" onClick={onRecharge}
-            className="h-11 rounded-xl bg-white px-5 font-bold text-[#0b1630] hover:bg-sky-50">
-            <Zap className="mr-2 h-4 w-4" />
+          <Button type="button" onClick={onRecharge} className="h-11 px-6">
+            <Zap aria-hidden />
             {t("Recharger")}
           </Button>
           <Button type="button" variant="outline" onClick={onRelay}
             disabled={relayPending || restoreBlocked}
-            className="h-11 rounded-xl border-white/25 bg-white/5 px-5 font-semibold text-white hover:bg-white/15 hover:text-white disabled:opacity-60">
-            <Power className="mr-2 h-4 w-4" />
+            className={`h-11 px-6 ${wantOn ? "text-danger-ink hover:text-danger-ink" : ""}`}>
+            <Power aria-hidden />
             {relayPending
               ? t("Commande en cours…")
               : wantOn
@@ -979,7 +986,8 @@ function MeterStatusHero({
         </div>
       </div>
       {!relayOn && (
-        <p role="status" className="border-t border-white/10 bg-red-500/10 px-5 py-2.5 text-xs text-red-100 sm:px-6">
+        <p role="status" className="flex items-start gap-2 rounded-b-xl border-t border-red-500/30 bg-red-500/10 px-6 py-2 text-xs text-foreground">
+          <PowerOff aria-hidden className="h-4 w-4 text-danger-ink" />
           {restoreBlocked
             ? t("Courant coupé : le crédit est épuisé. Rechargez pour le rétablir automatiquement.")
             : relayReason === "ISOLEMENT_ABONNE"
@@ -988,7 +996,8 @@ function MeterStatusHero({
         </p>
       )}
       {relayOn && relayReason && (
-        <p role="status" className="border-t border-white/10 bg-amber-500/10 px-5 py-2.5 text-xs text-amber-100 sm:px-6">
+        <p role="status" className="flex items-start gap-2 rounded-b-xl border-t border-amber-500/30 bg-amber-500/10 px-6 py-2 text-xs text-foreground">
+          <AlertTriangle aria-hidden className="h-4 w-4 text-warning-ink" />
           {t("Coupure en cours : le compteur coupera le courant à sa prochaine communication.")}
         </p>
       )}
@@ -1078,14 +1087,14 @@ function ChartTooltip({
       <text
         x={left + 10}
         y={top + 14}
-        className="fill-slate-300 text-[9px] font-mono"
+        className="fill-slate-300 text-xs font-mono"
       >
         {title}
       </text>
       <text
         x={left + 10}
         y={top + 28}
-        className="fill-white text-[11px] font-mono font-semibold"
+        className="fill-white text-xs font-mono font-semibold"
       >
         {value}
       </text>
@@ -1191,13 +1200,13 @@ function LiveChart({ series }: { series: ConsumptionPoint[] }) {
             x={padL - 6}
             y={py + 3}
             textAnchor="end"
-            className="fill-muted-foreground text-[10px] tabular-nums"
+            className="fill-muted-foreground text-xs tabular-nums"
           >
             {label}
           </text>
         </g>
       ))}
-      <text x={padL - 6} y={padT - 14} textAnchor="end" className="fill-muted-foreground text-[10px]">
+      <text x={padL - 6} y={padT - 14} textAnchor="end" className="fill-muted-foreground text-xs">
         kWh
       </text>
       {series.map(
@@ -1208,7 +1217,7 @@ function LiveChart({ series }: { series: ConsumptionPoint[] }) {
               x={x(index)}
               y={padT + ih + 16}
               textAnchor="middle"
-              className="fill-muted-foreground text-[10px] tabular-nums"
+              className="fill-muted-foreground text-xs tabular-nums"
             >
               {point.label}
             </text>
@@ -1370,14 +1379,14 @@ function WeeklyBars({ series }: { series: ConsumptionPoint[] }) {
               y={py}
               dominantBaseline="central"
               textAnchor="end"
-              className="fill-muted-foreground text-[9px] tabular-nums"
+              className="fill-muted-foreground text-xs tabular-nums"
             >
               {format(max * fraction, max < 2 ? 1 : 0)}
             </text>
           </g>
         );
       })}
-      <text x={padL - 6} y={padT - 12} textAnchor="end" className="fill-muted-foreground text-[9px]">
+      <text x={padL - 6} y={padT - 12} textAnchor="end" className="fill-muted-foreground text-xs">
         kWh
       </text>
       {series.map((point, index) => {
@@ -1408,7 +1417,7 @@ function WeeklyBars({ series }: { series: ConsumptionPoint[] }) {
                 x={cx}
                 y={padT + ih + 16}
                 textAnchor="middle"
-                className={`tabular-nums text-[9px] ${today ? "fill-foreground font-bold" : "fill-muted-foreground"}`}
+                className={`tabular-nums text-xs ${today ? "fill-foreground font-semibold" : "fill-muted-foreground"}`}
               >
                 {/^[A-Za-zÀ-ÿ]/.test(point.label) ? point.label.slice(0, 3) : point.label.slice(0, 5)}
               </text>
@@ -1431,7 +1440,7 @@ function WeeklyBars({ series }: { series: ConsumptionPoint[] }) {
             x={w - padR}
             y={yOf(average) - 4}
             textAnchor="end"
-            className="fill-foreground text-[9px] font-semibold"
+            className="fill-foreground text-xs font-semibold"
           >
             {t("moyenne")} {format(average, 2)} kWh
           </text>
@@ -1443,7 +1452,7 @@ function WeeklyBars({ series }: { series: ConsumptionPoint[] }) {
           y={yOf(drawn[hover] ?? values[hover])}
           title={
             active.date
-              ? `${active.label} ${new Date(`${active.date}T12:00:00`).toLocaleDateString(intlLocale(), { day: "2-digit", month: "2-digit" })}`
+              ? `${active.label} ${formatDate(`${active.date}T12:00:00`)}`
               : active.label
           }
           value={`${format(active.kwh, 2)} kWh`}
@@ -1471,7 +1480,7 @@ function Gauge({
   const path = `M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}`;
   // Couleur d'état : bleu institutionnel, ocre sous 15 %, rouge brique sous 5 %.
   const stroke =
-    ratio <= 0.05 ? "#b4473a" : ratio <= 0.15 ? "var(--viz-2)" : "var(--viz-1)";
+    ratio <= 0.05 ? "var(--danger)" : ratio <= 0.15 ? "var(--warning)" : "var(--viz-1)";
   return (
     <svg
       viewBox={`0 0 ${size} ${size * 0.7}`}
@@ -1507,7 +1516,7 @@ function Gauge({
         x={cx}
         y={cy + 18}
         textAnchor="middle"
-        className="fill-muted-foreground text-[11px]"
+        className="fill-muted-foreground text-xs"
       >
         {sub}
       </text>
@@ -1527,11 +1536,11 @@ function CreditLevel({
   const critical = percent <= 5;
   const warning = !critical && percent <= 15;
   // Couleur d'état portée par la barre et la pastille ; le texte reste neutre.
-  const color = critical ? "#b4473a" : warning ? "var(--viz-2)" : "var(--viz-1)";
+  const color = critical ? "var(--danger)" : warning ? "var(--warning)" : "var(--viz-1)";
   const stateLabel = critical ? t("Critique") : warning ? t("Faible") : t("Normal");
   return (
     <div
-      className="rounded-xl border border-border bg-muted/40 p-3 text-foreground"
+      className="rounded-xl border border-border bg-muted/40 p-4 text-foreground"
       role="status"
       aria-label={t("Niveau de crédit")}
     >
@@ -1544,13 +1553,13 @@ function CreditLevel({
         <p className="text-lg font-semibold tabular-nums">{format(percent, 1)} %</p>
       </div>
       {balance && (
-        <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+        <div className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-1">
           <span className="text-lg font-semibold tabular-nums">
             {format(balance.kwh, 2)}
           </span>
           <span className="text-xs font-semibold text-muted-foreground">kWh</span>
-          <span className="text-[11px] tabular-nums text-muted-foreground">
-            ≈ {format(balance.cdf, 0)} FC · {format(balance.usd, 2)} US$
+          <span className="text-xs tabular-nums text-muted-foreground">
+            ≈ {formatFc(balance.cdf)} · {formatUsd(balance.usd)}
           </span>
         </div>
       )}
@@ -1560,20 +1569,20 @@ function CreditLevel({
           style={{ width: `${Math.max(percent, 1.5)}%`, background: color }}
         />
       </div>
-      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+      <div className="mt-2 flex flex-wrap items-center gap-2">
         {credit.thresholds.map(threshold => {
           const reached = percent <= threshold;
           return (
             <span
               key={threshold}
-              className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium tabular-nums ${reached ? "border-foreground/30 text-foreground" : "border-border text-muted-foreground"}`}
+              className={`rounded-xl border px-2 py-1 text-xs font-normal tabular-nums ${reached ? "border-foreground/30 text-foreground" : "border-border text-muted-foreground"}`}
             >
               {threshold} %
             </span>
           );
         })}
       </div>
-      <p className="mt-2 text-[11px] leading-4 opacity-90">
+      <p className="mt-2 text-xs leading-4 opacity-90">
         {credit.threshold !== null
           ? t("Seuil {threshold} % franchi : alerte émise. Dernier plein : {kwh} kWh.", { threshold: credit.threshold, kwh: format(credit.reference_kwh, 2) })
           : t("Alertes prévues à {list} % du dernier plein ({kwh} kWh).", { list: credit.thresholds.join(", "), kwh: format(credit.reference_kwh, 2) })}
@@ -1587,15 +1596,18 @@ const CHANNEL_LABELS: Record<NotificationChannel, string> = {
   whatsapp: "WhatsApp",
   telegram: "Telegram",
 };
-const CHANNEL_STATE: Record<ChannelState, { text: string; tone: string }> = {
-  ready: { text: "Prêt", tone: "bg-brand-blue-ink/10 text-foreground" },
+// État d'un canal : couleur + icône + texte (jamais la couleur seule).
+const CHANNEL_STATE: Record<ChannelState, { text: string; tone: string; icon: typeof Info }> = {
+  ready: { text: "Prêt", tone: "bg-green-600/10 text-success-ink", icon: CheckCircle2 },
   no_contact: {
     text: "Coordonnée manquante",
-    tone: "bg-muted text-muted-foreground",
+    tone: "bg-amber-500/10 text-warning-ink",
+    icon: AlertTriangle,
   },
   not_configured: {
     text: "Non configuré côté serveur",
     tone: "bg-muted text-muted-foreground",
+    icon: Info,
   },
 };
 function describeDelivery(result: string): string {
@@ -1702,26 +1714,27 @@ function NotificationsPanel({
   };
   const icons = { email: Mail, sms: Smartphone, whatsapp: MessageCircle, telegram: Send };
   return (
-    <div className="vse-card rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5">
+    <div className="vse-card rounded-xl border border-border bg-card p-4 shadow-sm sm:p-6">
       <h2 className="flex items-center gap-2 text-lg font-semibold">
-        <BellRing className="h-5 w-5 text-brand-blue-ink" />{t("Alertes de crédit")}</h2>
+        <BellRing aria-hidden className="h-5 w-5" />{t("Alertes de crédit")}</h2>
       <p className="mt-1 text-xs text-muted-foreground">{t("Vous êtes prévenu quand votre crédit descend à 15 %, puis à 10 %, 5 %, 3 % et 1 % du dernier plein.")}</p>
-      <div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
+      <div className="mt-4 grid grid-cols-2 gap-2 lg:grid-cols-4">
         {(Object.keys(CHANNEL_LABELS) as NotificationChannel[]).map(channel => {
           const Icon = icons[channel];
           const state = CHANNEL_STATE[states?.[channel] ?? "not_configured"];
           return (
             <div
               key={channel}
-              className="rounded-xl border border-border p-3"
+              className="rounded-xl border border-border p-4"
             >
-              <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                <Icon className="h-3.5 w-3.5 text-brand-blue-ink" />
+              <p className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                <Icon aria-hidden className="h-4 w-4" />
                 {CHANNEL_LABELS[channel]}
               </p>
               <span
-                className={`mt-2 inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${state.tone}`}
+                className={`mt-2 inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold ${state.tone}`}
               >
+                <state.icon aria-hidden className="h-4 w-4" />
                 {t(state.text)}
               </span>
               {channel === "telegram" && telegramLink && (
@@ -1729,9 +1742,9 @@ function NotificationsPanel({
                   href={telegramLink}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="mt-2 flex items-center gap-1 text-[11px] font-semibold text-brand-blue-ink underline-offset-2 hover:underline"
+                  className="mt-2 flex min-h-11 items-center gap-2 text-xs font-semibold text-brand-blue-ink underline-offset-2 hover:underline lg:min-h-0"
                 >
-                  <Send aria-hidden className="h-3 w-3" />
+                  <Send aria-hidden className="h-4 w-4" />
                   {t("Relier Telegram (gratuit)")}
                 </a>
               )}
@@ -1739,7 +1752,7 @@ function NotificationsPanel({
           );
         })}
       </div>
-      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+      <div className="mt-4 grid gap-4 sm:grid-cols-2">
         <div>
           <Label htmlFor="contact-email" className="text-xs">
             {t("Adresse e-mail")}
@@ -1757,7 +1770,7 @@ function NotificationsPanel({
             className="mt-1 h-10"
           />
           {touched && emailError && (
-            <p id="contact-email-error" className="mt-1 text-[11px] text-destructive">{emailError}</p>
+            <p id="contact-email-error" className="mt-1 text-xs text-destructive">{emailError}</p>
           )}
         </div>
         <div>
@@ -1775,16 +1788,16 @@ function NotificationsPanel({
             className="mt-1 h-10"
           />
           {touched && phoneError && (
-            <p id="contact-phone-error" className="mt-1 text-[11px] text-destructive">{phoneError}</p>
+            <p id="contact-phone-error" className="mt-1 text-xs text-destructive">{phoneError}</p>
           )}
         </div>
       </div>
-      <div className="mt-3 flex flex-wrap gap-2">
+      <div className="mt-4 flex flex-wrap gap-2">
         <Button
           type="button"
           disabled={!token || busy !== null}
           onClick={save}
-          className="h-10 bg-brand-blue hover:brightness-95"
+          className="h-10"
         >
           {busy === "save" ? t("Enregistrement…") : t("Enregistrer")}
         </Button>
@@ -1793,7 +1806,7 @@ function NotificationsPanel({
           variant="outline"
           disabled={!token || busy !== null}
           onClick={test}
-          className="h-10 border-border"
+          className="h-10"
         >
           {busy === "test" ? t("Envoi…") : t("Envoyer un message d'essai")}
         </Button>
@@ -1801,8 +1814,13 @@ function NotificationsPanel({
       {message && (
         <p
           role={message.kind === "error" ? "alert" : "status"}
-          className={`mt-3 rounded-lg border p-2 text-xs leading-5 ${message.kind === "ok" ? "border-brand-blue-ink/40 bg-card text-foreground" : "border-destructive/40 bg-destructive/5 text-destructive"}`}
+          className={`mt-4 flex items-start gap-2 rounded-xl border p-2 text-xs leading-5 ${message.kind === "ok" ? "border-green-600/40 bg-card text-foreground" : "border-destructive/40 bg-destructive/5 text-foreground"}`}
         >
+          {message.kind === "ok" ? (
+            <CheckCircle2 aria-hidden className="h-4 w-4 text-success-ink" />
+          ) : (
+            <XCircle aria-hidden className="h-4 w-4 text-danger-ink" />
+          )}
           {message.text}
         </p>
       )}
@@ -1815,8 +1833,18 @@ const ALERT_STYLE: Record<string, string> = {
   CRITIQUE: "border-border border-l-4 border-l-red-500 bg-card",
   WARNING: "border-border border-l-4 border-l-amber-500 bg-card",
   INFO: "border-border border-l-4 border-l-slate-500 bg-card",
-  SUCCESS: "border-border border-l-4 border-l-brand-blue-ink bg-card",
+  SUCCESS: "border-border border-l-4 border-l-green-600 bg-card",
 };
+// Un état n'est jamais indiqué par la couleur seule : icône + couleur + texte.
+function AlertSeverityIcon({ severity }: { severity: string }) {
+  if (severity === "CRITICAL" || severity === "CRITIQUE")
+    return <XCircle aria-hidden className="h-4 w-4 text-danger-ink" />;
+  if (severity === "WARNING")
+    return <AlertTriangle aria-hidden className="h-4 w-4 text-warning-ink" />;
+  if (severity === "SUCCESS")
+    return <CheckCircle2 aria-hidden className="h-4 w-4 text-success-ink" />;
+  return <Info aria-hidden className="h-4 w-4 text-muted-foreground" />;
+}
 function AssistantPanel({ token }: { token?: string | null }) {
   const [messages, setMessages] = useState<
     { role: "user" | "assistant"; text: string }[]
@@ -1853,7 +1881,7 @@ function AssistantPanel({ token }: { token?: string | null }) {
         ...prev,
         {
           role: "assistant",
-          text: "Votre agent IA est momentanément indisponible. Réessayez dans un instant.",
+          text: t("Votre assistant IA est momentanément indisponible. Réessayez dans un instant."),
         },
       ]);
     } finally {
@@ -1871,16 +1899,16 @@ function AssistantPanel({ token }: { token?: string | null }) {
     "Comment recharger mon compteur ?",
   ];
   return (
-    <div className="vse-card rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5">
+    <div className="vse-card rounded-xl border border-border bg-card p-4 shadow-sm sm:p-6">
       <div className="flex items-center justify-between">
         <h2 className="flex items-center gap-2 text-lg font-semibold">
-          <Bot className="h-5 w-5 text-brand-blue-ink" />{t("Agent IA")}</h2>
-        <StatusBadge tone="info">Contextuel</StatusBadge>
+          <Bot aria-hidden className="h-6 w-6" />{t("Assistant IA")}</h2>
+        <StatusBadge tone="info">{t("Contextuel")}</StatusBadge>
       </div>
       <p className="mt-1 text-xs text-muted-foreground">{t("Posez une question sur votre compteur, solde, consommation ou anomalies.")}</p>
       <div
         ref={messagesRef}
-        className={`mt-3 flex-col gap-2 overflow-y-auto rounded-xl border border-border bg-muted p-3 ${messages.length ? "flex max-h-56" : "hidden"}`}
+        className={`mt-4 flex-col gap-2 overflow-y-auto rounded-xl border border-border bg-muted p-4 ${messages.length ? "flex max-h-56" : "hidden"}`}
       >
         {messages.length === 0 && (
           <div className="flex flex-1 flex-wrap items-center justify-center gap-2">
@@ -1889,7 +1917,7 @@ function AssistantPanel({ token }: { token?: string | null }) {
                 key={s}
                 disabled={loading}
                 onClick={() => send(s)}
-                className="rounded-full border border-border bg-card px-3 py-1.5 text-xs text-muted-foreground hover:bg-muted"
+                className="rounded-full border border-border bg-card px-4 py-2 text-xs text-muted-foreground hover:bg-muted"
               >
                 {s}
               </button>
@@ -1902,7 +1930,7 @@ function AssistantPanel({ token }: { token?: string | null }) {
             className={`flex shrink-0 ${m.role === "user" ? "justify-end" : "justify-start"}`}
           >
             <div
-              className={`max-w-[85%] rounded-lg px-3 py-2 ${m.role === "user" ? "bg-brand-blue text-white" : "bg-card border border-border text-foreground"}`}
+              className={`max-w-[85%] rounded-xl px-4 py-2 ${m.role === "user" ? "bg-brand-blue text-white" : "bg-card border border-border text-foreground"}`}
             >
               {m.role === "assistant" ? (
                 <div className="prose pred-sm max-w-none">
@@ -1916,14 +1944,19 @@ function AssistantPanel({ token }: { token?: string | null }) {
         ))}
         {loading && (
           <div className="flex justify-start">
-            <div className="rounded-lg border border-border bg-card px-3 py-2 text-sm text-muted-foreground">
-              <Loader2 className="mr-1 inline h-3.5 w-3.5 animate-spin" />{t("Réflexion…")}</div>
+            <div className="rounded-xl border border-border bg-card px-4 py-2 text-sm text-muted-foreground">
+              <Loader2 aria-hidden className="mr-2 inline h-4 w-4 animate-spin" />{t("Réflexion…")}</div>
           </div>
         )}
       </div>
-      {error && <p role="alert" className="mt-2 text-xs text-destructive">{error}</p>}
+      {error && (
+        <p role="alert" className="mt-2 flex items-start gap-2 text-xs text-danger-ink">
+          <XCircle aria-hidden className="h-4 w-4" />
+          {error}
+        </p>
+      )}
       <form
-        className="mt-3 flex gap-2"
+        className="mt-4 flex gap-2"
         onSubmit={e => {
           e.preventDefault();
           send(question);
@@ -1933,16 +1966,18 @@ function AssistantPanel({ token }: { token?: string | null }) {
           value={question}
           onChange={e => setQuestion(e.target.value)}
           placeholder={t("Écrivez votre question…")}
-          aria-label={t("Votre question à l'agent IA")}
+          aria-label={t("Votre question à l'assistant IA")}
           className="h-11 sm:h-10"
         />
         <Button
           type="submit"
+          size="icon"
           disabled={!question.trim() || loading}
-          className="h-10 bg-brand-blue hover:brightness-95"
+          aria-label={t("Envoyer la question")}
+          title={t("Envoyer la question")}
+          className="h-11 w-11 sm:h-10 sm:w-10"
         >
-          <Send className="h-4 w-4" />
-          <span className="sr-only">{t("Envoyer la question")}</span>
+          <Send aria-hidden />
         </Button>
       </form>
     </div>
@@ -1956,9 +1991,11 @@ function TransactionsPanel({
   token?: string | null;
 }) {
   const [downloading, setDownloading] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState("");
   const download = async (id: string) => {
     if (!token) return;
     setDownloading(id);
+    setDownloadError("");
     try {
       const blob = await downloadReceiptPdf(token, id);
       const url = URL.createObjectURL(blob);
@@ -1970,8 +2007,9 @@ function TransactionsPanel({
       a.remove();
       URL.revokeObjectURL(url);
     } catch (cause) {
-      alert(
-        cause instanceof Error ? cause.message : "Téléchargement impossible."
+      // Message dans la page (et non une fenêtre système) : clair, en français, réessayable.
+      setDownloadError(
+        cause instanceof Error ? cause.message : t("Téléchargement impossible.")
       );
     } finally {
       setDownloading(null);
@@ -1979,53 +2017,67 @@ function TransactionsPanel({
   };
   const recharges = data.recharges ?? [];
   return (
-    <div className="vse-card rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5">
+    <div className="vse-card rounded-xl border border-border bg-card p-4 shadow-sm sm:p-6">
       <div className="flex items-center justify-between">
         <h2 className="flex items-center gap-2 text-lg font-semibold">
-          <History className="h-5 w-5 text-brand-blue-ink" /> {t("Transactions / Recharges")}
+          <FileText aria-hidden className="h-6 w-6" /> {t("Factures et reçus")}
         </h2>
         <span className="text-xs text-muted-foreground">
           {t("{n} opérations", { n: recharges.length })}
         </span>
       </div>
-      <div className="mt-3 space-y-2">
+      <div className="mt-4 space-y-2">
         {recharges.length === 0 && (
-          <p className="rounded-lg bg-muted p-3 text-xs text-muted-foreground">{t("Aucune recharge enregistrée.")}</p>
+          <EmptyState
+            icon={<FileText aria-hidden className="h-6 w-6" />}
+            title={t("Aucune recharge enregistrée.")}
+            description={t("Le reçu PDF de chaque recharge apparaîtra ici.")}
+            compact
+          />
+        )}
+        {downloadError && (
+          <p role="alert" className="flex items-start gap-2 rounded-xl border border-destructive/40 bg-destructive/5 p-2 text-xs text-foreground">
+            <XCircle aria-hidden className="h-4 w-4 text-danger-ink" />
+            {downloadError}
+          </p>
         )}
         {recharges.map(recharge => (
           <div
             key={recharge.id}
-            className="flex items-center justify-between gap-3 rounded-xl border border-border p-3"
+            className="flex items-center justify-between gap-2 rounded-xl border border-border p-4"
           >
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span
-                  className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${recharge.source === "SAISIE_MANUELLE" ? "bg-amber-500/10 text-foreground" : "bg-brand-blue-ink/10 text-foreground"}`}
-                >
+                <span className="inline-flex items-center gap-1 rounded-xl bg-muted px-2 py-1 text-xs font-semibold text-foreground">
+                  {recharge.source === "SAISIE_MANUELLE" ? (
+                    <Store aria-hidden className="h-4 w-4" />
+                  ) : (
+                    <Smartphone aria-hidden className="h-4 w-4" />
+                  )}
                   {recharge.source === "SAISIE_MANUELLE"
-                    ? "REVENDEUR"
-                    : "PAIEMENT EN LIGNE"}
+                    ? t("Revendeur")
+                    : t("Paiement en ligne")}
                 </span>
                 <span className="text-xs text-muted-foreground">
                   {recharge.applied_at
-                    ? new Date(recharge.applied_at).toLocaleDateString(intlLocale())
+                    ? formatDateTime(recharge.applied_at)
                     : ""}
                 </span>
               </div>
               <p className="mt-1 font-mono text-sm font-semibold text-foreground">
-                +{format(recharge.energy_kwh)} kWh
+                +{formatKwh(recharge.energy_kwh)}
                 {recharge.amount != null && recharge.currency
-                  ? ` · ${new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: recharge.currency === "USD" ? 2 : 0 }).format(recharge.amount)} ${recharge.currency === "USD" ? "US$" : "FC"}`
+                  ? ` · ${formatMoney(recharge.amount, recharge.currency)}`
                   : ""}
               </p>
             </div>
             <button
               onClick={() => download(recharge.id)}
               disabled={downloading === recharge.id}
-              className="flex shrink-0 items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted"
+              className="flex min-h-11 shrink-0 items-center gap-2 rounded-xl border border-border px-2 py-2 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-60 lg:min-h-9"
             >
-              <Download className="h-3.5 w-3.5" />{" "}
-              {downloading === recharge.id ? "…" : t("Reçu PDF")}
+              <Download aria-hidden className="h-4 w-4" />
+              {downloading === recharge.id ? t("Téléchargement…") : t("Reçu PDF")}
             </button>
           </div>
         ))}
@@ -2099,52 +2151,63 @@ function BudgetPanel({
     }
   };
   return (
-    <div className="vse-card rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5">
+    <div className="vse-card rounded-xl border border-border bg-card p-4 shadow-sm sm:p-6">
       <div className="flex items-center justify-between">
         <h2 className="flex items-center gap-2 text-lg font-semibold">
-          <ShieldCheck className="h-5 w-5 text-brand-blue-ink" />{t("Mode budget")}</h2>
+          <Wallet aria-hidden className="h-6 w-6" />{t("Plafond de budget")}</h2>
         {over && (
-          <span className="rounded-full border border-amber-500/40 bg-card px-2.5 py-1 text-[10px] font-bold text-foreground">
-            {t("DÉPASSÉ")}
+          <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-xs font-semibold text-warning-ink">
+            <AlertTriangle aria-hidden className="h-4 w-4" />
+            {t("Dépassé")}
           </span>
         )}
       </div>
-      <div className="mt-3">
+      <div className="mt-4">
         <div className="flex justify-between text-xs text-muted-foreground">
           <span>{t("{kwh} kWh utilisés", { kwh: format(used) })}</span>
           <span>{limit > 0 ? t("{percent} % du plafond", { percent }) : t("aucun plafond")}</span>
         </div>
-        <div className="mt-1 h-2.5 w-full overflow-hidden rounded-full bg-muted">
+        <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-muted">
           <div
             className={`h-full rounded-full transition-all ${over ? "bg-amber-500" : percent >= 80 ? "bg-amber-500" : "bg-brand-blue"}`}
             style={{ width: `${percent}%` }}
           />
         </div>
         {over ? (
-          <p className="mt-2 text-xs text-foreground">{t("Vous avez dépassé votre plafond de consommation.")}</p>
+          <p className="mt-2 flex items-start gap-2 text-xs text-foreground">
+            <AlertTriangle aria-hidden className="h-4 w-4 text-warning-ink" />
+            {t("Vous avez dépassé votre plafond de consommation.")}
+          </p>
         ) : percent >= 80 ? (
-          <p className="mt-2 text-xs text-foreground">{t("Attention, vous approchez de votre plafond.")}</p>
+          <p className="mt-2 flex items-start gap-2 text-xs text-foreground">
+            <AlertTriangle aria-hidden className="h-4 w-4 text-warning-ink" />
+            {t("Attention, vous approchez de votre plafond.")}
+          </p>
         ) : (
           <p className="mt-2 text-xs text-muted-foreground">{t("Vous serez alerté en cas de dépassement.")}</p>
         )}
       </div>
-      <div className="mt-3 flex gap-2">
+      <Label htmlFor="budget-limit" className="mt-4 block text-xs">{t("Plafond (kWh)")}</Label>
+      <div className="mt-2 flex gap-2">
         <Input
+          id="budget-limit"
           value={value}
           onChange={e => setValue(e.target.value)}
           type="number"
           min="1"
-          placeholder={t("Plafond (kWh)")}
-          aria-label={t("Plafond (kWh)")}
+          placeholder="100"
           inputMode="decimal"
           aria-invalid={msg?.kind === "error"}
+          aria-describedby={msg ? "budget-limit-message" : undefined}
           className="h-10"
         />
+        {/* Bouton secondaire : le bouton principal de la page est celui du programme d'énergie. */}
         <Button
           type="button"
+          variant="outline"
           disabled={busy}
           onClick={save}
-          className="h-10 bg-brand-blue hover:brightness-95"
+          className="h-10"
         >{t("Définir")}</Button>
         {limit > 0 && (
           <Button type="button" variant="outline" disabled={busy} onClick={remove} className="h-10">
@@ -2154,9 +2217,15 @@ function BudgetPanel({
       </div>
       {msg && (
         <p
+          id="budget-limit-message"
           role={msg.kind === "error" ? "alert" : "status"}
-          className={`mt-2 text-xs ${msg.kind === "error" ? "text-destructive" : "text-foreground"}`}
+          className={`mt-2 flex items-start gap-2 text-xs ${msg.kind === "error" ? "text-danger-ink" : "text-foreground"}`}
         >
+          {msg.kind === "error" ? (
+            <XCircle aria-hidden className="h-4 w-4" />
+          ) : (
+            <CheckCircle2 aria-hidden className="h-4 w-4 text-success-ink" />
+          )}
           {msg.text}
         </p>
       )}
@@ -2220,6 +2289,20 @@ function Dashboard({
     consumptionRefreshKey
   );
   const { theme, toggle: toggleTheme } = useTheme();
+  // Transition douce quand on change de page dans la navigation (fondu court).
+  // Présentation seulement : aucun composant n'est remonté, aucun état perdu.
+  const mainRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const main = mainRef.current;
+    if (!main?.animate || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    main.animate(
+      [
+        { opacity: 0, transform: "translateY(8px)" },
+        { opacity: 1, transform: "none" },
+      ],
+      { duration: 320, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+    );
+  }, [activeView]);
   // Ancre demandée depuis une sous-rubrique de la barre latérale : on fait
   // défiler la page jusqu'à la section visée, après le rendu.
   const [anchorRequest, setAnchorRequest] = useState<{
@@ -2236,24 +2319,21 @@ function Dashboard({
     return () => window.cancelAnimationFrame(handle);
   }, [anchorRequest]);
   if (isLoading || !data) {
+    if (!error) return <DashboardSkeleton label={t("Chargement de votre tableau de bord…")} />;
     return (
       <div className="flex min-h-screen items-center justify-center bg-background p-6 text-center text-sm text-muted-foreground">
-        {error ? (
-          <div role="alert" className="max-w-sm">
-            <AlertTriangle className="mx-auto mb-3 text-amber-500" />
-            <p className="font-semibold text-foreground">{t("Tableau de bord indisponible")}</p>
-            <p className="mt-1">{error.message}</p>
-            <div className="mt-5 flex flex-wrap justify-center gap-2">
-              <Button onClick={refresh}>{t("Réessayer")}</Button>
-              <Button variant="outline" onClick={exit}>{t("Retour à l’accueil")}</Button>
-            </div>
+        <div role="alert" className="max-w-sm">
+          <XCircle aria-hidden className="mx-auto mb-4 h-6 w-6 text-danger-ink" />
+          <p className="text-lg font-semibold text-foreground">{t("Tableau de bord indisponible")}</p>
+          <p className="mt-2">{error.message}</p>
+          <div className="mt-6 flex flex-wrap justify-center gap-2">
+            <Button onClick={refresh}>
+              <RefreshCw aria-hidden />
+              {t("Réessayer")}
+            </Button>
+            <Button variant="outline" onClick={exit}>{t("Retour à l’accueil")}</Button>
           </div>
-        ) : (
-          <div role="status" className="flex flex-col items-center gap-3">
-            <Loader2 className="h-6 w-6 animate-spin text-brand-blue-ink" />
-            {t("Chargement de votre tableau de bord…")}
-          </div>
-        )}
+        </div>
       </div>
     );
   }
@@ -2314,17 +2394,17 @@ function Dashboard({
     data.tariff?.cdf_per_kwh ??
     (data.balance.kwh > 0 ? data.balance.cdf / data.balance.kwh : 0);
   const lastSeen = (() => {
-    if (!data.last_telemetry_at) return "inconnue";
+    if (!data.last_telemetry_at) return t("dernière communication inconnue");
     const seconds = Math.max(
       0,
       Math.round(
         (Date.now() - new Date(data.last_telemetry_at).getTime()) / 1000
       )
     );
-    if (seconds < 60) return `il y a ${seconds} s`;
-    if (seconds < 3600) return `il y a ${Math.round(seconds / 60)} min`;
-    if (seconds < 86400) return `il y a ${Math.round(seconds / 3600)} h`;
-    return `le ${new Date(data.last_telemetry_at).toLocaleDateString(intlLocale())}`;
+    if (seconds < 60) return t("il y a {n} s", { n: seconds });
+    if (seconds < 3600) return t("il y a {n} min", { n: Math.round(seconds / 60) });
+    if (seconds < 86400) return t("il y a {n} h", { n: Math.round(seconds / 3600) });
+    return t("le {date}", { date: formatDateTime(data.last_telemetry_at) });
   })();
   const submitRelay = async () => {
     setCommandError("");
@@ -2359,7 +2439,7 @@ function Dashboard({
       value: format(daily),
       unit: "kWh",
       sub: "Aujourd'hui",
-      icon: Bolt,
+      icon: Zap,
       spark: spark(data.consumption_daily),
     },
     {
@@ -2372,7 +2452,7 @@ function Dashboard({
     },
     {
       label: "Tension",
-      value: format(telemetry.voltage),
+      value: format(telemetry.voltage, 1),
       unit: "V",
       sub:
         telemetry.voltage > 253
@@ -2393,7 +2473,7 @@ function Dashboard({
     },
     {
       label: "Coût du jour",
-      value: Math.round(daily * cdfPerKwh).toLocaleString(intlLocale()),
+      value: format(Math.round(daily * cdfPerKwh), 0),
       unit: "FC",
       sub: "Estimé selon votre tarif",
       icon: CircleDollarSign,
@@ -2489,7 +2569,7 @@ function Dashboard({
       const srcLabel =
         r.source === "SAISIE_MANUELLE" ? t("Revendeur") : t("Paiement en ligne");
       const date = r.applied_at
-        ? new Date(r.applied_at).toLocaleDateString(intlLocale())
+        ? formatDate(r.applied_at)
         : "";
       const hay =
         `${srcLabel} ${r.status ?? ""} ${r.energy_kwh} ${date} recharge facture token`.toLowerCase();
@@ -2524,10 +2604,10 @@ function Dashboard({
         onCloseDrawer={() => setDrawerOpen(false)}
         footer={
           <div className="min-w-0">
-            <p className="truncate font-mono text-[11px] font-semibold text-slate-200">
+            <p className="truncate font-mono text-xs font-semibold text-slate-200">
               {data.meter.id}
             </p>
-            <p className="mt-1 text-[11px] leading-4 text-muted-foreground">{t("Compteur prépayé intelligent · Nord-Kivu.")}</p>
+            <p className="mt-1 text-xs leading-4 text-muted-foreground">{t("Compteur prépayé intelligent · Nord-Kivu.")}</p>
           </div>
         }
       />
@@ -2554,8 +2634,9 @@ function Dashboard({
           onOpenSettings={() => setView("parametres")}
         />
         <main
+          ref={mainRef}
           id="dashboard-main"
-          className="mx-auto max-w-[1500px] space-y-4 px-4 py-6 sm:px-5 lg:px-8"
+          className="mx-auto max-w-[1500px] space-y-4 px-4 py-6 sm:px-6 lg:px-8"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
             <p>
@@ -2563,21 +2644,21 @@ function Dashboard({
               {updatedAt && (
                 <>
                   {" · "}
-                  {t("mis à jour à {time}", { time: updatedAt.toLocaleTimeString(intlLocale(), { hour: "2-digit", minute: "2-digit", second: "2-digit" }) })}
+                  {t("mis à jour à {time}", { time: formatTime(updatedAt) })}
                 </>
               )}
             </p>
-            <p className="flex items-center gap-1.5">
-              <ShieldCheck className="h-3.5 w-3.5 text-brand-blue-ink" />
+            <p className="flex items-center gap-2">
+              <ShieldCheck aria-hidden className="h-4 w-4" />
               <span className="font-mono">{t("Flux signé / HMAC")}</span>
             </p>
           </div>
           {/* Serveur injoignable après un premier chargement : on le dit, au lieu d'afficher
               des chiffres figés comme s'ils étaient à jour. Nouvel essai automatique. */}
           {error && (
-            <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/50 bg-amber-500/10 p-3 text-xs text-foreground">
+            <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/50 bg-amber-500/10 p-4 text-xs text-foreground">
               <p className="flex items-center gap-2">
-                <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+                <AlertTriangle aria-hidden className="h-4 w-4 shrink-0" />
                 {t("Connexion au serveur interrompue : dernières données reçues affichées. Nouvel essai automatique…")}
               </p>
               <Button size="sm" variant="outline" className="h-9" onClick={refresh}>{t("Réessayer")}</Button>
@@ -2589,17 +2670,17 @@ function Dashboard({
               {data.broadcasts!.map(item => (
                 <div
                   key={item.id}
-                  className="flex gap-3 rounded-xl border border-border border-l-4 bg-card p-4 shadow-sm"
-                  style={{ borderLeftColor: item.kind === "COUPURE" ? "var(--viz-2)" : "var(--viz-1)" }}
+                  className="flex gap-2 rounded-xl border border-border border-l-4 bg-card p-4 shadow-sm"
+                  style={{ borderLeftColor: item.kind === "COUPURE" ? "var(--warning)" : "var(--viz-1)" }}
                 >
-                  <Megaphone className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+                  <Megaphone aria-hidden className="mt-1 h-4 w-4 shrink-0" />
                   <div className="min-w-0">
                     <p className="text-sm font-semibold">{item.title}</p>
                     <p className="mt-1 whitespace-pre-line text-xs leading-5 text-muted-foreground">{item.body}</p>
                     {item.starts_at && (
-                      <p className="mt-1.5 text-[11px] font-medium text-foreground">
-                        {new Date(item.starts_at).toLocaleString(intlLocale(), { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}
-                        {item.ends_at && ` → ${new Date(item.ends_at).toLocaleString(intlLocale(), { hour: "2-digit", minute: "2-digit" })}`}
+                      <p className="mt-2 text-xs font-normal text-foreground">
+                        {formatDateTime(item.starts_at)}
+                        {item.ends_at && ` – ${formatDateTime(item.ends_at)}`}
                       </p>
                     )}
                   </div>
@@ -2630,7 +2711,7 @@ function Dashboard({
           {/* Indicateurs clés */}
           <div
             id="blk-kpis"
-            className={`grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 xl:grid-cols-5 ${viewCls("kpis")}`}
+            className={`grid grid-cols-2 gap-4 sm:gap-4 lg:grid-cols-3 xl:grid-cols-5 ${viewCls("kpis")}`}
           >
             {kpis.map(kpi => {
               const Icon = kpi.icon;
@@ -2641,7 +2722,7 @@ function Dashboard({
                   value={kpi.value}
                   unit={kpi.unit}
                   sub={t(kpi.sub)}
-                  icon={<Icon className="h-3.5 w-3.5" />}
+                  icon={<Icon aria-hidden className="h-4 w-4" />}
                   sparkline={
                     kpi.spark ? (
                       <Sparkline
@@ -2668,17 +2749,17 @@ function Dashboard({
             {/* Live chart */}
             <div
               id="panel-live"
-              className={`vse-card rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5 xl:col-span-2 ${viewCls("live")}`}
+              className={`vse-card rounded-xl border border-border bg-card p-4 shadow-sm sm:p-6 xl:col-span-2 ${viewCls("live")}`}
             >
-              <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start justify-between gap-2">
                 <div>
-                  <p className="text-[10px] font-semibold uppercase tracking-[.16em] text-muted-foreground">{t("Dernières 24 h · par heure")}</p>
+                  <p className="text-xs font-semibold uppercase tracking-[.16em] text-muted-foreground">{t("Dernières 24 h · par heure")}</p>
                   <h2 className="mt-1 flex items-center gap-2 text-lg font-semibold">
                     {t("Consommation en temps réel")}{" "}
                     <StatusBadge tone="success">{t("En direct")}</StatusBadge>
                   </h2>
                 </div>
-                <div className="flex flex-wrap justify-end gap-2 text-[11px] font-medium text-muted-foreground">
+                <div className="flex flex-wrap justify-end gap-2 text-xs font-normal text-muted-foreground">
                   <span className="flex items-center gap-1">
                     <span className="h-0.5 w-3 rounded-full bg-brand-blue-ink" />{" "}
                     {t("Énergie (kWh / heure)")}
@@ -2702,7 +2783,7 @@ function Dashboard({
             <div className="space-y-4">
               <div
                 id="panel-compteur"
-                className={`vse-card rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5 ${viewCls("meter")}`}
+                className={`vse-card rounded-xl border border-border bg-card p-4 shadow-sm sm:p-6 ${viewCls("meter")}`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-lg font-semibold">{t("État du compteur")}</h2>
@@ -2711,9 +2792,8 @@ function Dashboard({
                   </StatusBadge>
                 </div>
                 <div className="mt-4 flex items-center gap-4">
-                  <div className="relative flex h-20 w-20 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-slate-800 to-slate-900 text-white">
-                    <Power className="h-8 w-8" />
-                    <span className="absolute bottom-1.5 right-1.5 h-2.5 w-2.5 rounded-full bg-brand-blue" />
+                  <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-xl bg-muted text-foreground">
+                    <GaugeIcon aria-hidden className="h-6 w-6" />
                   </div>
                   <div className="min-w-0">
                     <p className="text-xs text-muted-foreground">{t("ID Compteur")}</p>
@@ -2722,44 +2802,47 @@ function Dashboard({
                     </p>
                     <p className="mt-1 text-xs text-muted-foreground">
                       {t("Mode :")}{" "}
-                      <span className="font-medium text-foreground">{t("Prépayé")}</span>
+                      <span className="font-normal text-foreground">{t("Prépayé")}</span>
                     </p>
-                    <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
-                      <Clock3 className="h-3 w-3" /> {t("Dernière communication")}{" "}
+                    <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+                      <Clock3 aria-hidden className="h-4 w-4" /> {t("Dernière communication")}{" "}
                       {lastSeen}
                     </p>
                   </div>
                 </div>
                 <div className="mt-4 grid grid-cols-2 gap-2 text-xs text-muted-foreground">
-                  <span className="flex items-center gap-1.5">
-                    <Wifi className="h-3.5 w-3.5 text-brand-blue-ink" /> Signal{" "}
-                    {signal}%
+                  <span className="flex items-center gap-2">
+                    <Wifi aria-hidden className="h-4 w-4" /> {t("Signal")}{" "}
+                    {signal} %
                   </span>
-                  <span className="flex items-center gap-1.5">
-                    <Cpu className="h-3.5 w-3.5 text-muted-foreground" />{" "}
+                  <span className="flex items-center gap-2">
+                    <Cpu aria-hidden className="h-4 w-4" />{" "}
                     {data.meter.firmware_version}
                   </span>
                 </div>
                 {/* Relay control (kept for the project contract) */}
-                <div className="mt-4 rounded-xl border border-border bg-muted p-3">
+                <div className="mt-4 rounded-xl border border-border bg-muted p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                         {t("Relais / Alimentation")}
                       </p>
-                      <p className="mt-0.5 flex items-center gap-1.5 text-sm font-semibold text-foreground">
-                        <span
-                          aria-hidden
-                          className={`h-1.5 w-1.5 shrink-0 rounded-full ${relayOn ? "bg-brand-blue" : "bg-amber-500"}`}
-                        />
+                      <p className={`mt-1 flex items-center gap-2 text-sm font-semibold ${pending ? "text-warning-ink" : relayOn ? "text-success-ink" : "text-danger-ink"}`}>
+                        {pending ? (
+                          <Clock3 aria-hidden className="h-4 w-4" />
+                        ) : relayOn ? (
+                          <Power aria-hidden className="h-4 w-4" />
+                        ) : (
+                          <PowerOff aria-hidden className="h-4 w-4" />
+                        )}
                         {pending
-                          ? t("COMMANDE EN ATTENTE")
+                          ? t("Commande en attente")
                           : relayOn
                             ? t("Alimentation active")
                             : t("Alimentation coupée")}
                       </p>
                       {data.relay_command && isActiveRelayStatus(data.relay_command.status) && (
-                        <p className="mt-0.5 text-[11px] text-muted-foreground">
+                        <p className="mt-1 text-xs text-muted-foreground">
                           {t("Statut")} : {t(RELAY_STATUS_LABEL[data.relay_command.status])}
                           {data.relay_command.status === "SENT" && data.relay_command.delivery_count
                             ? ` (${data.relay_command.delivery_count}×)`
@@ -2770,24 +2853,28 @@ function Dashboard({
                     <Button
                       disabled={submittingCommand || restoreBlocked}
                       onClick={openRelayConfirm}
-                      className="h-9 bg-amber-500 text-brand-navy hover:brightness-90"
-                      variant="secondary"
+                      variant="outline"
+                      className={`h-10 ${relayDesiredOn ? "text-danger-ink hover:text-danger-ink" : ""}`}
                     >
-                      {relayDesiredOn ? t("Demander l’isolement") : t("Rétablir le courant")}
+                      <Power aria-hidden />
+                      {relayDesiredOn ? t("Couper le courant") : t("Rétablir le courant")}
                     </Button>
                   </div>
                   {restoreBlocked && (
-                    <p role="status" className="mt-2 rounded-md border border-amber-500/40 bg-card p-2 text-xs text-foreground">
+                    <p role="status" className="mt-2 flex items-start gap-2 rounded-xl border border-amber-500/40 bg-card p-2 text-xs text-foreground">
+                      <AlertTriangle aria-hidden className="h-4 w-4 text-warning-ink" />
                       {t("Courant coupé : le crédit est épuisé. Rechargez pour le rétablir automatiquement.")}
                     </p>
                   )}
                   {commandError && !confirm && (
-                    <p className="mt-2 rounded-md border border-amber-500/40 bg-card p-2 text-xs text-foreground">
+                    <p role="alert" className="mt-2 flex items-start gap-2 rounded-xl border border-red-500/40 bg-card p-2 text-xs text-foreground">
+                      <XCircle aria-hidden className="h-4 w-4 text-danger-ink" />
                       {commandError}
                     </p>
                   )}
                   {lastCommandProblem && (
-                    <p role="status" className="mt-2 rounded-md border border-red-500/40 bg-card p-2 text-xs text-foreground">
+                    <p role="status" className="mt-2 flex items-start gap-2 rounded-xl border border-red-500/40 bg-card p-2 text-xs text-foreground">
+                      <XCircle aria-hidden className="h-4 w-4 text-danger-ink" />
                       {lastCommandProblem.status === "EXPIRED"
                         ? t("Votre dernière demande a expiré : le compteur ne l'a pas reçue à temps. Vous pouvez la renouveler.")
                         : t("Votre dernière demande n'a pas été exécutée par le compteur. Vérifiez le relais ou réessayez.")}
@@ -2801,7 +2888,7 @@ function Dashboard({
               </div>
               <div
                 id="panel-alertes"
-                className={`vse-card rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5 ${viewCls("alerts")}`}
+                className={`vse-card rounded-xl border border-border bg-card p-4 shadow-sm sm:p-6 ${viewCls("alerts")}`}
               >
                 <div className="flex items-center justify-between">
                   <h2 className="text-lg font-semibold">{t("Alertes récentes")}</h2>
@@ -2810,7 +2897,7 @@ function Dashboard({
                       type="button"
                       aria-expanded={showAllAlerts}
                       onClick={() => setShowAllAlerts(value => !value)}
-                      className="-my-2 inline-flex min-h-10 items-center px-1 text-xs font-medium text-foreground hover:underline lg:min-h-0"
+                      className="-my-2 inline-flex min-h-10 items-center px-1 text-xs font-normal text-foreground hover:underline lg:min-h-0"
                     >
                       {showAllAlerts
                         ? t("Réduire")
@@ -2818,49 +2905,43 @@ function Dashboard({
                     </button>
                   )}
                 </div>
-                <div className="mt-3">
+                <div className="mt-4">
                   <CreditLevel credit={data.credit} balance={data.balance} />
                 </div>
-                <div className="mt-3 space-y-2" aria-live="polite">
+                <div className="mt-4 space-y-2" aria-live="polite">
                   {alerts.length === 0 && (
-                    <p className="rounded-lg bg-muted p-3 text-xs text-muted-foreground">{t("Aucune alerte récente.")}</p>
+                    <p className="flex items-center gap-2 rounded-xl bg-muted p-4 text-xs text-muted-foreground">
+                      <CheckCircle2 aria-hidden className="h-4 w-4 text-success-ink" />
+                      {t("Aucune alerte récente.")}
+                    </p>
                   )}
                   {(showAllAlerts ? alerts : alerts.slice(0, 3)).map(
                     (alert, index) => (
                       <div
                         key={alert.id ?? `${alert.kind}-${index}`}
-                        className={`flex items-start justify-between gap-2 rounded-lg border p-3 ${ALERT_STYLE[alert.severity] ?? ALERT_STYLE.INFO}`}
+                        className={`flex items-start justify-between gap-2 rounded-xl border p-4 ${ALERT_STYLE[alert.severity] ?? ALERT_STYLE.INFO}`}
                       >
                         <div className="flex items-start gap-2">
-                          {alert.severity === "INFO" ? (
-                            <Info className="mt-0.5 h-4 w-4 shrink-0" />
-                          ) : (
-                            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                          )}
+                          <AlertSeverityIcon severity={alert.severity} />
                           <div>
                             <p className="text-xs font-semibold">
                               {alertTitle(alert.kind)}
                             </p>
-                            <p className="mt-0.5 text-[11px] leading-4 opacity-90">
+                            <p className="mt-1 text-xs leading-4 opacity-90">
                               {alert.message}
                             </p>
                           </div>
                         </div>
                         <div className="flex shrink-0 flex-col items-end gap-1">
-                          <span className="text-[10px] opacity-70">
-                            {alert.created_at
-                              ? new Date(alert.created_at).toLocaleTimeString(
-                                  intlLocale(),
-                                  { hour: "2-digit", minute: "2-digit" }
-                                )
-                              : ""}
+                          <span className="text-xs opacity-70">
+                            {formatDateTime(alert.created_at)}
                           </span>
                           {alert.id !== undefined && subscriber.accessToken && (
                             <button
                               disabled={ackBusy === alert.id}
                               onClick={() => acknowledge(alert.id as number)}
                               type="button"
-                              className="inline-flex min-h-10 items-center rounded-md border border-current/30 px-3 py-1 text-xs font-semibold hover:bg-card/60 disabled:opacity-60 lg:min-h-7 lg:px-2 lg:text-[10px]"
+                              className="inline-flex min-h-11 items-center rounded-xl border border-border px-4 py-1 text-xs font-semibold hover:bg-muted disabled:opacity-60 lg:min-h-8 lg:px-2"
                             >
                               {ackBusy === alert.id ? t("Enregistrement…") : t("Marquer lue")}
                             </button>
@@ -2870,7 +2951,10 @@ function Dashboard({
                     )
                   )}
                   {alertError && (
-                    <p className="text-xs text-foreground">{alertError}</p>
+                    <p role="alert" className="flex items-start gap-2 text-xs text-danger-ink">
+                      <XCircle aria-hidden className="h-4 w-4" />
+                      {alertError}
+                    </p>
                   )}
                 </div>
               </div>
@@ -2889,9 +2973,9 @@ function Dashboard({
             <div className="space-y-4">
               <div
                 id="panel-rapport"
-                className={`vse-card rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5 ${viewCls("historique")}`}
+                className={`vse-card rounded-xl border border-border bg-card p-4 shadow-sm sm:p-6 ${viewCls("historique")}`}
               >
-                <p className="text-[10px] font-semibold uppercase tracking-[.16em] text-muted-foreground">{t("Historique")}</p>
+                <p className="text-xs font-semibold uppercase tracking-[.16em] text-muted-foreground">{t("Historique")}</p>
                 <h2 className="mt-1 text-lg font-semibold">{t("Relevés jour par jour")}</h2>
                 <div className="mt-4">
                   <WeeklyBars series={data.consumption_weekly ?? []} />
@@ -2900,19 +2984,19 @@ function Dashboard({
                   onClick={downloadReport}
                   className="mt-2 flex min-h-6 items-center gap-1 text-xs font-semibold text-foreground underline underline-offset-4"
                 >
-                  <Download className="h-3.5 w-3.5" />{t("Télécharger le rapport (CSV)")}</button>
+                  <Download aria-hidden className="h-4 w-4" />{t("Télécharger le rapport (CSV)")}</button>
               </div>
               <div
                 id="blk-prevision"
-                className={`vse-card rounded-xl border border-border bg-card p-5 text-center shadow-sm ${viewCls("prevision")}`}
+                className={`vse-card rounded-xl border border-border bg-card p-6 text-center shadow-sm ${viewCls("prevision")}`}
               >
-                <p className="text-[10px] font-semibold uppercase tracking-[.16em] text-muted-foreground">{t("Prévision")}</p>
+                <p className="text-xs font-semibold uppercase tracking-[.16em] text-muted-foreground">{t("Prévision")}</p>
                 <h2 className="mt-1 text-lg font-semibold">{t("Prévision & Solde")}</h2>
-                <div className="mt-3">
+                <div className="mt-4">
                   <Gauge
                     ratio={balanceRatio}
-                    center={`~${format(daysLeft, 1)} j`}
-                    sub="avant l'épuisement du solde"
+                    center={t("≈ {d} j", { d: format(daysLeft, 1) })}
+                    sub={t("avant l'épuisement du solde")}
                   />
                 </div>
                 <p className="mt-2 text-xs text-muted-foreground">
@@ -2972,14 +3056,14 @@ function Dashboard({
             <SectionCard
               id="panel-charts"
               eyebrow="Analyse par période"
-              icon={<BarChart3 className="h-4 w-4" />}
+              icon={<BarChart3 aria-hidden className="h-4 w-4" />}
               title={t("Courbe de consommation")}
               hint="Choisissez une période : la courbe et le total sont recalculés à partir des relevés du compteur."
               actions={
                 <span className="text-xs text-muted-foreground">
-                  Total{" "}
+                  {t("Total")}{" "}
                   <span className="font-semibold tabular-nums text-foreground">
-                    {format(consumptionQuery.data?.total_kwh ?? 0)} kWh
+                    {formatKwh(consumptionQuery.data?.total_kwh ?? 0)}
                   </span>
                 </span>
               }
@@ -2999,15 +3083,21 @@ function Dashboard({
                 <p className="text-xs text-muted-foreground">{t("Renseignez les deux dates pour afficher la période personnalisée.")}</p>
               )}
               {consumptionQuery.isLoading && (
-                <div className="flex items-center justify-center gap-2 py-10 text-xs text-muted-foreground">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />{t("Chargement de la période…")}</div>
+                <ChartSkeleton label={t("Chargement de la période…")} />
               )}
               {!consumptionQuery.isLoading &&
                 consumptionQuery.error &&
                 (consumptionQuery.data?.points?.length ?? 0) === 0 && (
                   <EmptyState
+                    icon={<XCircle aria-hidden className="h-6 w-6 text-danger-ink" />}
                     title={t("Période indisponible")}
                     description={consumptionQuery.error.message}
+                    action={
+                      <Button variant="outline" onClick={refresh}>
+                        <RefreshCw aria-hidden />
+                        {t("Réessayer")}
+                      </Button>
+                    }
                     compact
                   />
                 )}
@@ -3042,30 +3132,30 @@ function Dashboard({
             id="blk-footer"
             className={viewCls("footer")}
           >
-            <div className="vse-card rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5">
+            <div className="vse-card rounded-xl border border-border bg-card p-4 shadow-sm sm:p-6">
               <h3 className="text-sm font-semibold text-muted-foreground">{t("Conseils pour économiser")}</h3>
-              <div className="mt-3 space-y-2 text-xs leading-5 text-muted-foreground">
+              <div className="mt-4 space-y-2 text-xs leading-5 text-muted-foreground">
                 <p className="flex items-start gap-2">
-                  <Leaf className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand-blue-ink" />
+                  <Leaf aria-hidden className="mt-1 h-4 w-4 shrink-0" />
                   {t("Votre pic de consommation quotidien apparaît vers")}{" "}
                   <b>{peakHour?.label ?? "—"}</b> (
-                  {peakHour ? `${format(peakHour.kwh, 2)} kWh` : t("pas encore de données")}).
+                  {peakHour ? formatKwh(peakHour.kwh) : t("pas encore de données")}).
                 </p>
                 <p className="flex items-start gap-2">
-                  <TrendingUp className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand-blue-ink" />
+                  <TrendingUp aria-hidden className="mt-1 h-4 w-4 shrink-0" />
                   {t("Consommation moyenne :")} <b>{format(avgDaily, 1)} {t("kWh/jour")}</b>.
                 </p>
                 {balanceIsLow && (
                   <p className="flex items-start gap-2">
-                    <Bolt className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" />
+                    <AlertTriangle aria-hidden className="mt-1 h-4 w-4 shrink-0 text-warning-ink" />
                     {t("Solde faible ({kwh} kWh) : pensez à recharger.", { kwh: format(data.balance.kwh, 1) })}
                   </p>
                 )}
                 <p className="flex items-start gap-2">
-                  <Bolt className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand-blue-ink" />
+                  {relayOn ? <Power aria-hidden className="mt-1 h-4 w-4 shrink-0" /> : <PowerOff aria-hidden className="mt-1 h-4 w-4 shrink-0" />}
                   {relayOn
-                    ? t("Le relais est actif : votre compteur fonctionne normalement.")
-                    : t("Le relais est coupé : rétablissez le solde pour reprendre la fourniture.")}
+                    ? t("Le courant est fourni : votre compteur fonctionne normalement.")
+                    : t("Le courant est coupé : rechargez ou rétablissez-le pour reprendre la fourniture.")}
                 </p>
               </div>
             </div>
@@ -3078,7 +3168,14 @@ function Dashboard({
         <DialogContent className="rounded-xl border-border p-0 sm:max-w-md">
           <div className="p-6">
             <DialogHeader>
-              <DialogTitle className="text-xl font-bold">{t("Confirmer la demande relais")}</DialogTitle>
+              <DialogTitle className="flex items-center gap-2 text-lg font-semibold">
+                {relayDesiredOn ? (
+                  <PowerOff aria-hidden className="h-6 w-6 text-danger-ink" />
+                ) : (
+                  <Power aria-hidden className="h-6 w-6 text-success-ink" />
+                )}
+                {relayDesiredOn ? t("Couper le courant ?") : t("Rétablir le courant ?")}
+              </DialogTitle>
               <DialogDescription>
                 {relayDesiredOn
                   ? t("Le compteur coupera le courant à sa prochaine communication (quelques secondes s'il est en ligne). Votre solde est préservé.")
@@ -3086,29 +3183,31 @@ function Dashboard({
               </DialogDescription>
             </DialogHeader>
             {!online && (
-              <p role="status" className="mt-4 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-foreground">
+              <p role="status" className="mt-4 flex items-start gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-foreground">
+                <AlertTriangle aria-hidden className="h-4 w-4 text-warning-ink" />
                 {t("Le compteur est hors ligne : la demande lui sera transmise à son retour, ou expirera après 24 h.")}
               </p>
             )}
             {commandError && (
-              <p role="alert" className="mt-4 rounded-md border border-red-500/40 bg-red-500/10 p-2 text-xs text-foreground">
+              <p role="alert" className="mt-4 flex items-start gap-2 rounded-xl border border-red-500/40 bg-red-500/10 p-2 text-xs text-foreground">
+                <XCircle aria-hidden className="h-4 w-4 text-danger-ink" />
                 {commandError}
               </p>
             )}
-            <DialogFooter className="mt-6">
+            <DialogFooter className="mt-6 gap-2">
+              <Button variant="outline" onClick={() => setConfirm(false)}>
+                {t("Annuler")}
+              </Button>
               <Button
                 disabled={submittingCommand}
                 onClick={submitRelay}
-                variant="secondary"
-                className={
-                  relayDesiredOn
-                    ? "bg-amber-500 text-brand-navy hover:brightness-90"
-                    : "bg-brand-blue text-white hover:brightness-95"
-                }
+                variant={relayDesiredOn ? "destructive" : "default"}
               >
-                {relayDesiredOn
-                  ? t("Confirmer l’isolement")
-                  : t("Confirmer le rétablissement")}
+                {submittingCommand
+                  ? t("Envoi…")
+                  : relayDesiredOn
+                    ? t("Oui, couper le courant")
+                    : t("Oui, rétablir le courant")}
               </Button>
             </DialogFooter>
           </div>

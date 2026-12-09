@@ -48,7 +48,7 @@ describe("design system — cartes et badges", () => {
     expect(screen.getByText("HORS LIGNE")).toBeInTheDocument();
     expect(screen.getByText("EN ATTENTE")).toBeInTheDocument();
     // Badges sobres : libellé encadré d'une bordure fine, jamais de pavé plein.
-    const badges = container.querySelectorAll("span.rounded-md");
+    const badges = container.querySelectorAll("span.rounded-xl");
     expect(badges).toHaveLength(3);
     badges.forEach(badge => expect(badge.className).toContain("border"));
   });

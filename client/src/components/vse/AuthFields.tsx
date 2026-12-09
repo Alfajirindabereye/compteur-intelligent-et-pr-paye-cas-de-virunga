@@ -30,19 +30,19 @@ export function FormField({
 }) {
   return (
     <div className={className}>
-      <Label htmlFor={id} className="flex items-baseline gap-1.5 text-sm font-semibold">
+      <Label htmlFor={id} className="flex items-baseline gap-2 text-sm font-semibold">
         {label}
         {optional && (
           <span className="text-xs font-normal text-muted-foreground">({t("facultatif")})</span>
         )}
       </Label>
-      <div className="mt-1.5">{children}</div>
+      <div className="mt-2">{children}</div>
       {error ? (
-        <p id={`${id}-error`} role="alert" className="mt-1.5 text-xs font-medium text-red-600 dark:text-red-400">
+        <p id={`${id}-error`} role="alert" className="mt-2 text-xs font-normal text-red-600 dark:text-red-400">
           {error}
         </p>
       ) : hint ? (
-        <p id={`${id}-hint`} className="mt-1.5 text-xs leading-5 text-muted-foreground">
+        <p id={`${id}-hint`} className="mt-2 text-xs leading-5 text-muted-foreground">
           {hint}
         </p>
       ) : null}
@@ -102,18 +102,19 @@ export function SecretCodeInput({
           type="button"
           onClick={() => setVisible(current => !current)}
           aria-label={visible ? t("Masquer le code") : t("Afficher le code")}
+          title={visible ? t("Masquer le code") : t("Afficher le code")}
           aria-pressed={visible}
           className="absolute inset-y-0 right-0 flex w-12 items-center justify-center rounded-r-md text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand-blue"
         >
-          {visible ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+          {visible ? <EyeOff aria-hidden className="h-5 w-5" /> : <Eye aria-hidden className="h-5 w-5" />}
         </button>
       </div>
       {mode === "create" && (
-        <div className="mt-2.5 rounded-xl border border-border bg-muted/40 p-3">
-          <ul id={`${id}-rules`} className="grid grid-cols-1 gap-1.5 text-xs sm:grid-cols-2" aria-label={t("Règles du code secret")}>
+        <div className="mt-2 rounded-xl border border-border bg-muted/40 p-4">
+          <ul id={`${id}-rules`} className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2" aria-label={t("Règles du code secret")}>
             {rules.map(rule => (
-              <li key={rule.key} className={`flex items-center gap-1.5 ${rule.ok ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground"}`}>
-                {rule.ok ? <Check className="h-3.5 w-3.5 shrink-0" /> : <Circle className="h-3.5 w-3.5 shrink-0" />}
+              <li key={rule.key} className={`flex items-center gap-2 ${rule.ok ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground"}`}>
+                {rule.ok ? <Check aria-hidden className="h-4 w-4 shrink-0" /> : <Circle aria-hidden className="h-4 w-4 shrink-0" />}
                 {t(rule.label)}
               </li>
             ))}
@@ -126,9 +127,9 @@ export function SecretCodeInput({
                 setVisible(true);
                 onSuggest(code);
               }}
-              className="mt-2.5 inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2 text-xs font-bold text-brand-blue-ink hover:bg-brand-blue/10 focus-visible:outline-2 focus-visible:outline-brand-blue"
+              className="mt-2 inline-flex min-h-9 items-center gap-2 rounded-xl px-2 text-xs font-semibold text-brand-blue-ink hover:bg-brand-blue/10 focus-visible:outline-2 focus-visible:outline-brand-blue"
             >
-              <Sparkles className="h-3.5 w-3.5" />
+              <Sparkles aria-hidden className="h-4 w-4" />
               {t("Proposer un code solide")}
             </button>
           )}
@@ -148,13 +149,13 @@ export function RememberCheckbox({
   onChange: (value: boolean) => void;
 }) {
   return (
-    <label htmlFor={id} className="flex cursor-pointer items-start gap-3 rounded-xl border border-border p-3 text-sm hover:bg-muted/40">
+    <label htmlFor={id} className="flex cursor-pointer items-start gap-2 rounded-xl border border-border p-4 text-sm hover:bg-muted/40">
       <input
         id={id}
         type="checkbox"
         checked={checked}
         onChange={event => onChange(event.target.checked)}
-        className="mt-0.5 h-5 w-5 shrink-0 accent-brand-blue"
+        className="mt-1 h-5 w-5 shrink-0 accent-brand-blue"
       />
       <span>
         <span className="font-semibold">{t("Rester connecté sur cet appareil")}</span>
@@ -168,18 +169,18 @@ export function RememberCheckbox({
 
 export function StepIndicator({ steps, current }: { steps: string[]; current: number }) {
   return (
-    <ol className="flex items-center gap-1.5" aria-label={t("Étapes")}>
+    <ol className="flex items-center gap-2" aria-label={t("Étapes")}>
       {steps.map((label, index) => {
         const done = index < current;
         const active = index === current;
         return (
-          <li key={label} className="flex min-w-0 flex-1 flex-col gap-1.5" aria-current={active ? "step" : undefined}>
+          <li key={label} className="flex min-w-0 flex-1 flex-col gap-2" aria-current={active ? "step" : undefined}>
             <span
               className={`h-1.5 rounded-full transition-colors ${
                 done ? "bg-emerald-500" : active ? "bg-brand-blue" : "bg-muted"
               }`}
             />
-            <span className={`truncate text-[11px] font-semibold ${active ? "text-foreground" : "text-muted-foreground"}`}>
+            <span className={`truncate text-xs font-semibold ${active ? "text-foreground" : "text-muted-foreground"}`}>
               {index + 1}. {label}
             </span>
           </li>

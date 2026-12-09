@@ -229,12 +229,17 @@ describe("public and subscriber UI", () => {
     await user.click(screen.getByRole("button", { name: /Espace Abonné/i }));
     await signIn(user);
 
-    await user.click(await screen.findByRole("button", { name: "Demander l’isolement" }));
-    expect(screen.getByText("Confirmer la demande relais")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Confirmer l’isolement" }));
+    // Panneau « État du compteur » : même libellé que dans le résumé (un seul mot par action).
+    await screen.findByRole("region", { name: "Mon compteur" });
+    const meterPanel = document.getElementById("panel-compteur")!;
+    await user.click(within(meterPanel).getByRole("button", { name: "Couper le courant" }));
+    expect(screen.getByText("Couper le courant ?")).toBeInTheDocument();
+    // Action dangereuse : confirmation claire, avec une sortie « Annuler ».
+    expect(screen.getByRole("button", { name: "Annuler" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Oui, couper le courant" }));
     // Clé d'idempotence jointe : un réessai ne crée pas de seconde commande côté serveur.
     expect(mocks.requestRelayCommand).toHaveBeenCalledWith("subscriber-token", "OFF", expect.stringMatching(/^relais-/));
-    expect(await screen.findByText(/COMMANDE EN ATTENTE/)).toBeInTheDocument();
+    expect(await screen.findByText(/Commande en attente/)).toBeInTheDocument();
   });
 
   it("cuts power straight from the meter summary and shows a refusal inside the dialog", async () => {
@@ -247,8 +252,8 @@ describe("public and subscriber UI", () => {
     const summary = await screen.findByRole("region", { name: "Mon compteur" });
     await user.click(within(summary).getByRole("button", { name: "Couper le courant" }));
     // La confirmation s'ouvre directement (pas de détour par une autre page).
-    expect(screen.getByText("Confirmer la demande relais")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Confirmer l’isolement" }));
+    expect(screen.getByText("Couper le courant ?")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Oui, couper le courant" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Trop de commandes");
   });
 
@@ -300,7 +305,7 @@ describe("public and subscriber UI", () => {
     expect(restore).toBeEnabled();
     await user.click(restore);
     expect(screen.getByText(/hors ligne : la demande lui sera transmise/)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Confirmer le rétablissement" }));
+    await user.click(screen.getByRole("button", { name: "Oui, rétablir le courant" }));
     expect(mocks.requestRelayCommand).toHaveBeenCalledWith("subscriber-token", "ON", expect.stringMatching(/^relais-/));
   });
 
@@ -434,7 +439,8 @@ describe("public and subscriber UI", () => {
     await signIn(user);
     expect(await screen.findByText(/dernière demande a expiré/)).toBeInTheDocument();
     // Pas de commande en cours : l'abonné peut la renouveler.
-    expect(screen.getByRole("button", { name: "Demander l’isolement" })).toBeEnabled();
+    const meterPanel = document.getElementById("panel-compteur")!;
+    expect(within(meterPanel).getByRole("button", { name: "Couper le courant" })).toBeEnabled();
   });
 
   it("presents the public landing page without empty sections", () => {
@@ -446,10 +452,19 @@ describe("public and subscriber UI", () => {
     // Aucune actualité publiée : ni rubrique vide, ni lien vers elle.
     expect(screen.queryByText(/Aucune actualité locale/)).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Actualités" })).not.toBeInTheDocument();
-    // Chaque appel « Devenir revendeur » mène à l'espace revendeur.
+    // Chaque appel « Devenir revendeur » mène à l'inscription de l'espace revendeur.
     const reseller = screen.getAllByRole("link", { name: /Devenir revendeur/ });
     expect(reseller.length).toBeGreaterThan(0);
-    reseller.forEach(link => expect(link).toHaveAttribute("href", "/revendeur"));
+    reseller.forEach(link => expect(link).toHaveAttribute("href", "/revendeur#inscription"));
+    // Espace revendeur : absent du menu principal, présent en pied de page (« Espace professionnel »).
+    const header = screen.getByRole("banner");
+    expect(within(header).queryByRole("link", { name: /revendeur/i })).not.toBeInTheDocument();
+    const footer = screen.getByRole("contentinfo");
+    expect(within(footer).getByText("Espace professionnel")).toBeInTheDocument();
+    expect(within(footer).getByRole("link", { name: "Espace revendeur" })).toHaveAttribute("href", "/revendeur");
+    // Aucun lien vers l'administration sur le site public.
+    const hrefs = screen.getAllByRole("link").map(link => link.getAttribute("href") ?? "");
+    expect(hrefs.some(href => /admin|gestion/i.test(href))).toBe(false);
   });
 
   it("opens the dashboard on the meter summary and explains a power cut", async () => {

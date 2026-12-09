@@ -112,15 +112,15 @@ describe("EnergyPlanPanel", () => {
   it("affiche le suivi réel de chaque objectif (journée et plage horaire)", () => {
     mocks.plans = [dailyPlan, windowPlan];
     render(<EnergyPlanPanel token="jeton" />);
-    expect(screen.getByText("10 kWh pour aujourd'hui")).toBeInTheDocument();
-    expect(screen.getByText("2 kWh de 18:00 à 22:00")).toBeInTheDocument();
+    expect(screen.getByText("10,00 kWh pour aujourd'hui")).toBeInTheDocument();
+    expect(screen.getByText("2,00 kWh de 18:00 à 22:00")).toBeInTheDocument();
     expect(screen.getByText("En cours")).toBeInTheDocument();
     expect(screen.getByText("Objectif proche")).toBeInTheDocument();
-    expect(screen.getByText("6,4 kWh consommés")).toBeInTheDocument();
+    expect(screen.getByText("6,40 kWh consommés")).toBeInTheDocument();
     expect(
       screen.getByText("Objectif presque atteint : 1.80 kWh sur 2 kWh de 18:00 à 22:00, il reste 0.20 kWh.")
     ).toBeInTheDocument();
-    expect(screen.getByText(/8,9 kWh/)).toBeInTheDocument();
+    expect(screen.getByText(/8,90 kWh/)).toBeInTheDocument();
     expect(screen.getByText(/85 % de la plage écoulée/)).toBeInTheDocument();
   });
 
@@ -135,7 +135,7 @@ describe("EnergyPlanPanel", () => {
       target_kwh: 12,
     });
     expect(
-      await screen.findByText(/Objectif de 12 kWh défini pour aujourd'hui/)
+      await screen.findByText(/Objectif de 12,00 kWh défini pour aujourd'hui/)
     ).toBeInTheDocument();
   });
 
@@ -155,7 +155,7 @@ describe("EnergyPlanPanel", () => {
       end_hour: 22,
     });
     expect(
-      await screen.findByText(/Objectif de 3 kWh défini de 18:00 à 22:00/)
+      await screen.findByText(/Objectif de 3,00 kWh défini de 18:00 à 22:00/)
     ).toBeInTheDocument();
   });
 
@@ -183,8 +183,13 @@ describe("EnergyPlanPanel", () => {
     expect(mocks.patchEnergyPlan).toHaveBeenCalledWith("jeton", 1, {
       is_active: false,
     });
+    // Suppression irréversible : un premier clic demande confirmation, rien n'est supprimé.
     await userEvent.click(
       screen.getByRole("button", { name: /Supprimer/ })
+    );
+    expect(mocks.deleteEnergyPlan).not.toHaveBeenCalled();
+    await userEvent.click(
+      screen.getByRole("button", { name: /Oui, supprimer/ })
     );
     expect(mocks.deleteEnergyPlan).toHaveBeenCalledWith("jeton", 1);
   });

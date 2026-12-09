@@ -128,7 +128,7 @@ export default function Reseller() {
   if (state === "loading")
     return (
       <div className="flex min-h-screen items-center justify-center bg-background text-muted-foreground">
-        <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+        <Loader2 aria-hidden className="mr-2 h-5 w-5 animate-spin" />
         {t("Chargement de l'espace revendeur…")}
       </div>
     );
@@ -143,7 +143,7 @@ export default function Reseller() {
 function TopBar({ children }: { children?: ReactNode }) {
   return (
     <header className="sticky top-0 z-40 border-b border-border bg-background/95 backdrop-blur">
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:h-20 sm:px-6 lg:px-8">
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-4 sm:h-20 sm:px-6 lg:px-8">
         <a href="/revendeur" className="min-w-0">
           <Brand subtitle={t("ESPACE REVENDEUR")} />
         </a>
@@ -161,7 +161,10 @@ function TopBar({ children }: { children?: ReactNode }) {
 // Visiteur : présentation + connexion / inscription
 // ---------------------------------------------------------------------------
 function ResellerPublic({ onSession }: { onSession: () => Promise<void> }) {
-  const [mode, setMode] = useState<"login" | "register">("login");
+  // « Devenir revendeur » (pied de page de l'accueil) ouvre directement l'inscription.
+  const [mode, setMode] = useState<"login" | "register">(() =>
+    window.location.hash === "#inscription" ? "register" : "login"
+  );
   return (
     <div className="min-h-screen overflow-x-clip bg-background text-foreground lg:grid lg:grid-cols-[minmax(0,1.08fr)_minmax(0,1fr)]">
       {/* Vitrine : fixe à gauche sur grand écran, le formulaire défile à droite. */}
@@ -170,12 +173,12 @@ function ResellerPublic({ onSession }: { onSession: () => Promise<void> }) {
       </aside>
 
       <div className="vse-auth-paper flex min-h-screen flex-col">
-        <header className="flex items-center justify-between gap-3 px-4 py-4 sm:px-8 lg:px-12">
+        <header className="flex items-center justify-between gap-2 px-4 py-4 sm:px-8 lg:px-12">
           <a href="/revendeur" className="min-w-0 lg:invisible">
             <Brand subtitle={t("ESPACE REVENDEUR")} />
           </a>
           <div className="flex shrink-0 items-center gap-2">
-            <a href="/" className="hidden min-h-9 items-center rounded-full px-3 text-sm font-semibold text-muted-foreground hover:text-foreground sm:inline-flex">
+            <a href="/" className="hidden min-h-9 items-center rounded-full px-4 text-sm font-semibold text-muted-foreground hover:text-foreground sm:inline-flex">
               {t("Espace abonné")}
             </a>
             <LanguageSwitch />
@@ -185,11 +188,11 @@ function ResellerPublic({ onSession }: { onSession: () => Promise<void> }) {
 
         {/* Petit écran : la vitrine devient un bandeau. */}
         <div className="px-4 sm:px-8 lg:hidden">
-          <div className="relative isolate overflow-hidden rounded-3xl bg-[#060c1a] p-6 text-white">
+          <div className="relative isolate overflow-hidden rounded-xl bg-[#060c1a] p-6 text-white">
             <img src="/img/pylones-champs.jpg" alt="" aria-hidden className="absolute inset-0 -z-20 h-full w-full object-cover opacity-60" />
             <div aria-hidden className="vse-auth-veil absolute inset-0 -z-10" />
-            <p className="text-[11px] font-bold uppercase tracking-[.18em] text-sky-100">{t("Réseau de revendeurs agréés")}</p>
-            <h1 className="vse-auth-title mt-2 text-3xl font-black leading-[1.05] tracking-[-.04em]">{t("Votre boutique devient un point d'énergie.")}</h1>
+            <p className="text-xs font-semibold uppercase tracking-[.18em] text-sky-100">{t("Réseau de revendeurs agréés")}</p>
+            <h1 className="vse-auth-title mt-2 text-2xl font-semibold leading-[1.05] tracking-[-.04em]">{t("Votre boutique devient un point d'énergie.")}</h1>
             <p className="mt-2 text-sm leading-6 text-white/70">{t("Tokens signés, livrés sur WhatsApp, ventes suivies en direct.")}</p>
           </div>
         </div>
@@ -200,7 +203,7 @@ function ResellerPublic({ onSession }: { onSession: () => Promise<void> }) {
               role="tablist"
               aria-label={t("Accès revendeur")}
               data-active={mode === "login" ? "0" : "1"}
-              className="vse-auth-tabs grid grid-cols-2 rounded-2xl border border-border bg-muted/70 p-1"
+              className="vse-auth-tabs grid grid-cols-2 rounded-xl border border-border bg-muted/70 p-1"
             >
               {([["login", t("Se connecter")], ["register", t("Devenir revendeur")]] as const).map(([value, label]) => (
                 <button
@@ -209,7 +212,7 @@ function ResellerPublic({ onSession }: { onSession: () => Promise<void> }) {
                   role="tab"
                   aria-selected={mode === value}
                   onClick={() => setMode(value)}
-                  className={`min-h-11 rounded-xl px-3 text-sm font-bold transition-colors focus-visible:outline-2 focus-visible:outline-brand-blue ${
+                  className={`min-h-11 rounded-xl px-4 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-brand-blue ${
                     mode === value ? "text-foreground" : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
@@ -225,24 +228,24 @@ function ResellerPublic({ onSession }: { onSession: () => Promise<void> }) {
               )}
             </div>
 
-            <ol className="mt-10 grid grid-cols-3 gap-3 border-t border-border pt-6">
+            <ol className="mt-10 grid grid-cols-3 gap-4 border-t border-border pt-6">
               {[
                 [t("Inscrivez-vous"), t("Identité, commerce, emplacement.")],
                 [t("Vérification"), t("Virunga contrôle votre dossier.")],
                 [t("Vendez"), t("Tokens émis dès l'agrément.")],
               ].map(([title, text], index) => (
                 <li key={title}>
-                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-brand-blue/10 text-xs font-black text-brand-blue-ink">{index + 1}</span>
-                  <p className="mt-2 text-xs font-bold">{title}</p>
-                  <p className="mt-0.5 text-[11px] leading-4 text-muted-foreground">{text}</p>
+                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-brand-blue/10 text-xs font-semibold text-brand-blue-ink">{index + 1}</span>
+                  <p className="mt-2 text-xs font-semibold">{title}</p>
+                  <p className="mt-1 text-xs leading-4 text-muted-foreground">{text}</p>
                 </li>
               ))}
             </ol>
           </section>
         </main>
 
-        <footer className="flex flex-wrap items-center justify-between gap-2 px-4 pb-6 text-[11px] text-muted-foreground sm:px-8 lg:px-12">
-          <span className="inline-flex items-center gap-1.5"><LockKeyhole className="h-3.5 w-3.5" />{t("Connexion chiffrée · code secret jamais stocké en clair")}</span>
+        <footer className="flex flex-wrap items-center justify-between gap-2 px-4 pb-6 text-xs text-muted-foreground sm:px-8 lg:px-12">
+          <span className="inline-flex items-center gap-2"><LockKeyhole aria-hidden className="h-4 w-4" />{t("Connexion chiffrée · code secret jamais stocké en clair")}</span>
           <span>© 2026 Virunga Smart Energy</span>
         </footer>
       </div>
@@ -253,8 +256,8 @@ function ResellerPublic({ onSession }: { onSession: () => Promise<void> }) {
 function ServerAlert({ message, extra }: { message: string; extra?: ReactNode }) {
   if (!message) return null;
   return (
-    <div role="alert" className="flex gap-2 rounded-xl border border-red-500/40 bg-red-500/5 p-3 text-sm leading-5">
-      <LockKeyhole className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+    <div role="alert" className="flex gap-2 rounded-xl border border-red-500/40 bg-red-500/5 p-4 text-sm leading-5">
+      <LockKeyhole aria-hidden className="mt-1 h-4 w-4 shrink-0" />
       <div>
         <p>{message}</p>
         {extra}
@@ -298,22 +301,22 @@ function ResellerLogin({ onSession, goRegister }: { onSession: () => Promise<voi
   return (
     <form noValidate onSubmit={submit} className="space-y-4">
       <div className="mb-2">
-        <span className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-blue to-brand-navy text-white shadow-lg shadow-brand-blue/25">
-          <Store className="h-6 w-6" />
+        <span className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-brand-blue to-brand-navy text-white shadow-sm shadow-brand-blue/25">
+          <Store aria-hidden className="h-6 w-6" />
         </span>
-        <h2 className="text-3xl font-black tracking-[-.035em] sm:text-[2.1rem]">{remembered ? t("Bon retour !") : t("Connexion revendeur")}</h2>
+        <h2 className="text-2xl font-semibold tracking-[-.035em]">{remembered ? t("Bon retour !") : t("Connexion revendeur")}</h2>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
           {remembered ? t("Saisissez simplement votre code secret.") : t("Votre nom, votre prénom et votre code secret suffisent.")}
         </p>
       </div>
       {remembered ? (
-        <div className="flex items-center gap-3 rounded-2xl border border-border bg-muted/40 p-3">
-          <span aria-hidden className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-brand-blue to-brand-navy text-base font-black text-white ring-4 ring-brand-blue/15">
+        <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/40 p-4">
+          <span aria-hidden className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-brand-blue to-brand-navy text-sm font-semibold text-white ring-4 ring-brand-blue/15">
             {(remembered.firstName[0] ?? "").toUpperCase()}
             {(remembered.lastName[0] ?? "").toUpperCase()}
           </span>
           <div className="min-w-0 flex-1">
-            <p className="truncate font-bold">{remembered.firstName} {remembered.lastName.toUpperCase()}</p>
+            <p className="truncate font-semibold">{remembered.firstName} {remembered.lastName.toUpperCase()}</p>
             <button
               type="button"
               onClick={() => {
@@ -344,10 +347,10 @@ function ResellerLogin({ onSession, goRegister }: { onSession: () => Promise<voi
       <SecretCodeInput id={`${uid}-secret`} label={t("Code secret")} value={secret} onChange={setSecret} error={errors.secret} mode="login" />
       <RememberCheckbox id={`${uid}-remember`} checked={remember} onChange={setRemember} />
       <ServerAlert message={serverError} />
-      <Button type="submit" disabled={busy} className="vse-auth-cta group h-13 min-h-12 w-full rounded-2xl text-base font-bold">
-        {busy ? <Loader2 className="mr-2 h-5 w-5 animate-spin" /> : <KeyRound className="mr-2 h-5 w-5" />}
+      <Button type="submit" disabled={busy} className="vse-auth-cta group h-13 min-h-12 w-full rounded-xl text-sm font-semibold">
+        {busy ? <Loader2 aria-hidden className="mr-2 h-5 w-5 animate-spin" /> : <KeyRound aria-hidden className="mr-2 h-5 w-5" />}
         {busy ? t("Vérification…") : t("Se connecter")}
-        {!busy && <ArrowRight className="ml-2 h-5 w-5 transition-transform group-hover:translate-x-0.5" />}
+        {!busy && <ArrowRight aria-hidden className="ml-2 h-5 w-5 transition-transform group-hover:translate-x-0.5" />}
       </Button>
       <p className="text-center text-xs text-muted-foreground">
         {t("Pas encore revendeur ?")}{" "}
@@ -425,12 +428,12 @@ function FilePicker({
         onChange={event => onChange(event.target.files?.[0] ?? null)}
       />
       {file ? (
-        <div className="flex items-center gap-3 rounded-xl border border-emerald-500/40 bg-emerald-500/5 p-3">
+        <div className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/5 p-4">
           {preview ? (
-            <img src={preview} alt="" className="h-14 w-14 shrink-0 rounded-lg object-cover" />
+            <img src={preview} alt="" className="h-14 w-14 shrink-0 rounded-xl object-cover" />
           ) : (
-            <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10">
-              <FileCheck2 className="h-6 w-6 text-emerald-600" />
+            <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10">
+              <FileCheck2 aria-hidden className="h-6 w-6" />
             </span>
           )}
           <div className="min-w-0 flex-1">
@@ -439,13 +442,13 @@ function FilePicker({
           </div>
           <button type="button" onClick={() => { onChange(null); if (inputRef.current) inputRef.current.value = ""; }}
             aria-label={t("Retirer le fichier")} className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-muted">
-            <X className="h-4 w-4" />
+            <X aria-hidden className="h-4 w-4" />
           </button>
         </div>
       ) : (
         <label
           htmlFor={id}
-          className={`flex min-h-24 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed p-4 text-center text-sm transition-colors hover:border-brand-blue hover:bg-brand-blue-wash ${
+          className={`flex min-h-24 cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed p-4 text-center text-sm transition-colors hover:border-brand-blue hover:bg-brand-blue-wash ${
             error ? "border-red-500/60" : "border-border"
           }`}
         >
@@ -614,9 +617,9 @@ function ResellerRegister({ onSession }: { onSession: () => Promise<void> }) {
   );
 
   return (
-    <form ref={formRef} noValidate onSubmit={submit} className="space-y-5">
+    <form ref={formRef} noValidate onSubmit={submit} className="space-y-6">
       <div>
-        <h2 className="text-3xl font-black tracking-[-.035em]">{t("Devenir revendeur")}</h2>
+        <h2 className="text-2xl font-semibold tracking-[-.035em]">{t("Devenir revendeur")}</h2>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">{t("Votre dossier est vérifié par Virunga avant la première vente.")}</p>
       </div>
       <StepIndicator steps={steps} current={step} />
@@ -653,7 +656,7 @@ function ResellerRegister({ onSession }: { onSession: () => Promise<void> }) {
               value={form.businessDocType}
               onChange={event => set("businessDocType")(event.target.value)}
               aria-describedby={`${uid}-businessDocType-hint`}
-              className="h-12 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-brand-blue"
+              className="h-12 w-full rounded-xl border border-input bg-background px-4 text-sm focus-visible:outline-2 focus-visible:outline-brand-blue"
             >
               {(Object.keys(DOC_TYPE_LABELS) as BusinessDocType[]).map(key => (
                 <option key={key} value={key}>{t(DOC_TYPE_LABELS[key])}</option>
@@ -668,7 +671,7 @@ function ResellerRegister({ onSession }: { onSession: () => Promise<void> }) {
             error={errors.businessDocFile}
             file={docFile}
             onChange={file => checkFile(file, "businessDocFile", setDocFile)}
-            icon={<FileUp className="h-6 w-6 text-brand-blue-ink" />}
+            icon={<FileUp aria-hidden className="h-6 w-6" />}
           />
         </fieldset>
       )}
@@ -692,18 +695,18 @@ function ResellerRegister({ onSession }: { onSession: () => Promise<void> }) {
           <FormField id={`${uid}-gps`} label={t("Position GPS du point de vente")} optional error={errors.gps}
             hint={gps ? undefined : t("Renforce la sécurité : la boutique est retrouvée sur la carte.")}>
             {gps ? (
-              <div className="flex items-center gap-3 rounded-xl border border-emerald-500/40 bg-emerald-500/5 p-3 text-sm">
-                <MapPin className="h-5 w-5 shrink-0 text-emerald-600" />
+              <div className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/5 p-4 text-sm">
+                <MapPin aria-hidden className="h-5 w-5 shrink-0" />
                 <span className="min-w-0 flex-1 font-mono text-xs">
                   {gps.lat.toFixed(5)}, {gps.lng.toFixed(5)} <span className="text-muted-foreground">(± {nf(gps.accuracy)} m)</span>
                 </span>
                 <button type="button" onClick={() => setGps(null)} aria-label={t("Retirer la position")} className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-muted">
-                  <X className="h-4 w-4" />
+                  <X aria-hidden className="h-4 w-4" />
                 </button>
               </div>
             ) : (
               <Button id={`${uid}-gps`} type="button" variant="outline" onClick={locate} disabled={gpsState === "busy"} className="h-12 w-full rounded-xl">
-                {gpsState === "busy" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <LocateFixed className="mr-2 h-4 w-4" />}
+                {gpsState === "busy" ? <Loader2 aria-hidden className="mr-2 h-4 w-4 animate-spin" /> : <LocateFixed aria-hidden className="mr-2 h-4 w-4" />}
                 {gpsState === "error" ? t("Position indisponible — réessayer") : t("Utiliser ma position actuelle")}
               </Button>
             )}
@@ -717,7 +720,7 @@ function ResellerRegister({ onSession }: { onSession: () => Promise<void> }) {
             error={errors.locationPhoto}
             file={photo}
             onChange={file => checkFile(file, "locationPhoto", setPhoto)}
-            icon={<Camera className="h-6 w-6 text-brand-blue-ink" />}
+            icon={<Camera aria-hidden className="h-6 w-6" />}
           />
         </fieldset>
       )}
@@ -725,7 +728,7 @@ function ResellerRegister({ onSession }: { onSession: () => Promise<void> }) {
       {step === 3 && (
         <fieldset className="space-y-4">
           <legend className="sr-only">{steps[3]}</legend>
-          <dl className="divide-y divide-border rounded-2xl border border-border text-sm">
+          <dl className="divide-y divide-border rounded-xl border border-border text-sm">
             {[
               [t("Revendeur"), `${form.firstName} ${form.lastName.toUpperCase()} ${form.middleName}`.trim()],
               [t("Commerce"), form.businessName],
@@ -733,7 +736,7 @@ function ResellerRegister({ onSession }: { onSession: () => Promise<void> }) {
               [t("Zone de vente"), form.salesZone],
               [t("Pièces jointes"), [docFile ? t("document") : "", photo ? t("photo") : "", gps ? "GPS" : ""].filter(Boolean).join(" · ")],
             ].map(([label, value]) => (
-              <div key={label} className="flex justify-between gap-3 px-4 py-2.5">
+              <div key={label} className="flex justify-between gap-2 px-4 py-2">
                 <dt className="text-muted-foreground">{label}</dt>
                 <dd className="min-w-0 truncate text-right font-semibold">{value}</dd>
               </div>
@@ -765,16 +768,16 @@ function ResellerRegister({ onSession }: { onSession: () => Promise<void> }) {
       <ServerAlert message={serverError} />
       <div className="flex gap-2">
         {step > 0 && (
-          <Button type="button" variant="outline" onClick={() => setStep(step - 1)} className="min-h-12 rounded-2xl px-4">
-            <ArrowLeft className="h-5 w-5" />
+          <Button type="button" variant="outline" onClick={() => setStep(step - 1)} className="min-h-12 rounded-xl px-4">
+            <ArrowLeft aria-hidden className="h-5 w-5" />
             <span className="sr-only sm:not-sr-only sm:ml-1">{t("Retour")}</span>
           </Button>
         )}
-        <Button type="submit" disabled={busy} className="vse-auth-cta min-h-12 flex-1 rounded-2xl text-base font-bold">
-          {busy && <Loader2 className="mr-2 h-5 w-5 animate-spin" />}
+        <Button type="submit" disabled={busy} className="vse-auth-cta min-h-12 flex-1 rounded-xl text-sm font-semibold">
+          {busy && <Loader2 aria-hidden className="mr-2 h-5 w-5 animate-spin" />}
           {busy ? t("Envoi du dossier…") : step < 3 ? t("Continuer") : t("Envoyer mon dossier")}
-          {!busy && step < 3 && <ArrowRight className="ml-2 h-5 w-5" />}
-          {!busy && step === 3 && <ShieldCheck className="ml-2 h-5 w-5" />}
+          {!busy && step < 3 && <ArrowRight aria-hidden className="ml-2 h-5 w-5" />}
+          {!busy && step === 3 && <ShieldCheck aria-hidden className="ml-2 h-5 w-5" />}
         </Button>
       </div>
     </form>
@@ -788,30 +791,30 @@ function StatusBanner({ data }: { data: ResellerDashboard }) {
   const { reseller } = data;
   if (reseller.status === "APPROVED")
     return (
-      <div className="flex items-center gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm">
-        <BadgeCheck className="h-5 w-5 shrink-0 text-emerald-600" />
-        <p><span className="font-bold">{t("Revendeur agréé")}</span> — {t("vous pouvez vendre du crédit à vos clients.")}</p>
+      <div className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-4 text-sm">
+        <BadgeCheck aria-hidden className="h-5 w-5 shrink-0" />
+        <p><span className="font-semibold">{t("Revendeur agréé")}</span> — {t("vous pouvez vendre du crédit à vos clients.")}</p>
       </div>
     );
   if (reseller.status === "PENDING")
     return (
-      <div className="flex items-start gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm">
-        <Clock3 className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+      <div className="flex items-start gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-4 text-sm">
+        <Clock3 aria-hidden className="mt-1 h-5 w-5 shrink-0" />
         <div>
-          <p className="font-bold">{t("Dossier en cours de vérification")}</p>
-          <p className="mt-0.5 leading-6 text-muted-foreground">
+          <p className="font-semibold">{t("Dossier en cours de vérification")}</p>
+          <p className="mt-1 leading-6 text-muted-foreground">
             {t("Virunga contrôle votre document de commerce et votre emplacement. La vente s'ouvrira automatiquement dès l'agrément.")}
           </p>
         </div>
       </div>
     );
   return (
-    <div role="alert" className="flex items-start gap-3 rounded-2xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm">
-      <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
+    <div role="alert" className="flex items-start gap-2 rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-4 text-sm">
+      <AlertTriangle aria-hidden className="mt-1 h-5 w-5 shrink-0" />
       <div>
-        <p className="font-bold">{t(reseller.status_label)}</p>
-        {reseller.status_reason && <p className="mt-0.5 text-muted-foreground">{t("Motif")} : {reseller.status_reason}</p>}
-        <p className="mt-0.5 text-muted-foreground">{t("Contactez votre agence Virunga pour régulariser le dossier.")}</p>
+        <p className="font-semibold">{t(reseller.status_label)}</p>
+        {reseller.status_reason && <p className="mt-1 text-muted-foreground">{t("Motif")} : {reseller.status_reason}</p>}
+        <p className="mt-1 text-muted-foreground">{t("Contactez votre agence Virunga pour régulariser le dossier.")}</p>
       </div>
     </div>
   );
@@ -825,12 +828,12 @@ function Kpi({ icon, label, value, sub, tone = "blue" }: { icon: ReactNode; labe
     violet: "bg-violet-500/10 text-violet-700 dark:text-violet-400",
   } as const;
   return (
-    <div className="group rounded-3xl border border-border bg-card p-4 shadow-sm transition-shadow hover:shadow-md sm:p-5">
+    <div className="group rounded-xl border border-border bg-card p-4 shadow-sm transition-shadow hover:shadow-sm sm:p-6">
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{label}</p>
         <span className={`flex h-9 w-9 items-center justify-center rounded-xl ${tones[tone]}`}>{icon}</span>
       </div>
-      <p className="mt-3 text-2xl font-black tracking-[-.03em] tabular-nums sm:text-3xl">{value}</p>
+      <p className="mt-4 text-2xl font-semibold tracking-[-.03em] tabular-nums">{value}</p>
       {sub && <p className="mt-1 text-xs text-muted-foreground">{sub}</p>}
     </div>
   );
@@ -913,36 +916,36 @@ function ResellerHome({
     <div className="vse-auth-paper min-h-screen overflow-x-clip text-foreground">
       <TopBar>
         <Button variant="ghost" size="sm" onClick={() => void signOut()} className="min-h-9 rounded-full">
-          <LogOut className="h-4 w-4 sm:mr-1.5" />
+          <LogOut aria-hidden className="h-4 w-4 sm:mr-2" />
           <span className="hidden sm:inline">{t("Se déconnecter")}</span>
         </Button>
       </TopBar>
       <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
-        <div className="relative isolate overflow-hidden rounded-[2rem] bg-[#060c1a] px-5 py-6 text-white shadow-xl sm:px-8 sm:py-8">
+        <div className="relative isolate overflow-hidden rounded-xl bg-[#060c1a] px-6 py-6 text-white shadow-sm sm:px-8 sm:py-8">
           <img src="/img/pylones-champs.jpg" alt="" aria-hidden className="absolute inset-0 -z-20 h-full w-full object-cover opacity-45" />
           <div aria-hidden className="vse-auth-veil absolute inset-0 -z-10" />
           <div aria-hidden className="vse-auth-glow vse-auth-glow--blue -right-10 -top-16 -z-10 h-56 w-56" />
-          <div className="flex flex-wrap items-end justify-between gap-5">
+          <div className="flex flex-wrap items-end justify-between gap-6">
             <div className="min-w-0">
-              <p className="flex items-center gap-1.5 text-sm text-white/70">
+              <p className="flex items-center gap-2 text-sm text-white/70">
                 {t("Bonjour")} {reseller.first_name}
-                <Hand aria-hidden className="h-4 w-4 text-amber-300" />
+                <Hand aria-hidden className="h-4 w-4" />
               </p>
-              <h1 className="mt-1 truncate text-3xl font-black tracking-[-.04em] sm:text-5xl">{reseller.business_name}</h1>
-              <p className="mt-3 flex flex-wrap items-center gap-2 text-sm text-white/75">
-                <span className="rounded-full bg-white/10 px-2.5 py-0.5 font-mono text-xs font-bold text-white ring-1 ring-white/20">{reseller.reseller_code}</span>
-                <span className="inline-flex items-center gap-1"><MapPin className="h-3.5 w-3.5" />{reseller.shop_address || reseller.shop_city}</span>
-                {reseller.is_demo && <span className="rounded-full bg-amber-400/20 px-2 py-0.5 text-xs font-bold text-amber-200">DEMO</span>}
+              <h1 className="mt-1 truncate text-2xl font-semibold tracking-[-.04em]">{reseller.business_name}</h1>
+              <p className="mt-4 flex flex-wrap items-center gap-2 text-sm text-white/75">
+                <span className="rounded-full bg-white/10 px-2 py-1 font-mono text-xs font-semibold text-white ring-1 ring-white/20">{reseller.reseller_code}</span>
+                <span className="inline-flex items-center gap-1"><MapPin aria-hidden className="h-4 w-4" />{reseller.shop_address || reseller.shop_city}</span>
+                {reseller.is_demo && <span className="rounded-full bg-amber-400/20 px-2 py-1 text-xs font-semibold text-amber-200">DEMO</span>}
               </p>
             </div>
-            <div className="flex items-center gap-3">
-              <div className="vse-auth-glass hidden rounded-2xl px-4 py-3 sm:block">
-                <p className="text-[11px] font-semibold uppercase tracking-[.16em] text-white/60">{t("Aujourd'hui")}</p>
-                <p className="text-xl font-black tabular-nums">{formatCdf(stats.today_amount_cdf)}</p>
+            <div className="flex items-center gap-2">
+              <div className="vse-auth-glass hidden rounded-xl px-4 py-4 sm:block">
+                <p className="text-xs font-semibold uppercase tracking-[.16em] text-white/60">{t("Aujourd'hui")}</p>
+                <p className="text-lg font-semibold tabular-nums">{formatCdf(stats.today_amount_cdf)}</p>
               </div>
               <Button variant="outline" onClick={() => void refresh()} disabled={refreshing}
                 className="rounded-full border-white/25 bg-white/10 text-white hover:bg-white/20 hover:text-white">
-                <RefreshCw className={`mr-2 h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
+                <RefreshCw aria-hidden className={`mr-2 h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
                 {t("Actualiser")}
               </Button>
             </div>
@@ -951,11 +954,11 @@ function ResellerHome({
 
         <StatusBanner data={data} />
 
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Kpi tone="blue" icon={<ReceiptText className="h-4 w-4" />} label={t("Ventes du jour")} value={nf(stats.today_count)} sub={formatCdf(stats.today_amount_cdf)} />
-          <Kpi tone="emerald" icon={<Wallet className="h-4 w-4" />} label={t("Total encaissé")} value={nf(stats.total_amount_cdf)} sub={`CDF · ${nf(stats.total_count)} ${t("ventes")}`} />
-          <Kpi tone="amber" icon={<Zap className="h-4 w-4" />} label={t("Énergie vendue")} value={nf(stats.total_energy_kwh, 1)} sub="kWh" />
-          <Kpi tone="violet" icon={<Users className="h-4 w-4" />} label={t("Clients servis")} value={nf(stats.customers)} sub={t("compteurs distincts")} />
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <Kpi tone="blue" icon={<ReceiptText aria-hidden className="h-4 w-4" />} label={t("Ventes du jour")} value={nf(stats.today_count)} sub={formatCdf(stats.today_amount_cdf)} />
+          <Kpi tone="emerald" icon={<Wallet aria-hidden className="h-4 w-4" />} label={t("Total encaissé")} value={nf(stats.total_amount_cdf)} sub={`CDF · ${nf(stats.total_count)} ${t("ventes")}`} />
+          <Kpi tone="amber" icon={<Zap aria-hidden className="h-4 w-4" />} label={t("Énergie vendue")} value={nf(stats.total_energy_kwh, 1)} sub="kWh" />
+          <Kpi tone="violet" icon={<Users aria-hidden className="h-4 w-4" />} label={t("Clients servis")} value={nf(stats.customers)} sub={t("compteurs distincts")} />
         </div>
 
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
@@ -1062,37 +1065,37 @@ function SellPanel({
     : "";
 
   return (
-    <section aria-labelledby={`${uid}-title`} className="relative overflow-hidden rounded-[1.75rem] border border-border bg-card shadow-sm">
-      <div className="vse-auth-shine border-b border-border bg-gradient-to-br from-[#2f6fc0] via-[#1f4f8f] to-[#142f57] px-5 py-5 text-white sm:px-6">
-        <h2 id={`${uid}-title`} className="flex items-center gap-2 text-xl font-black tracking-tight">
-          <Zap className="h-5 w-5" />
+    <section aria-labelledby={`${uid}-title`} className="relative overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+      <div className="vse-auth-shine border-b border-border bg-gradient-to-br from-[#2f6fc0] via-[#1f4f8f] to-[#142f57] px-6 py-6 text-white sm:px-6">
+        <h2 id={`${uid}-title`} className="flex items-center gap-2 text-lg font-semibold tracking-tight">
+          <Zap aria-hidden className="h-5 w-5" />
           {t("Vendre du crédit")}
         </h2>
         <p className="mt-1 text-sm text-white/80">{t("1 kWh = {r} CDF · le token est signé par Virunga.", { r: nf(rate) })}</p>
       </div>
 
-      <div className="p-5 sm:p-6">
+      <div className="p-6 sm:p-6">
         {result ? (
           <div className="space-y-4" role="status">
-            <div className="flex items-center gap-3">
-              <CheckCircle2 className="h-8 w-8 shrink-0 text-emerald-600" />
+            <div className="flex items-center gap-2">
+              <CheckCircle2 aria-hidden className="h-6 w-6 shrink-0" />
               <div>
-                <p className="text-lg font-black">{t("Token émis : {k} kWh", { k: nf(result.energy_kwh, 3) })}</p>
+                <p className="text-lg font-semibold">{t("Token émis : {k} kWh", { k: nf(result.energy_kwh, 3) })}</p>
                 <p className="text-sm text-muted-foreground">{formatCdf(result.amount_cdf)} · {result.holder} · {formatMeterCode(result.meter_code)}</p>
               </div>
             </div>
-            <div className="rounded-2xl border-2 border-dashed border-brand-blue/50 bg-brand-blue-wash p-4">
-              <p className="text-xs font-bold uppercase tracking-wider text-brand-blue-ink">{t("Code à taper sur le clavier du compteur")}</p>
-              <p className="mt-2 break-all font-mono text-lg font-bold leading-7 tracking-wider">{groupKeypadCode(result.token)}</p>
+            <div className="rounded-xl border-2 border-dashed border-brand-blue/50 bg-brand-blue-wash p-4">
+              <p className="text-xs font-semibold uppercase tracking-wider text-brand-blue-ink">{t("Code à taper sur le clavier du compteur")}</p>
+              <p className="mt-2 break-all font-mono text-lg font-semibold leading-7 tracking-wider">{groupKeypadCode(result.token)}</p>
             </div>
             <div className="grid gap-2 sm:grid-cols-2">
               <Button type="button" variant="outline" className="h-11 rounded-xl" onClick={async () => setCopied(await copyText(result.token))}>
-                <Copy className="mr-2 h-4 w-4" />
+                <Copy aria-hidden className="mr-2 h-4 w-4" />
                 {copied ? t("Copié !") : t("Copier le token")}
               </Button>
               <Button asChild variant="outline" className="h-11 rounded-xl">
                 <a href={whatsappShare} target="_blank" rel="noreferrer">
-                  <MessageCircle className="mr-2 h-4 w-4" />
+                  <MessageCircle aria-hidden className="mr-2 h-4 w-4" />
                   {t("Partager sur WhatsApp")}
                 </a>
               </Button>
@@ -1102,7 +1105,7 @@ function SellPanel({
                 ? t("Envoi automatique au foyer en cours (WhatsApp / SMS / e-mail selon la configuration du serveur).")
                 : t("Aucun envoi automatique : remettez le token au client.")}
             </p>
-            <Button type="button" onClick={restart} className="h-12 w-full rounded-xl bg-brand-blue text-base font-bold">
+            <Button type="button" onClick={restart} className="h-12 w-full rounded-xl bg-brand-blue text-sm font-semibold">
               {t("Nouvelle vente")}
             </Button>
           </div>
@@ -1126,19 +1129,19 @@ function SellPanel({
                     aria-describedby={`${uid}-meter-hint`}
                   />
                   <Button type="submit" variant="outline" disabled={!canSell || busy === "lookup"} className="h-12 rounded-xl px-4">
-                    {busy === "lookup" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
-                    <span className="ml-1.5 hidden sm:inline">{t("Vérifier")}</span>
+                    {busy === "lookup" ? <Loader2 aria-hidden className="h-4 w-4 animate-spin" /> : <Search aria-hidden className="h-4 w-4" />}
+                    <span className="ml-2 hidden sm:inline">{t("Vérifier")}</span>
                   </Button>
                 </div>
               </FormField>
             </form>
 
             {meter && (
-              <form noValidate onSubmit={sell} className="mt-4 space-y-5">
-                <div className="flex items-center gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-3">
-                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white"><Gauge className="h-5 w-5" /></span>
+              <form noValidate onSubmit={sell} className="mt-4 space-y-6">
+                <div className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white"><Gauge aria-hidden className="h-5 w-5" /></span>
                   <div className="min-w-0">
-                    <p className="font-bold">{meter.holder}</p>
+                    <p className="font-semibold">{meter.holder}</p>
                     <p className="truncate text-xs text-muted-foreground">
                       {[meter.locality, meter.city, meter.sector].filter(Boolean).join(" · ") || t("Compteur Virunga")}
                       {!meter.registered && ` · ${t("espace abonné non activé")}`}
@@ -1157,7 +1160,7 @@ function SellPanel({
                           setAmount(value);
                           setCustom("");
                         }}
-                        className={`min-h-11 rounded-xl border px-3.5 text-sm font-bold transition-colors ${
+                        className={`min-h-11 rounded-xl border px-4 text-sm font-semibold transition-colors ${
                           !custom && amount === value ? "border-brand-blue bg-brand-blue text-white" : "border-border hover:border-brand-blue"
                         }`}
                       >
@@ -1165,12 +1168,12 @@ function SellPanel({
                       </button>
                     ))}
                   </div>
-                  <FormField id={`${uid}-custom`} label={t("Autre montant (CDF)")} optional className="mt-3">
+                  <FormField id={`${uid}-custom`} label={t("Autre montant (CDF)")} optional className="mt-4">
                     <Input id={`${uid}-custom`} inputMode="numeric" value={custom}
                       onChange={event => setCustom(event.target.value.replace(/\D/g, "").slice(0, 7))} className="h-12" placeholder="Ex. 7500" />
                   </FormField>
-                  <p className="mt-3 rounded-xl bg-muted/60 px-4 py-3 text-sm">
-                    {t("Le client reçoit")} <span className="font-black">{nf(kwh, 3)} kWh</span> {t("pour")} <span className="font-black">{formatCdf(effective || 0)}</span>
+                  <p className="mt-4 rounded-xl bg-muted/60 px-4 py-4 text-sm">
+                    {t("Le client reçoit")} <span className="font-semibold">{nf(kwh, 3)} kWh</span> {t("pour")} <span className="font-semibold">{formatCdf(effective || 0)}</span>
                   </p>
                 </div>
                 <FormField id={`${uid}-phone`} label={t("3. WhatsApp du client")} optional hint={t("Pour lui envoyer le token directement.")}>
@@ -1178,25 +1181,25 @@ function SellPanel({
                     onChange={event => setCustomerPhone(normalizeWhatsappNumber(event.target.value))} className="h-12 font-mono" placeholder="0993 456 789"
                     aria-describedby={`${uid}-phone-hint`} />
                 </FormField>
-                <label className="flex cursor-pointer items-center gap-3 text-sm">
+                <label className="flex cursor-pointer items-center gap-2 text-sm">
                   <input type="checkbox" checked={sendWhatsapp} onChange={event => setSendWhatsapp(event.target.checked)} className="h-5 w-5 accent-brand-blue" />
                   {t("Envoyer aussi le token aux responsables du foyer")}
                 </label>
-                <Button type="submit" disabled={busy === "sell"} className="vse-auth-cta h-12 w-full rounded-2xl text-base font-bold">
-                  {busy === "sell" ? <Loader2 className="mr-2 h-5 w-5 animate-spin" /> : <ShieldCheck className="mr-2 h-5 w-5" />}
+                <Button type="submit" disabled={busy === "sell"} className="vse-auth-cta h-12 w-full rounded-xl text-sm font-semibold">
+                  {busy === "sell" ? <Loader2 aria-hidden className="mr-2 h-5 w-5 animate-spin" /> : <ShieldCheck aria-hidden className="mr-2 h-5 w-5" />}
                   {t("Émettre le token")}
                 </Button>
               </form>
             )}
-            {error && <p role="alert" className="mt-3 rounded-xl border border-red-500/40 bg-red-500/5 p-3 text-sm">{error}</p>}
+            {error && <p role="alert" className="mt-4 rounded-xl border border-red-500/40 bg-red-500/5 p-4 text-sm">{error}</p>}
           </div>
         )}
       </div>
       {!canSell && !result && (
         <div className="absolute inset-x-0 bottom-0 top-[88px] flex items-center justify-center p-6">
-          <div className="max-w-xs rounded-2xl border border-border bg-card/95 p-5 text-center shadow-lg backdrop-blur">
-            <LockKeyhole className="mx-auto h-7 w-7 text-amber-600" />
-            <p className="mt-2 font-bold">{t("Vente verrouillée")}</p>
+          <div className="max-w-xs rounded-xl border border-border bg-card/95 p-6 text-center shadow-sm backdrop-blur">
+            <LockKeyhole aria-hidden className="mx-auto h-6 w-6" />
+            <p className="mt-2 font-semibold">{t("Vente verrouillée")}</p>
             <p className="mt-1 text-sm leading-6 text-muted-foreground">{t("Elle s'ouvrira dès que Virunga aura agréé votre dossier.")}</p>
           </div>
         </div>
@@ -1215,31 +1218,31 @@ function ShopCard({ data }: { data: ResellerDashboard }) {
     [t("WhatsApp"), [reseller.phone, reseller.phone_2].filter(Boolean).join(" · ")],
   ];
   return (
-    <section className="rounded-3xl border border-border bg-card p-5 shadow-sm sm:p-6">
-      <h2 className="flex items-center gap-2 text-lg font-black"><Store className="h-5 w-5 text-brand-blue-ink" />{t("Mon point de vente")}</h2>
-      <dl className="mt-4 space-y-3 text-sm">
+    <section className="rounded-xl border border-border bg-card p-6 shadow-sm sm:p-6">
+      <h2 className="flex items-center gap-2 text-lg font-semibold"><Store aria-hidden className="h-5 w-5" />{t("Mon point de vente")}</h2>
+      <dl className="mt-4 space-y-4 text-sm">
         {rows.map(([label, value]) => (
           <div key={label}>
             <dt className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{label}</dt>
-            <dd className="mt-0.5 font-medium leading-6">{value}</dd>
+            <dd className="mt-1 font-normal leading-6">{value}</dd>
           </div>
         ))}
       </dl>
       <div className="mt-4 flex flex-wrap gap-2 text-xs">
-        <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-semibold ${reseller.has_document ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" : "bg-muted text-muted-foreground"}`}>
-          <FileCheck2 className="h-3.5 w-3.5" />{reseller.has_document ? t("Document transmis") : t("Document absent")}
+        <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 font-semibold ${reseller.has_document ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" : "bg-muted text-muted-foreground"}`}>
+          <FileCheck2 aria-hidden className="h-4 w-4" />{reseller.has_document ? t("Document transmis") : t("Document absent")}
         </span>
-        <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-semibold ${reseller.has_location_photo ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" : "bg-muted text-muted-foreground"}`}>
-          <Camera className="h-3.5 w-3.5" />{reseller.has_location_photo ? t("Photo transmise") : t("Sans photo")}
+        <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 font-semibold ${reseller.has_location_photo ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" : "bg-muted text-muted-foreground"}`}>
+          <Camera aria-hidden className="h-4 w-4" />{reseller.has_location_photo ? t("Photo transmise") : t("Sans photo")}
         </span>
         {reseller.latitude != null && reseller.longitude != null && (
           <a
             href={`https://www.openstreetmap.org/?mlat=${reseller.latitude}&mlon=${reseller.longitude}#map=18/${reseller.latitude}/${reseller.longitude}`}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-1 rounded-full bg-brand-blue-wash px-2.5 py-1 font-semibold text-brand-blue-ink hover:underline"
+            className="inline-flex items-center gap-1 rounded-full bg-brand-blue-wash px-2 py-1 font-semibold text-brand-blue-ink hover:underline"
           >
-            <MapPin className="h-3.5 w-3.5" />{t("Voir sur la carte")}
+            <MapPin aria-hidden className="h-4 w-4" />{t("Voir sur la carte")}
           </a>
         )}
       </div>
@@ -1252,32 +1255,32 @@ function SalesHistory({ sales, error, total, onMore, loadingMore }: {
 }) {
   const [copiedId, setCopiedId] = useState<number | null>(null);
   return (
-    <section className="rounded-3xl border border-border bg-card shadow-sm">
-      <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-4 sm:px-6">
-        <h2 className="flex items-center gap-2 text-lg font-black"><ReceiptText className="h-5 w-5 text-brand-blue-ink" />{t("Historique des ventes")}</h2>
+    <section className="rounded-xl border border-border bg-card shadow-sm">
+      <div className="flex items-center justify-between gap-2 border-b border-border px-6 py-4 sm:px-6">
+        <h2 className="flex items-center gap-2 text-lg font-semibold"><ReceiptText aria-hidden className="h-5 w-5" />{t("Historique des ventes")}</h2>
         <span className="text-xs text-muted-foreground">{t("{n} sur {total}", { n: sales.length, total: Math.max(total, sales.length) })}</span>
       </div>
       {error ? (
         <p className="p-6 text-sm text-red-600">{error}</p>
       ) : sales.length === 0 ? (
         <div className="p-10 text-center text-sm text-muted-foreground">
-          <ReceiptText className="mx-auto mb-2 h-8 w-8 opacity-40" />
+          <ReceiptText aria-hidden className="mx-auto mb-2 h-6 w-6 opacity-40" />
           {t("Aucune vente pour le moment. Votre première vente apparaîtra ici.")}
         </div>
       ) : (
         <ul className="divide-y divide-border">
           {sales.map(sale => (
-            <li key={sale.id} className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 px-5 py-3.5 sm:grid-cols-[9rem_1fr_8rem_7rem_auto] sm:px-6">
-              <p className="text-xs text-muted-foreground sm:text-sm">
+            <li key={sale.id} className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 px-6 py-4 sm:grid-cols-[9rem_1fr_8rem_7rem_auto] sm:px-6">
+              <p className="text-xs text-muted-foreground">
                 {new Date(sale.created_at).toLocaleString(intlLocale(), { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}
               </p>
               <p className="order-first col-span-2 min-w-0 truncate font-semibold sm:order-none sm:col-span-1">
                 {sale.holder} <span className="font-mono text-xs font-normal text-muted-foreground">…{sale.meter_code.slice(-6)}</span>
               </p>
-              <p className="text-sm font-bold sm:text-right">{formatCdf(sale.amount_cdf)}</p>
+              <p className="text-sm font-semibold sm:text-right">{formatCdf(sale.amount_cdf)}</p>
               <p className="hidden text-sm text-muted-foreground sm:block sm:text-right">{nf(sale.energy_kwh, 3)} kWh</p>
               <div className="col-span-2 flex items-center justify-between gap-2 sm:col-span-1 sm:justify-end">
-                <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${sale.token_used ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" : "bg-amber-500/10 text-amber-700 dark:text-amber-400"}`}>
+                <span className={`rounded-full px-2 py-1 text-xs font-semibold ${sale.token_used ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" : "bg-amber-500/10 text-amber-700 dark:text-amber-400"}`}>
                   {sale.token_used ? t("Utilisé") : t("En attente")}
                 </span>
                 {sale.token && (
@@ -1289,7 +1292,7 @@ function SalesHistory({ sales, error, total, onMore, loadingMore }: {
                     aria-label={t("Copier le token")}
                     className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-muted"
                   >
-                    {copiedId === sale.id ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
+                    {copiedId === sale.id ? <CheckCircle2 aria-hidden className="h-4 w-4" /> : <Copy aria-hidden className="h-4 w-4" />}
                   </button>
                 )}
               </div>
@@ -1300,7 +1303,7 @@ function SalesHistory({ sales, error, total, onMore, loadingMore }: {
       {onMore && !error && (
         <div className="border-t border-border p-4 text-center">
           <Button type="button" variant="outline" onClick={onMore} disabled={loadingMore} className="rounded-full px-6">
-            {loadingMore && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            {loadingMore && <Loader2 aria-hidden className="mr-2 h-4 w-4 animate-spin" />}
             {t("Voir les ventes plus anciennes")}
           </Button>
         </div>

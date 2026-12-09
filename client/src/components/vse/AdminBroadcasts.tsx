@@ -104,24 +104,24 @@ export function AdminBroadcasts({ token }: { token: string }) {
     });
 
   return (
-    <section className="rounded-2xl border border-border bg-card shadow-sm">
-      <div className="border-b border-border p-5">
+    <section className="rounded-xl border border-border bg-card shadow-sm">
+      <div className="border-b border-border p-6">
         <h2 className="flex items-center gap-2 text-lg font-semibold">
-          <Megaphone className="h-5 w-5 text-brand-blue-ink" />
+          <Megaphone aria-hidden className="h-5 w-5" />
           {t("Messages de diffusion")}
         </h2>
-        <p className="mt-0.5 text-sm text-muted-foreground">
+        <p className="mt-1 text-sm text-muted-foreground">
           {t("Saisissez l'information brute : l'agent IA rédige l'avis, vous le relisez puis le publiez aux abonnés concernés.")}
         </p>
       </div>
 
-      <div className="grid gap-3 border-b border-border p-5 md:grid-cols-2">
+      <div className="grid gap-4 border-b border-border p-6 md:grid-cols-2">
         <label className="space-y-1 text-sm">
-          <span className="font-medium">{t("Type d'avis")}</span>
+          <span className="font-normal">{t("Type d'avis")}</span>
           <select
             value={kind}
             onChange={event => setKind(event.target.value as BroadcastKind)}
-            className="h-10 w-full rounded-md border border-input bg-background px-3"
+            className="h-10 w-full rounded-xl border border-input bg-background px-4"
           >
             {KINDS.map(([value, label]) => (
               <option key={value} value={value}>{t(label)}</option>
@@ -129,11 +129,11 @@ export function AdminBroadcasts({ token }: { token: string }) {
           </select>
         </label>
         <label className="space-y-1 text-sm">
-          <span className="font-medium">{t("Secteur concerné")}</span>
+          <span className="font-normal">{t("Secteur concerné")}</span>
           <select
             value={sectorId}
             onChange={event => setSectorId(event.target.value)}
-            className="h-10 w-full rounded-md border border-input bg-background px-3"
+            className="h-10 w-full rounded-xl border border-input bg-background px-4"
           >
             <option value="">{t("Tout le réseau")}</option>
             {sectors.map(sector => (
@@ -142,15 +142,15 @@ export function AdminBroadcasts({ token }: { token: string }) {
           </select>
         </label>
         <label className="space-y-1 text-sm">
-          <span className="font-medium">{t("Début")} <span className="font-normal text-muted-foreground">({t("facultatif")})</span></span>
+          <span className="font-normal">{t("Début")} <span className="font-normal text-muted-foreground">({t("facultatif")})</span></span>
           <Input type="datetime-local" value={startsAt} onChange={event => setStartsAt(event.target.value)} className="h-10" />
         </label>
         <label className="space-y-1 text-sm">
-          <span className="font-medium">{t("Fin")} <span className="font-normal text-muted-foreground">({t("facultatif")})</span></span>
+          <span className="font-normal">{t("Fin")} <span className="font-normal text-muted-foreground">({t("facultatif")})</span></span>
           <Input type="datetime-local" value={endsAt} onChange={event => setEndsAt(event.target.value)} className="h-10" />
         </label>
         <label className="space-y-1 text-sm md:col-span-2">
-          <span className="font-medium">{t("Information brute")}</span>
+          <span className="font-normal">{t("Information brute")}</span>
           <Textarea
             value={raw}
             onChange={event => setRaw(event.target.value)}
@@ -161,15 +161,15 @@ export function AdminBroadcasts({ token }: { token: string }) {
         </label>
         <div className="md:col-span-2">
           <Button onClick={() => void submitDraft()} disabled={raw.trim().length < 10 || busy === "draft"}>
-            {busy === "draft" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
+            {busy === "draft" ? <Loader2 aria-hidden className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles aria-hidden className="mr-2 h-4 w-4" />}
             {t("Rédiger l'avis avec l'agent IA")}
           </Button>
         </div>
       </div>
 
-      {error && <p role="alert" className="mx-5 mt-4 rounded-lg border border-red-500/40 bg-red-500/5 p-3 text-sm">{error}</p>}
+      {error && <p role="alert" className="mx-6 mt-4 rounded-xl border border-red-500/40 bg-red-500/5 p-4 text-sm">{error}</p>}
 
-      <div className="space-y-3 p-5">
+      <div className="space-y-4 p-6">
         {items.length === 0 && <p className="text-sm text-muted-foreground">{t("Aucun message pour l'instant.")}</p>}
         {items.map(item => {
           const draft = item.status === "DRAFT";
@@ -181,12 +181,12 @@ export function AdminBroadcasts({ token }: { token: string }) {
                   {t(item.kind_label)} · {item.sector ?? t("Tout le réseau")}
                   {formatPeriod(item.starts_at, item.ends_at) && ` · ${formatPeriod(item.starts_at, item.ends_at)}`}
                 </div>
-                <span className={`rounded-md border px-2 py-0.5 text-xs font-medium ${STATUS_TONE[item.status]}`}>
+                <span className={`rounded-xl border px-2 py-1 text-xs font-normal ${STATUS_TONE[item.status]}`}>
                   {t(STATUS_LABEL[item.status])}
                 </span>
               </div>
               {draft ? (
-                <div className="mt-3 space-y-2">
+                <div className="mt-4 space-y-2">
                   <Input
                     aria-label={t("Titre de l'avis")}
                     value={value.title}
@@ -206,16 +206,16 @@ export function AdminBroadcasts({ token }: { token: string }) {
                   <p className="mt-1 whitespace-pre-line text-sm text-muted-foreground">{item.body}</p>
                 </>
               )}
-              <p className="mt-2 text-[11px] text-muted-foreground">
+              <p className="mt-2 text-xs text-muted-foreground">
                 {t("Information brute")} : « {item.raw_input} » · {t("rédigé par")}{" "}
                 {item.drafted_by_engine === "deepseek" ? t("l'agent IA (DeepSeek)") : t("le modèle de rédaction local (IA non configurée)")}
                 {item.published_at && ` · ${t("publié par")} ${item.published_by} ${t("le")} ${new Date(item.published_at).toLocaleString(intlLocale())}`}
               </p>
-              <div className="mt-3 flex flex-wrap gap-2">
+              <div className="mt-4 flex flex-wrap gap-2">
                 {draft && (
                   <>
                     <Button size="sm" onClick={() => void publish(item)} disabled={busy === `pub-${item.id}`}>
-                      <Send className="mr-1.5 h-4 w-4" />{t("Valider et publier")}
+                      <Send aria-hidden className="mr-2 h-4 w-4" />{t("Valider et publier")}
                     </Button>
                     <Button
                       size="sm"
@@ -225,7 +225,7 @@ export function AdminBroadcasts({ token }: { token: string }) {
                         setItems(current => current.filter(entry => entry.id !== item.id));
                       })}
                     >
-                      <Trash2 className="mr-1.5 h-4 w-4" />{t("Abandonner")}
+                      <Trash2 aria-hidden className="mr-2 h-4 w-4" />{t("Abandonner")}
                     </Button>
                   </>
                 )}
@@ -235,7 +235,7 @@ export function AdminBroadcasts({ token }: { token: string }) {
                     variant="outline"
                     onClick={() => void run(`arc-${item.id}`, async () => replace(await broadcastAction(token, item.id, "archive")))}
                   >
-                    <Archive className="mr-1.5 h-4 w-4" />{t("Archiver")}
+                    <Archive aria-hidden className="mr-2 h-4 w-4" />{t("Archiver")}
                   </Button>
                 )}
               </div>

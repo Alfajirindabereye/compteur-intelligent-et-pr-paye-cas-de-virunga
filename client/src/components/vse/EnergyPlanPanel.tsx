@@ -8,8 +8,12 @@ import {
   Target,
   Trash2,
   X,
+  AlertTriangle,
+  CheckCircle2,
+  XCircle,
 } from "lucide-react";
-import { t, intlLocale } from "@/i18n";
+import { t } from "@/i18n";
+import { formatNumber } from "@/lib/format";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -49,12 +53,12 @@ const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
 
 const hourLabel = (hour: number) => `${String(hour).padStart(2, "0")}:00`;
 
-const formatKwh = (value: number) =>
-  value.toLocaleString(intlLocale(), { maximumFractionDigits: 2 });
+// Deux décimales fixes, comme partout (lib/format.ts).
+const formatKwh = (value: number) => formatNumber(value, 2);
 
 function planTitle(plan: EnergyPlanState) {
   return plan.mode === "DAILY"
-    ? `${formatKwh(plan.target_kwh)} kWh pour aujourd'hui`
+    ? t("{kwh} kWh pour aujourd'hui", { kwh: formatKwh(plan.target_kwh) })
     : `${formatKwh(plan.target_kwh)} kWh ${plan.period_label}`;
 }
 
@@ -68,7 +72,7 @@ function PlanProgress({ plan }: { plan: EnergyPlanState }) {
       : "bg-brand-blue";
   return (
     <div>
-      <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+      <div className="flex items-center justify-between text-xs text-muted-foreground">
         <span className="font-mono">{t("{kwh} kWh consommés", { kwh: formatKwh(plan.consumed_kwh) })}</span>
         <span className="font-mono">
           {plan.exceeded
@@ -82,7 +86,7 @@ function PlanProgress({ plan }: { plan: EnergyPlanState }) {
           style={{ width: `${percent}%` }}
         />
       </div>
-      <div className="mt-1 flex items-center justify-between text-[11px] text-muted-foreground">
+      <div className="mt-1 flex items-center justify-between text-xs text-muted-foreground">
         <span>{t("{percent} % de l'objectif", { percent })}</span>
         {plan.mode === "WINDOW" && plan.elapsed_percent !== null && (
           <span>{t("{percent} % de la plage écoulée", { percent: Math.round(plan.elapsed_percent) })}</span>
@@ -110,20 +114,22 @@ function PlanCard({
   }) => void;
 }) {
   const [editing, setEditing] = useState(false);
+  // Suppression : action irréversible, confirmée par un second clic explicite.
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [target, setTarget] = useState(String(plan.target_kwh));
   const [start, setStart] = useState(plan.start_hour ?? 18);
   const [end, setEnd] = useState(plan.end_hour ?? 22);
   const status = STATUS_LABELS[plan.status] ?? STATUS_LABELS.EN_COURS;
 
   return (
-    <div className="vse-card rounded-xl border border-border bg-card p-3.5 shadow-sm sm:p-4">
+    <div className="vse-card rounded-xl border border-border bg-card p-4 shadow-sm sm:p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="flex items-center gap-2 text-sm font-semibold">
-            <Target className="h-4 w-4 shrink-0 text-muted-foreground" />
+            <Target aria-hidden className="h-4 w-4 shrink-0" />
             <span className="truncate">{planTitle(plan)}</span>
           </p>
-          <p className="mt-1 text-[11px] text-muted-foreground">
+          <p className="mt-1 text-xs text-muted-foreground">
             {plan.mode === "DAILY"
               ? t("Objectif de la journée, remis à zéro chaque minuit.")
               : t("Objectif récurrent sur cette plage, chaque jour.")}
@@ -132,14 +138,14 @@ function PlanCard({
         <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
       </div>
 
-      <div className="mt-3">
+      <div className="mt-4">
         <PlanProgress plan={plan} />
       </div>
 
-      <p className="mt-2.5 text-xs leading-5 text-muted-foreground">{plan.message}</p>
+      <p className="mt-2 text-xs leading-5 text-muted-foreground">{plan.message}</p>
       {plan.projection_kwh !== null && !plan.exceeded && (
-        <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Calculator className="h-3.5 w-3.5 shrink-0" />
+        <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+          <Calculator aria-hidden className="h-4 w-4 shrink-0" />
           {t("Au rythme actuel : environ")}{" "}
           <span className="font-mono font-semibold text-foreground">
             {formatKwh(plan.projection_kwh)} kWh
@@ -149,9 +155,9 @@ function PlanCard({
       )}
 
       {editing ? (
-        <div className="mt-3 space-y-2 rounded-lg border border-border bg-muted p-3">
+        <div className="mt-4 space-y-2 rounded-xl border border-border bg-muted p-4">
           <div className="flex flex-wrap items-end gap-2">
-            <label className="text-[11px] font-semibold uppercase tracking-[.12em] text-muted-foreground">
+            <label className="text-xs font-semibold uppercase tracking-[.12em] text-muted-foreground">
               {t("Objectif (kWh)")}
               <Input
                 value={target}
@@ -164,12 +170,12 @@ function PlanCard({
             </label>
             {plan.mode === "WINDOW" && (
               <>
-                <label className="text-[11px] font-semibold uppercase tracking-[.12em] text-muted-foreground">
+                <label className="text-xs font-semibold uppercase tracking-[.12em] text-muted-foreground">
                   De
                   <select
                     value={start}
                     onChange={event => setStart(Number(event.target.value))}
-                    className="mt-1 block h-9 rounded-md border border-border bg-card px-2 text-sm text-foreground"
+                    className="mt-1 block h-9 rounded-xl border border-border bg-card px-2 text-sm text-foreground"
                   >
                     {HOURS.map(hour => (
                       <option key={hour} value={hour}>
@@ -178,12 +184,12 @@ function PlanCard({
                     ))}
                   </select>
                 </label>
-                <label className="text-[11px] font-semibold uppercase tracking-[.12em] text-muted-foreground">
+                <label className="text-xs font-semibold uppercase tracking-[.12em] text-muted-foreground">
                   À
                   <select
                     value={end}
                     onChange={event => setEnd(Number(event.target.value))}
-                    className="mt-1 block h-9 rounded-md border border-border bg-card px-2 text-sm text-foreground"
+                    className="mt-1 block h-9 rounded-xl border border-border bg-card px-2 text-sm text-foreground"
                   >
                     {HOURS.map(hour => (
                       <option key={hour} value={hour}>
@@ -211,7 +217,7 @@ function PlanCard({
                 setEditing(false);
               }}
             >
-              <Check className="h-4 w-4" /> Enregistrer
+              <Check aria-hidden className="h-4 w-4" /> {t("Enregistrer")}
             </Button>
             <Button
               type="button"
@@ -219,12 +225,12 @@ function PlanCard({
               className="h-9"
               onClick={() => setEditing(false)}
             >
-              <X className="h-4 w-4" /> Annuler
+              <X aria-hidden className="h-4 w-4" /> {t("Annuler")}
             </Button>
           </div>
         </div>
       ) : (
-        <div className="mt-3 flex flex-wrap gap-2">
+        <div className="mt-4 flex flex-wrap gap-2">
           <Button
             type="button"
             variant="outline"
@@ -234,10 +240,10 @@ function PlanCard({
           >
             {plan.is_active ? (
               <>
-                <Pause className="h-4 w-4" />{t("Mettre en pause")}</>
+                <Pause aria-hidden className="h-4 w-4" />{t("Mettre en pause")}</>
             ) : (
               <>
-                <Play className="h-4 w-4" />{t("Reprendre le suivi")}</>
+                <Play aria-hidden className="h-4 w-4" />{t("Reprendre le suivi")}</>
             )}
           </Button>
           <Button
@@ -247,15 +253,39 @@ function PlanCard({
             className="h-9"
             onClick={() => setEditing(true)}
           >
-            <Pencil className="h-4 w-4" />{t("Modifier")}</Button>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={busy}
-            className="h-9 border-border text-foreground hover:bg-muted"
-            onClick={onDelete}
-          >
-            <Trash2 className="h-4 w-4 text-amber-500" />{t("Supprimer")}</Button>
+            <Pencil aria-hidden className="h-4 w-4" />{t("Modifier")}</Button>
+          {confirmDelete ? (
+            <>
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={busy}
+                className="h-9"
+                onClick={() => {
+                  setConfirmDelete(false);
+                  onDelete();
+                }}
+              >
+                <Trash2 aria-hidden className="h-4 w-4" />{t("Oui, supprimer")}</Button>
+              <Button
+                type="button"
+                variant="ghost"
+                className="h-9"
+                onClick={() => setConfirmDelete(false)}
+              >
+                {t("Annuler")}
+              </Button>
+            </>
+          ) : (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              className="h-9 text-danger-ink hover:text-danger-ink"
+              onClick={() => setConfirmDelete(true)}
+            >
+              <Trash2 aria-hidden className="h-4 w-4" />{t("Supprimer")}</Button>
+          )}
         </div>
       )}
     </div>
@@ -297,7 +327,7 @@ export function EnergyPlanPanel({
         text:
           cause instanceof Error
             ? cause.message
-            : "Opération impossible pour le moment.",
+            : t("Opération impossible pour le moment."),
       });
     } finally {
       setBusy(false);
@@ -308,13 +338,13 @@ export function EnergyPlanPanel({
     if (!token) return;
     const parsed = Number(target);
     if (!Number.isFinite(parsed) || parsed <= 0) {
-      setMessage({ kind: "error", text: "Indiquez un objectif en kWh supérieur à zéro." });
+      setMessage({ kind: "error", text: t("Indiquez un objectif en kWh supérieur à zéro.") });
       return;
     }
     if (mode === "WINDOW" && start >= end) {
       setMessage({
         kind: "error",
-        text: "L'heure de début doit précéder l'heure de fin.",
+        text: t("L'heure de début doit précéder l'heure de fin."),
       });
       return;
     }
@@ -327,8 +357,8 @@ export function EnergyPlanPanel({
         });
       },
       mode === "DAILY"
-        ? `Objectif de ${formatKwh(parsed)} kWh défini pour aujourd'hui.`
-        : `Objectif de ${formatKwh(parsed)} kWh défini de ${hourLabel(start)} à ${hourLabel(end)}.`
+        ? t("Objectif de {kwh} kWh défini pour aujourd'hui.", { kwh: formatKwh(parsed) })
+        : t("Objectif de {kwh} kWh défini de {start} à {end}.", { kwh: formatKwh(parsed), start: hourLabel(start), end: hourLabel(end) })
     );
   };
 
@@ -336,7 +366,7 @@ export function EnergyPlanPanel({
     <SectionCard
       id="panel-plan"
       eyebrow="Maîtrise de la consommation"
-      icon={<Target className="h-4 w-4" />}
+      icon={<Target aria-hidden className="h-4 w-4" />}
       title={t("Objectif de kWh")}
       hint="Définissez l'énergie que vous voulez utiliser : pour la journée, ou de telle heure à telle heure. Le suivi s'appuie sur vos relevés réels ; un dépassement déclenche une alerte."
       actions={
@@ -348,7 +378,7 @@ export function EnergyPlanPanel({
     >
       <form
         aria-label={t("Définir un objectif de consommation")}
-        className="rounded-xl border border-border bg-muted p-3.5 sm:p-4"
+        className="rounded-xl border border-border bg-muted p-4 sm:p-4"
         onSubmit={event => {
           event.preventDefault();
           submit();
@@ -368,7 +398,7 @@ export function EnergyPlanPanel({
                 type="button"
                 aria-pressed={active}
                 onClick={() => setMode(option.code)}
-                className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors duration-150 ${
+                className={`rounded-xl border px-4 py-2 text-xs font-semibold transition-colors duration-150 ${
                   active
                     ? "border-brand-blue-ink bg-card text-foreground"
                     : "border-border bg-card text-muted-foreground hover:bg-muted"
@@ -380,11 +410,12 @@ export function EnergyPlanPanel({
           })}
         </div>
 
-        <div className="mt-3 flex flex-wrap items-end gap-3">
-          <label className="text-[11px] font-semibold uppercase tracking-[.12em] text-muted-foreground">{t("Énergie voulue (kWh)")}<Input
+        <div className="mt-4 flex flex-wrap items-end gap-2">
+          <label className="text-xs font-semibold uppercase tracking-[.12em] text-muted-foreground">{t("Énergie voulue (kWh)")}<Input
               value={target}
               onChange={event => setTarget(event.target.value)}
               type="number"
+              inputMode="decimal"
               min="0.1"
               step="0.5"
               placeholder="10"
@@ -393,12 +424,12 @@ export function EnergyPlanPanel({
           </label>
           {mode === "WINDOW" && (
             <>
-              <label className="text-[11px] font-semibold uppercase tracking-[.12em] text-muted-foreground">
-                De
+              <label className="text-xs font-semibold uppercase tracking-[.12em] text-muted-foreground">
+                {t("De")}
                 <select
                   value={start}
                   onChange={event => setStart(Number(event.target.value))}
-                  className="mt-1 block h-10 rounded-md border border-border bg-card px-2 text-sm text-foreground"
+                  className="mt-1 block h-10 rounded-xl border border-border bg-card px-2 text-sm text-foreground"
                 >
                   {HOURS.map(hour => (
                     <option key={hour} value={hour}>
@@ -407,12 +438,12 @@ export function EnergyPlanPanel({
                   ))}
                 </select>
               </label>
-              <label className="text-[11px] font-semibold uppercase tracking-[.12em] text-muted-foreground">
-                À
+              <label className="text-xs font-semibold uppercase tracking-[.12em] text-muted-foreground">
+                {t("À")}
                 <select
                   value={end}
                   onChange={event => setEnd(Number(event.target.value))}
-                  className="mt-1 block h-10 rounded-md border border-border bg-card px-2 text-sm text-foreground"
+                  className="mt-1 block h-10 rounded-xl border border-border bg-card px-2 text-sm text-foreground"
                 >
                   {HOURS.map(hour => (
                     <option key={hour} value={hour}>
@@ -428,22 +459,28 @@ export function EnergyPlanPanel({
             disabled={busy || !token || full}
             className="h-10 bg-brand-blue hover:brightness-95"
           >
-            <Target className="h-4 w-4" />{t("Définir l'objectif")}</Button>
+            <Target aria-hidden className="h-4 w-4" />{t("Définir l'objectif")}</Button>
         </div>
 
-        <p className="mt-3 text-[11px] leading-5 text-muted-foreground">
+        <p className="mt-4 text-xs leading-5 text-muted-foreground">
           {t("Exemples : « 10 kWh pour aujourd'hui », ou « 2 kWh de 18 h à 22 h » pour maîtriser le pic du soir. Le programme avertit à l'approche puis au dépassement de l'objectif ; il ne coupe jamais l'alimentation — la coupure reste régie par votre solde.")}
         </p>
         {full && (
-          <p className="mt-2 text-[11px] text-foreground">
+          <p className="mt-2 flex items-start gap-2 text-xs text-foreground">
+            <AlertTriangle aria-hidden className="h-4 w-4 text-warning-ink" />
             {t("Vous avez atteint {n} programmes : supprimez-en un pour en créer un nouveau.", { n: maxPlans })}
           </p>
         )}
         {message && (
           <p
-            className="mt-2 text-xs text-foreground"
-            role="status"
+            className="mt-2 flex items-start gap-2 text-xs text-foreground"
+            role={message.kind === "error" ? "alert" : "status"}
           >
+            {message.kind === "error" ? (
+              <XCircle aria-hidden className="h-4 w-4 text-danger-ink" />
+            ) : (
+              <CheckCircle2 aria-hidden className="h-4 w-4 text-success-ink" />
+            )}
             {message.text}
           </p>
         )}
@@ -453,6 +490,7 @@ export function EnergyPlanPanel({
 
       {!isLoading && error && plans.length === 0 && (
         <EmptyState
+          icon={<XCircle aria-hidden className="h-6 w-6 text-danger-ink" />}
           title={t("Objectifs indisponibles")}
           description={error.message}
           compact
@@ -461,7 +499,7 @@ export function EnergyPlanPanel({
 
       {!isLoading && !error && plans.length === 0 && (
         <EmptyState
-          icon={<Target className="h-4 w-4" />}
+          icon={<Target aria-hidden className="h-6 w-6" />}
           title={t("Aucun objectif défini")}
           description={t("Fixez par exemple 10 kWh pour la journée : l'application compare ensuite votre consommation réelle à l'objectif et vous prévient avant le dépassement.")}
           compact
@@ -469,7 +507,7 @@ export function EnergyPlanPanel({
       )}
 
       {plans.length > 0 && (
-        <div className="space-y-3">
+        <div className="space-y-4">
           {plans.map(plan => (
             <PlanCard
               key={plan.id}
@@ -485,14 +523,14 @@ export function EnergyPlanPanel({
                 if (!token) return;
                 void run(
                   () => deleteEnergyPlan(token, plan.id),
-                  "Programme supprimé."
+                  t("Programme supprimé.")
                 );
               }}
               onSave={patch => {
                 if (!token) return;
                 void run(
                   () => patchEnergyPlan(token, plan.id, patch),
-                  "Objectif mis à jour."
+                  t("Objectif mis à jour.")
                 );
               }}
             />

@@ -57,7 +57,7 @@ describe("RechargePanel", () => {
 
     // Équivalence affichée en direct : 25 000 FC = 40 kWh = 10 US$ (tarif de Goma : 625 FC le kWh).
     await goToConfirmation(user);
-    expect(screen.getByText("≈ 40 kWh")).toBeInTheDocument();
+    expect(screen.getByText("≈ 40,00 kWh")).toBeInTheDocument();
     expect(screen.getByText("Orange Money · 0993456789")).toBeInTheDocument();
 
     // Sans code secret, rien n'est envoyé.
@@ -65,12 +65,12 @@ describe("RechargePanel", () => {
     expect(mocks.initiatePayment).not.toHaveBeenCalled();
     expect(screen.getByText("Saisissez votre code secret (8 caractères).")).toBeInTheDocument();
 
-    await user.type(screen.getByLabelText("Votre code secret pour valider l'achat"), "Kiv@2580");
+    await user.type(screen.getByLabelText("Votre code secret pour valider la recharge"), "Kiv@2580");
     await user.click(screen.getByRole("button", { name: /Payer 25.000 FC/ }));
     expect(mocks.initiatePayment).toHaveBeenCalledWith("tok", "pawapay", 25000, "CDF", { secretCode: "Kiv@2580", phoneNumber: "0993456789", network: "ORANGE_COD" });
 
     expect(await screen.findByText("Recharge réussie")).toBeInTheDocument();
-    expect(screen.getByText("26,4 kWh")).toBeInTheDocument();
+    expect(screen.getByText("26,40 kWh")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Télécharger le reçu PDF/ })).toBeInTheDocument();
     expect(onDone).toHaveBeenCalled();
   });
@@ -80,7 +80,7 @@ describe("RechargePanel", () => {
     const user = userEvent.setup();
     render(<RechargePanel token="tok" onDone={vi.fn()} />);
     await goToConfirmation(user);
-    await user.type(screen.getByLabelText("Votre code secret pour valider l'achat"), "Bad#9999");
+    await user.type(screen.getByLabelText("Votre code secret pour valider la recharge"), "Bad#9999");
     await user.click(screen.getByRole("button", { name: /Payer/ }));
     expect(await screen.findByText(/compte verrouillé/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Payer/ })).toBeDisabled();
@@ -91,7 +91,7 @@ describe("RechargePanel", () => {
     const user = userEvent.setup();
     render(<RechargePanel token="tok" onDone={vi.fn()} />);
     await goToConfirmation(user);
-    await user.type(screen.getByLabelText("Votre code secret pour valider l'achat"), "Kiv@2580");
+    await user.type(screen.getByLabelText("Votre code secret pour valider la recharge"), "Kiv@2580");
     await user.click(screen.getByRole("button", { name: /Payer/ }));
     expect(await screen.findByText(/Aucun montant n'a été débité/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Réessayer" })).toBeInTheDocument();
@@ -161,7 +161,7 @@ describe("RechargePanel — montant choisi = montant envoyé", () => {
     await user.click(screen.getByText("Orange Money"));
     await user.type(screen.getByLabelText("Numéro Orange Money"), "0993456789");
     await user.click(screen.getByRole("button", { name: "Continuer" }));
-    await user.type(screen.getByLabelText("Votre code secret pour valider l'achat"), "Kiv@2580");
+    await user.type(screen.getByLabelText("Votre code secret pour valider la recharge"), "Kiv@2580");
     await user.click(screen.getByRole("button", { name: expected }));
   }
 
@@ -182,8 +182,8 @@ describe("RechargePanel — montant choisi = montant envoyé", () => {
     await user.type(screen.getByLabelText("Numéro Orange Money"), "0993456789");
     await user.click(screen.getByRole("button", { name: "Continuer" }));
     // Écran de confirmation : 5 000 FC = 8 kWh, annoncés avant de payer.
-    expect(screen.getByText("≈ 8 kWh")).toBeInTheDocument();
-    await user.type(screen.getByLabelText("Votre code secret pour valider l'achat"), "Kiv@2580");
+    expect(screen.getByText("≈ 8,00 kWh")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Votre code secret pour valider la recharge"), "Kiv@2580");
     await user.click(screen.getByRole("button", { name: /Payer 5.000 FC/ }));
     expect(sentAmount()).toBe(5000);
   });
@@ -207,14 +207,14 @@ describe("RechargePanel — montant choisi = montant envoyé", () => {
   it("lets the subscriber pay in dollars: 2 US$ by mobile money = 8 kWh, sent as USD", async () => {
     const user = renderPanel();
     await user.click(screen.getByRole("radio", { name: "Dollars (US$)" }));
-    await user.click(screen.getByText("2 US$"));
+    await user.click(screen.getByText("2,00 US$"));
     await user.click(screen.getByRole("button", { name: "Continuer" }));
     await user.click(screen.getByText("Orange Money"));
     await user.type(screen.getByLabelText("Numéro Orange Money"), "0993456789");
     await user.click(screen.getByRole("button", { name: "Continuer" }));
-    expect(screen.getByText("≈ 8 kWh")).toBeInTheDocument();
-    await user.type(screen.getByLabelText("Votre code secret pour valider l'achat"), "Kiv@2580");
-    await user.click(screen.getByRole("button", { name: /Payer 2 US\$/ }));
+    expect(screen.getByText("≈ 8,00 kWh")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Votre code secret pour valider la recharge"), "Kiv@2580");
+    await user.click(screen.getByRole("button", { name: /Payer 2,00\sUS\$/ }));
     expect(mocks.initiatePayment).toHaveBeenCalledWith("tok", "pawapay", 2, "USD", expect.objectContaining({ network: "ORANGE_COD" }));
   });
 
@@ -224,11 +224,11 @@ describe("RechargePanel — montant choisi = montant envoyé", () => {
     const field = screen.getByLabelText("Autre montant (US$)");
     await user.type(field, "0,2");
     await user.click(screen.getByRole("button", { name: "Continuer" }));
-    expect(screen.getByText(/Montant entre 0,5 US\$ et 400 US\$/)).toBeInTheDocument();
+    expect(screen.getByText(/Montant entre 0,50\sUS\$ et 400,00\sUS\$/)).toBeInTheDocument();
     await user.clear(field);
     await user.type(field, "7.509");
     expect(field).toHaveValue("7,50");
-    await payWith(user, /Payer 7,5 US\$/);
+    await payWith(user, /Payer 7,50 US\$/);
     expect(mocks.initiatePayment.mock.calls[0].slice(2, 4)).toEqual([7.5, "USD"]);
   });
 

@@ -47,7 +47,7 @@ export function SidebarNav({
   return (
     <nav
       aria-label={t("Navigation principale")}
-      className="flex-1 space-y-0.5 overflow-y-auto px-3 pb-2"
+      className="flex-1 space-y-1 overflow-y-auto px-4 pb-2"
     >
       {items.map(item => {
         const Icon = item.icon;
@@ -66,10 +66,10 @@ export function SidebarNav({
               title={t(item.hint)}
               onClick={() => (hasChildren ? toggleGroup(item) : onSelect(item.id))}
               className={cn(
-                "group relative flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue-ink/70",
+                "group relative flex w-full items-center gap-2 rounded-xl px-4 py-2 text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue-ink/70",
                 isActive
                   ? "bg-white/10 font-semibold text-white"
-                  : "font-medium text-slate-300 hover:bg-white/5 hover:text-white"
+                  : "font-normal text-slate-300 hover:bg-white/5 hover:text-white"
               )}
             >
               <span
@@ -81,7 +81,7 @@ export function SidebarNav({
                     : "bg-transparent group-hover:bg-white/25"
                 )}
               />
-              <Icon
+              <Icon aria-hidden
                 className={cn(
                   "h-4 w-4 shrink-0 transition-colors duration-150",
                   isActive
@@ -93,7 +93,7 @@ export function SidebarNav({
                 {t(item.label)}
               </span>
               {item.live && (
-                <span className="shrink-0 text-[9px] font-semibold uppercase tracking-[.12em] text-brand-blue-ink">
+                <span className="shrink-0 text-xs font-semibold uppercase tracking-[.12em] text-brand-blue-ink">
                   Live
                 </span>
               )}
@@ -121,7 +121,7 @@ export function SidebarNav({
                 <div>
                   <ul
                     aria-label={`${t("Sous-rubriques de")} ${t(item.label)}`}
-                    className="mb-1 ml-[26px] mt-0.5 space-y-0.5 border-l border-white/10 pl-3"
+                    className="mb-1 ml-[26px] mt-1 space-y-1 border-l border-white/10 pl-4"
                   >
                     {children.map((child, index) => (
                       <li key={`${item.id}-${child.id}`}>
@@ -133,7 +133,7 @@ export function SidebarNav({
                             transitionDelay: isOpen ? `${index * 40}ms` : "0ms",
                           }}
                           className={cn(
-                            "vse-subnav-item group/sub flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[12.5px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue-ink/60",
+                            "vse-subnav-item group/sub flex w-full items-center gap-2 rounded-xl px-2 py-2 text-left text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue-ink/60",
                             isActive
                               ? "text-slate-300 hover:bg-white/10 hover:text-white"
                               : "text-slate-400 hover:bg-white/10 hover:text-white"
@@ -162,24 +162,25 @@ export function SidebarNav({
 
 function SidebarBrand({ onClose }: { onClose?: () => void }) {
   return (
-    <div className="flex items-center gap-3 px-5 py-5">
+    <div className="flex items-center gap-2 px-6 py-6">
       <img
         src="/img/vse-mark.svg"
         alt=""
-        className="h-10 w-10 shrink-0 rounded-lg object-contain"
+        className="h-10 w-10 shrink-0 rounded-xl object-contain"
       />
       <div className="min-w-0 flex-1">
-        <p className="text-[15px] font-black leading-4 tracking-[.22em] text-white">VIRUNGA</p>
-        <p className="mt-1 text-[10px] font-bold leading-3 tracking-[.24em] text-sky-300">SMART ENERGY</p>
+        <p className="text-sm font-semibold leading-4 tracking-[.22em] text-white">VIRUNGA</p>
+        <p className="mt-1 text-xs font-semibold leading-3 tracking-[.24em] text-sky-300">SMART ENERGY</p>
       </div>
       {onClose && (
         <button
           type="button"
           aria-label={t("Fermer le menu")}
+          title={t("Fermer le menu")}
           onClick={onClose}
-          className="flex h-8 w-8 items-center justify-center rounded-md text-slate-400 transition-colors duration-150 hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue-ink/70"
+          className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-400 transition-colors duration-150 hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue-ink/70"
         >
-          <X className="h-4 w-4" />
+          <X aria-hidden className="h-5 w-5" />
         </button>
       )}
     </div>
@@ -200,9 +201,9 @@ export function AppSidebar({
     <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col bg-slate-900 lg:flex dark:bg-slate-800">
       <SidebarBrand />
       <SidebarNav active={active} onSelect={onSelect} />
-      <div className="mx-3 mb-4 rounded-lg border border-white/10 bg-white/5 p-3 transition-colors duration-150 hover:border-white/20 hover:bg-white/10">
+      <div className="mx-4 mb-4 rounded-xl border border-white/10 bg-white/5 p-4 transition-colors duration-150 hover:border-white/20 hover:bg-white/10">
         {footer ?? (
-          <p className="text-[11px] leading-4 text-slate-400">{t("Compteur prépayé intelligent · Nord-Kivu.")}</p>
+          <p className="text-xs leading-4 text-slate-400">{t("Compteur prépayé intelligent · Nord-Kivu.")}</p>
         )}
       </div>
     </aside>
@@ -258,7 +259,7 @@ export function MobileDrawer({
         aria-modal="true"
         aria-label={t("Menu de navigation")}
         className={cn(
-          "absolute inset-y-0 left-0 flex w-72 max-w-[85%] flex-col bg-slate-900 shadow-xl dark:bg-slate-800 transition-transform duration-200 ease-out",
+          "absolute inset-y-0 left-0 flex w-72 max-w-[85%] flex-col bg-slate-900 shadow-sm dark:bg-slate-800 transition-transform duration-200 ease-out",
           open ? "translate-x-0" : "-translate-x-full"
         )}
       >
@@ -274,9 +275,9 @@ export function MobileDrawer({
                 onClose();
               }}
             />
-            <div className="mx-3 mb-4 rounded-lg border border-white/10 bg-white/5 p-3">
+            <div className="mx-4 mb-4 rounded-xl border border-white/10 bg-white/5 p-4">
               {footer ?? (
-                <p className="text-[11px] leading-4 text-slate-400">{t("Compteur prépayé intelligent · Nord-Kivu.")}</p>
+                <p className="text-xs leading-4 text-slate-400">{t("Compteur prépayé intelligent · Nord-Kivu.")}</p>
               )}
             </div>
           </>
@@ -316,5 +317,5 @@ export function AppShellNav({
 
 /** Petit chevron réutilisé dans les en-têtes de section. */
 export function NavChevron() {
-  return <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />;
+  return <ChevronRight aria-hidden className="h-4 w-4" />;
 }

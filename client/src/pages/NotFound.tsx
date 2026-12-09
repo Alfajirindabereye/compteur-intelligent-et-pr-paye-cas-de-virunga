@@ -15,18 +15,18 @@ export default function NotFound() {
 
   return (
     <div className="min-h-screen w-full flex items-center justify-center bg-gradient-to-br from-slate-50 to-slate-100">
-      <Card className="w-full max-w-lg mx-4 shadow-lg border-0 bg-white/80 backdrop-blur-sm">
+      <Card className="w-full max-w-lg mx-4 shadow-sm border-0 bg-white/80 backdrop-blur-sm">
         <CardContent className="pt-8 pb-8 text-center">
           <div className="flex justify-center mb-6">
             <div className="relative">
               <div className="absolute inset-0 bg-muted rounded-full animate-pulse" />
-              <AlertCircle className="relative h-16 w-16 text-amber-500" />
+              <AlertCircle aria-hidden className="relative h-16 w-16" />
             </div>
           </div>
 
-          <h1 className="text-4xl font-bold text-slate-900 mb-2">404</h1>
+          <h1 className="text-2xl font-semibold text-slate-900 mb-2">404</h1>
 
-          <h2 className="text-xl font-semibold text-slate-700 mb-4">
+          <h2 className="text-lg font-semibold text-slate-700 mb-4">
             {t("Page introuvable")}
           </h2>
 
@@ -38,13 +38,13 @@ export default function NotFound() {
 
           <div
             id="not-found-button-group"
-            className="flex flex-col sm:flex-row gap-3 justify-center"
+            className="flex flex-col sm:flex-row gap-2 justify-center"
           >
             <Button
               onClick={handleGoHome}
-              className="bg-slate-600 hover:bg-slate-700 text-white px-6 py-2.5 rounded-lg transition-all duration-200 shadow-md hover:shadow-lg"
+              className="bg-slate-600 hover:bg-slate-700 text-white px-6 py-2 rounded-xl transition-all duration-200 shadow-sm hover:shadow-sm"
             >
-              <Home className="w-4 h-4 mr-2" />
+              <Home aria-hidden className="w-4 h-4 mr-2" />
               {t("Retour à l’accueil")}
             </Button>
           </div>

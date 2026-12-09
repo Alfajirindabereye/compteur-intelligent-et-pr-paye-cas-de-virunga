@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
+import { t } from "@/i18n";
 
 /** Carte de section du design system : même bordure, même rayon, même
  * hiérarchie typographique (sur-titre / titre / description) sur toutes les
@@ -39,27 +40,27 @@ export function SectionCard({
       )}
     >
       {hasHeader && (
-        <header className="flex flex-col gap-3 border-b border-border px-4 py-3.5 sm:flex-row sm:items-start sm:justify-between sm:px-5">
-          <div className="flex min-w-0 items-start gap-3">
+        <header className="flex flex-col gap-2 border-b border-border px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:px-6">
+          <div className="flex min-w-0 items-start gap-2">
             {icon && (
-              <span className="mt-0.5 shrink-0 text-muted-foreground">
+              <span className="mt-1 shrink-0 text-muted-foreground">
                 {icon}
               </span>
             )}
             <div className="min-w-0">
               {eyebrow && (
-                <p className="text-[10px] font-semibold uppercase tracking-[.16em] text-muted-foreground">
-                  {eyebrow}
+                <p className="text-xs font-semibold uppercase tracking-[.16em] text-muted-foreground">
+                  {typeof eyebrow === "string" ? t(eyebrow) : eyebrow}
                 </p>
               )}
               {title && (
-                <h2 className="mt-0.5 text-lg font-semibold tracking-tight">
+                <h2 className="mt-1 text-lg font-semibold tracking-tight">
                   {title}
                 </h2>
               )}
               {hint && (
                 <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                  {hint}
+                  {typeof hint === "string" ? t(hint) : hint}
                 </p>
               )}
             </div>
@@ -71,7 +72,7 @@ export function SectionCard({
           )}
         </header>
       )}
-      <div className={cn("px-4 py-4 sm:px-5", bodyClassName)}>{children}</div>
+      <div className={cn("px-4 py-4 sm:px-6", bodyClassName)}>{children}</div>
     </section>
   );
 }
@@ -104,26 +105,26 @@ export function KpiCard({
         className
       )}
     >
-      <div className="flex items-start justify-between gap-3">
-        <p className="truncate text-[10px] font-semibold uppercase tracking-[.14em] text-muted-foreground" title={label}>
+      <div className="flex items-start justify-between gap-2">
+        <p className="truncate text-xs font-semibold uppercase tracking-[.14em] text-muted-foreground" title={label}>
           {label}
         </p>
         {icon && (
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground transition-transform duration-200 group-hover:scale-105">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground transition-transform duration-200 group-hover:scale-105">
             {icon}
           </span>
         )}
       </div>
-      <p className="mt-3 text-2xl font-semibold tracking-tight tabular-nums">
+      <p className="mt-4 text-2xl font-semibold tracking-tight tabular-nums">
         {value}
         {unit && (
-          <span className="ml-1 text-sm font-medium text-muted-foreground">
+          <span className="ml-1 text-sm font-normal text-muted-foreground">
             {unit}
           </span>
         )}
       </p>
-      <p className="mt-1 text-[11px] leading-4 text-muted-foreground">{sub}</p>
-      {sparkline && <div className="mt-3 -mx-1">{sparkline}</div>}
+      <p className="mt-1 text-xs leading-4 text-muted-foreground">{sub}</p>
+      {sparkline && <div className="mt-4 -mx-1">{sparkline}</div>}
     </div>
   );
 }
