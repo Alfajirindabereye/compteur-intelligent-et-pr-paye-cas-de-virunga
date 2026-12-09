@@ -713,8 +713,9 @@ class PaymentInitiateView(APIView):
             logger.warning("Dépôt PawaPay %s refusé (HTTP %s, statut %r) %s", recharge.provider_reference, status_code,
                            deposit_status, payments.pawapay_failure(body))
             # Refusé d'emblée : la recharge ne doit pas rester indéfiniment en attente.
-            return self._fail(recharge, "Le dépôt n'a pas été accepté par PawaPay. Aucun paiement n'a été débité.",
-                              status.HTTP_502_BAD_GATEWAY)
+            detail = (payments.pawapay_failure_message(body, network) if isinstance(body, dict) and body.get("failureReason")
+                      else "Le dépôt n'a pas été accepté par PawaPay. Aucun paiement n'a été débité.")
+            return self._fail(recharge, detail, status.HTTP_502_BAD_GATEWAY)
         return Response({
             "provider": "pawapay", "deposit_id": recharge.provider_reference, "http_status": status_code,
             "status": deposit_status, "accepted": True, **_amount_fields(recharge),
@@ -917,6 +918,9 @@ class PawaPayDepositStatusView(APIView):
                 "customer_message": data.get("customerMessage", ""),
                 "provider_transaction_id": data.get("providerTransactionId", ""),
             })
+            if outcome == "FAILED":
+                logger.info("Dépôt PawaPay %s refusé : %s", deposit_id, payments.pawapay_failure(data))
+                result["detail"] = payments.pawapay_failure_message(data)
             if outcome == "MISMATCH":
                 result["failed"] = True
                 result["detail"] = "Le montant confirmé par PawaPay ne correspond pas à la recharge demandée. Aucun crédit n'a été ajouté ; contactez le support."

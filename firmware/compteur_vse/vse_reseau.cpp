@@ -126,6 +126,11 @@ void Network::begin() {
 #ifdef VSE_WOKWI
   Serial.println("[RESEAU] préparation du Wi-Fi (mode station)");
   WiFi.mode(WIFI_STA);
+  // Pas de veille du modem Wi-Fi : en veille, chaque réponse attend le prochain réveil de
+  // l'antenne (latence, et connexions qui tombent sur l'émulateur). Reconnexion automatique
+  // du pilote après une coupure, sans attendre la relance des 120 s.
+  WiFi.setSleep(false);
+  WiFi.setAutoReconnect(true);
   start_wifi();
   wifi_started_ms_ = last_report_ms_ = millis();
   configTime(0, 0, "pool.ntp.org", "time.google.com");
@@ -276,9 +281,23 @@ bool Network::open_connection() {
 }
 
 HttpResult Network::post(const char* path, const char* body, size_t length, const char* signature) {
+  if (release_) release_();  // le clavier et la mesure continuent pendant l'échange
+  // Connexion keep-alive réutilisée : le tunnel ou le serveur a pu la fermer pendant le
+  // silence sans que le compteur le sache. Sans réponse, on réessaie AUSSITÔT sur une
+  // connexion neuve, au lieu d'attendre l'envoi suivant (mesures en retard, « hors ligne »).
+  bool reused = server_client().connected();
+  HttpResult result = exchange(path, body, length, signature);
+  if (result.status == 0 && reused) {
+    Serial.println("[HTTP] connexion gardée ouverte devenue muette : nouvel essai sur une connexion neuve");
+    result = exchange(path, body, length, signature);
+  }
+  if (acquire_) acquire_();
+  return result;
+}
+
+HttpResult Network::exchange(const char* path, const char* body, size_t length, const char* signature) {
   HttpResult result = {0, response, 0};
   response[0] = '\0';
-  if (release_) release_();  // le clavier et la mesure continuent pendant l'échange
   Client& client = server_client();
   bool ok = open_connection();
   if (ok) {
@@ -372,7 +391,6 @@ HttpResult Network::post(const char* path, const char* body, size_t length, cons
     result.status = 0;
     client.stop();
   }
-  if (acquire_) acquire_();
   return result;
 }
 

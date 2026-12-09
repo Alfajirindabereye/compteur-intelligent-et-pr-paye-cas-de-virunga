@@ -162,6 +162,7 @@ async def sync_to_async_notify(meter):
 
 
 class HeartbeatSweepTests(SecurityBaseTest):
+    @patch("energy.services.HEARTBEAT_TIMEOUT", timedelta(seconds=120))  # défaut, quel que soit le .env
     def test_sweep_runs_at_most_once_per_interval_unless_forced(self):
         # Battement de cœur = dernière télémétrie reçue (last_seen_at), pas updated_at.
         Meter.objects.update(last_seen_at=timezone.now())

@@ -106,6 +106,43 @@ class MobileMoneyOutageTests(SecurityBaseTest):
         self.assertFalse(Recharge.objects.filter(meter=self.meter, status=Recharge.STATUS_PENDING).exists())
 
 
+class MobileMoneyRefusalTests(SecurityBaseTest):
+    """Signalement du 9 décembre 2026 : « le paiement mobile money refuse, je ne sais pas pourquoi ».
+
+    PawaPay répondait FAILED / PAYER_NOT_FOUND : en bac à sable, seuls ses numéros de test
+    aboutissent. Le motif est désormais expliqué à l'abonné, avec le numéro de test à utiliser.
+    """
+
+    def test_refusal_reason_is_explained_with_the_sandbox_test_number(self):
+        with patch.dict(os.environ, {"PAWAPAY_SANDBOX_TOKEN": "jeton-de-test", "PAWAPAY_ENV": "sandbox"}), \
+                patch("energy.payments._http_post_json", return_value=(200, {"status": "ACCEPTED"})):
+            response = self.client.post("/api/payments/initiate/", {
+                "provider": "pawapay", "amount": 5000, "currency": "CDF", "phone_number": "0993456789",
+                "network": "ORANGE_COD", "secret_code": TEST_PIN}, format="json")
+        self.assertEqual(response.status_code, 202, response.data)
+        deposit_id = response.data["deposit_id"]
+        failed = {"depositId": deposit_id, "status": "FAILED", "amount": "5000", "currency": "CDF",
+                  "payer": {"type": "MMO", "accountDetails": {"provider": "ORANGE_COD", "phoneNumber": "243993456789"}},
+                  "failureReason": {"failureCode": "PAYER_NOT_FOUND",
+                                    "failureMessage": "The customer does not have an account with the provider."}}
+        with patch.dict(os.environ, {"PAWAPAY_SANDBOX_TOKEN": "jeton-de-test", "PAWAPAY_ENV": "sandbox"}), \
+                patch("energy.payments._http_get_json", return_value=(200, {"status": "FOUND", "data": failed})):
+            status_response = self.client.get(f"/api/payments/pawapay/status/{deposit_id}/")
+        self.assertTrue(status_response.data["failed"])
+        self.assertIn("n'a pas de compte mobile money", status_response.data["detail"])
+        self.assertIn("243893456789", status_response.data["detail"])
+        self.assertIn("Aucun montant n'a été débité", status_response.data["detail"])
+        self.assertEqual(Recharge.objects.get(provider_reference=deposit_id).status, Recharge.STATUS_FAILED)
+
+    def test_production_message_has_no_test_number(self):
+        from .payments import pawapay_failure_message
+        body = {"failureReason": {"failureCode": "INSUFFICIENT_BALANCE"}}
+        with patch.dict(os.environ, {"PAWAPAY_ENV": "production"}):
+            message = pawapay_failure_message(body, "ORANGE_COD")
+        self.assertIn("Solde mobile money insuffisant", message)
+        self.assertNotIn("2438", message)
+
+
 class ChosenAmountTests(SecurityBaseTest):
     """Le montant choisi par l'abonné est exactement celui demandé au prestataire ET crédité.
 

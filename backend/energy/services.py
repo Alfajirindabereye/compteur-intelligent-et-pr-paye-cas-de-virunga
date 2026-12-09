@@ -1420,7 +1420,9 @@ def connected_devices(meter: Meter) -> list[dict]:
     chaque ligne ; aucune valeur n'est inventée — un compteur muet s'affiche
     « hors ligne » plutôt qu'avec un état supposé.
     """
-    last = (
+    # Fraîcheur = dernière RÉCEPTION (last_seen_at, comme le battement de cœur) : l'heure de
+    # mesure du compteur peut retarder (simulation Wokwi ralentie, envoi différé).
+    last = meter.last_seen_at or (
         meter.telemetry.order_by("-applied_at")
         .values_list("applied_at", flat=True)
         .first()

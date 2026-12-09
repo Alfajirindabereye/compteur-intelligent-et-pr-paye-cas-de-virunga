@@ -8,8 +8,11 @@
 //   + « charge supplémentaire » réglée au curseur (0 à 20 A, sous la tension du réseau).
 // Chaque appareil allumé ET alimenté éclaire sa LED (broches LED_*).
 //
-// Mesures réalistes, en temps réel (aucune accélération) : tension 220 V ± 1,5 V, facteur de
-// puissance 1 (P = U·I), index d'énergie intégré au fil du temps simulé, au wattheure près.
+// Mesures réalistes : tension 220 V ± 1,5 V, facteur de puissance 1 (P = U·I), index d'énergie
+// intégré au fil du temps simulé, au wattheure près.
+// Curseur « Accélération de la consommation (x) » (démonstration des alertes de crédit) : l'INDEX
+// d'énergie avance x fois plus vite ; la puissance et le courant affichés restent ceux des appareils
+// (P = U·I reste vrai, le serveur l'exige). x = 1 : temps réel, comme le vrai PZEM.
 #include "wokwi-api.h"
 
 #include <math.h>
@@ -29,6 +32,7 @@ typedef struct {
   pin_t switches[3];
   pin_t leds[3];
   uint32_t extra_amps;  // attribut du curseur « Charge supplémentaire (A) »
+  uint32_t speedup;     // attribut du curseur « Accélération de la consommation (x) »
   uint8_t request[8];
   uint8_t length;
   uint64_t last_byte_nanos;
@@ -76,7 +80,9 @@ static void on_tick(void* user_data) {
   uint64_t now = get_sim_nanos();
   double hours = (now - chip->last_tick_nanos) / 3.6e12;
   chip->last_tick_nanos = now;
-  chip->energy_wh += chip->power * hours;  // puissance de la période écoulée
+  float speedup = attr_read_float(chip->speedup);
+  if (speedup < 1.0f) speedup = 1.0f;
+  chip->energy_wh += chip->power * hours * speedup;  // puissance de la période écoulée (accélérée)
   measure(chip);
 }
 
@@ -157,6 +163,7 @@ void chip_init(void) {
     chip->leds[i] = pin_init(leds[i], OUTPUT_LOW);
   }
   chip->extra_amps = attr_init_float("charge_a", 0.0f);
+  chip->speedup = attr_init_float("acceleration", 1.0f);
   chip->last_tick_nanos = get_sim_nanos();
   const uart_config_t uart = {
       .tx = pin_init("TX", INPUT_PULLUP),
@@ -172,5 +179,6 @@ void chip_init(void) {
   };
   timer_start(timer_init(&timer), TICK_MICROS, true);
   measure(chip);
-  printf("PZEM-004T simulé prêt (ampoule 100 W, télévision 150 W, fer 2000 W, curseur 0-20 A)\n");
+  printf("PZEM-004T simulé prêt (ampoule 100 W, télévision 150 W, fer 2000 W, curseur 0-20 A, "
+         "consommation accélérée x%.0f)\n", attr_read_float(chip->speedup));
 }

@@ -34,6 +34,7 @@ class Network : public Transport {
 
  private:
   bool open_connection();
+  HttpResult exchange(const char* path, const char* body, size_t length, const char* signature);  // un essai
   bool connected_ = false;
   uint32_t last_attempt_ms_ = 0;
   uint32_t wifi_started_ms_ = 0;   // Wokwi : dernier WiFi.begin

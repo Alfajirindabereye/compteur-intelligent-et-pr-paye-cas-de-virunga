@@ -51,7 +51,12 @@
 #define STATE_SAVE_INTERVAL_MS 60000UL   // solde écrit en flash au plus une fois par minute (usure)
 #define JOURNAL_CAPACITY 15000UL         // mesures gardées sans réseau (≈ 62 h à 15 s ; 960 Ko)
 #define RAM_JOURNAL_CAPACITY 500UL       // secours sans flash : 500 mesures en RAM (32 Ko)
+#ifdef VSE_WOKWI
+// Wokwi : délai compté en temps SIMULÉ (≈ 8 % du réel) ; 10 s simulées ≈ 2 min réelles.
+#define HTTP_TIMEOUT_MS 10000UL
+#else
 #define HTTP_TIMEOUT_MS 30000UL          // GSM 2G : une réponse peut prendre plusieurs secondes
+#endif
 #define NETWORK_RETRY_MS 30000UL         // nouvelle tentative de connexion au réseau mobile
 
 // --- Modem ----------------------------------------------------------------------------------

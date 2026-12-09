@@ -286,6 +286,9 @@ void take_measure(bool tamper) {
     if (percent >= 0 && percent <= threshold && threshold < last_threshold) crossed = threshold;
   }
   if (crossed) last_threshold = crossed;
+#ifdef VSE_WOKWI
+  flush_requested = true;  // Wokwi : chaque mesure part aussitôt (simulation lente, pas d'attente en plus)
+#endif
   unlock_data();
   if (!measure.ok) hardware.flash_message("PZEM muet", "Verif. cablage", 3000);
   if (cut) {

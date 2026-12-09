@@ -31,6 +31,23 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
   (fins de ligne LF).
 
 ### Corrigé
+- Paiement mobile money refusé sans explication : le motif PawaPay est traduit pour l'abonné
+  (« pas de compte mobile money », « solde insuffisant », « non confirmé sur le téléphone »…).
+  En bac à sable, le message rappelle le numéro de test à utiliser : un vrai numéro y est
+  toujours refusé (`PAYER_NOT_FOUND`).
+- Wokwi « hors ligne » alors qu'il envoie : seuil réglable par `VIRUNGA_HEARTBEAT_TIMEOUT_SECONDS`
+  (360 s pour la démo, 120 s par défaut) ; la liste des appareils juge la fraîcheur sur la
+  dernière réception, comme le battement de cœur, et non sur l'heure du compteur.
+- Wokwi plus stable et moins en retard : Wi-Fi sans mise en veille, reconnexion automatique ;
+  une connexion keep-alive devenue muette est réessayée aussitôt sur une connexion neuve ;
+  délai de réponse de 10 s simulées (au lieu de 30, soit ≈ 6 min réelles) ; chaque mesure est
+  envoyée dès qu'elle est prise.
+
+### Ajouté (démo Wokwi)
+- Curseur « Accélération de la consommation (x) » sur la puce PZEM (1 à 3 600, ×60 par défaut) :
+  seul l'index d'énergie avance plus vite, pour montrer les alertes de crédit en quelques minutes.
+
+### Corrigé (suite)
 - Wokwi : plus de console muette après `[DEMARRAGE]`. Chaque étape est annoncée (chien de
   garde, création de la tâche réseau, `WiFi.begin`) ; l'attente du Wi-Fi affiche son état
   toutes les 10 s. `WiFi.begin` n'est appelé qu'une fois : une relance toutes les 30 s

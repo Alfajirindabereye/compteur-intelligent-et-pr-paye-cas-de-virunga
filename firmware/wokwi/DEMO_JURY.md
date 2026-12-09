@@ -5,9 +5,31 @@ protocole que le vrai boîtier. On achète une **toute petite recharge (500 FC =
 allume les grosses charges, et le jury voit en quelques minutes les alertes 15 / 10 / 5 / 3 / 1 %,
 la coupure à 0 kWh, puis le rétablissement après une nouvelle recharge.
 
-## Durées (temps réel, aucune accélération)
+## Accélérer la consommation (curseur de la puce PZEM)
 
-Tarif : 2 500 FC/kWh, donc 500 FC = **0,200 kWh**. Une mesure toutes les 5 secondes.
+Wokwi tourne à environ **8 % de la vitesse réelle** : 1 seconde simulée ≈ 12 secondes réelles.
+Pour voir les alertes sans attendre, cliquer sur la puce PZEM et régler **« Accélération de la
+consommation (x) »** (1 à 3 600 ; **×60 par défaut** dans `diagram.json`). Seul l'index d'énergie
+avance plus vite : la puissance affichée reste celle des appareils (P = U·I, exigé par le serveur).
+×1 = temps réel, comme le vrai PZEM.
+
+Durée réelle ≈ kWh × 3 600 000 ÷ (watts × x) × 12 secondes. Exemples :
+
+| Crédit | Charges | x | Coupure après (temps réel, environ) |
+|---|---|---|---|
+| 500 FC (0,2 kWh) | Ampoule + télévision (250 W) | 60 | 10 min |
+| 500 FC (0,2 kWh) | Fer seul (2 000 W) | 60 | 1 min 15 |
+| 20 kWh | Fer seul (2 000 W) | 3 600 | 2 min |
+| 20 kWh | Ampoule + télévision (250 W) | 3 600 | 17 min |
+
+Plus c'est rapide, plus les seuils proches tombent dans la même mesure : les alertes sont quand
+même toutes créées et envoyées, mais ensemble.
+
+## Durées (en temps simulé, accélération ×1)
+
+Tarif : 2 500 FC/kWh, donc 500 FC = **0,200 kWh**. Une mesure toutes les 5 secondes simulées,
+envoyée aussitôt. Diviser les durées par l'accélération choisie, puis multiplier par 12 environ
+pour le temps réel dans Wokwi.
 
 | Charges allumées | Puissance | 15 % | 10 % | 5 % | 3 % | 1 % | **Coupure** |
 |---|---|---|---|---|---|---|---|
@@ -58,7 +80,10 @@ Au-dessus de 5 000 W, l'alerte « Surconsommation » s'ajoute.
 5. Préparer le moyen de recharge :
    - **dans l'application** : bouton **500 FC**. Le paiement mobile money demande des clés PawaPay
      (bac à sable) dans `backend/.env` ; sans elles, l'application répond « paiement
-     indisponible » ;
+     indisponible ». **En bac à sable, seuls les numéros de test PawaPay sont acceptés** (un vrai
+     numéro est refusé : « pas de compte mobile money ») : Orange `243893456789`, Airtel
+     `243973456789`, Vodacom `243813456789`. Pour Vodacom, 500 FC minimum ;
+   - **par carte** (Flutterwave, mode test) : la page de paiement Flutterwave s'ouvre ;
    - **par code** (fonctionne toujours) : espace administrateur → code de recharge de **0,2 kWh**
      pour `VSF-DEMO-ALF-001`, ou espace revendeur (`KAHINDO`) → vente de **500 FC**. Préparer
      2 codes (un par recharge) ; chaque code ne sert qu'une fois.
@@ -95,6 +120,8 @@ Au-dessus de 5 000 W, l'alerte « Surconsommation » s'ajoute.
 | Symptôme | Cause probable |
 |---|---|
 | `--` en fin de 2e ligne (touche B : `Hors reseau`), rien dans l'application | Tunnel arrêté ou adresse changée (relancer `firmware_config` + `preparer_web.py`) |
+| Application « Hors ligne » alors que la console montre `[ENVOI] … acceptée(s)` | Envois trop espacés par la lenteur de Wokwi : `VIRUNGA_HEARTBEAT_TIMEOUT_SECONDS=360` dans `backend/.env` (6 min ; 120 s par défaut en production), puis redémarrer le backend |
+| Paiement mobile money refusé (« pas de compte mobile money ») | Bac à sable PawaPay : utiliser un numéro de test (voir « Avant le jury », étape 5) |
 | Application « Hors ligne » pendant que Wokwi tourne | Lire la console Wokwi : `[RESEAU] Wi-Fi … connecté`, puis `[ENVOI] … acceptée(s)` attendus. Sinon `[RESEAU] connexion … impossible : <raison TLS>` ou `[SERVEUR] HTTP <code> : <motif>` donnent la cause |
 | Console : `task_wdt: … IDLE0 (CPU 0) … reseau` puis `Rebooting...`, ou `esp_task_wdt_reset(…): task not found` en boucle | Ancien `sketch.ino` : le recopier (la version actuelle reconfigure le chien de garde dans Wokwi : 60 s, tâches IDLE non surveillées) |
 | `[TLS] négociation échouée` | La ligne suivante donne la raison (mbedTLS). Le compteur Wokwi alterne suites RSA (calcul léger) et suites par défaut ; `[TLS] négociation réussie en … s` attendu |

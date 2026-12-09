@@ -133,12 +133,21 @@ class OfflineDetectionTests(IotTestCase):
         self.meter.save()
         self.assertEqual([m.pk for m in check_heartbeats(force=True)], [self.meter.pk])
 
+    @patch("energy.services.HEARTBEAT_TIMEOUT", timedelta(seconds=120))  # défaut, quel que soit le .env
     def test_alert_sweep_detects_silence_without_any_traffic(self):
         Meter.objects.filter(pk=self.meter.pk).update(device_status="ONLINE", last_seen_at=timezone.now() - timedelta(minutes=5))
         out = StringIO()
         call_command("alert_sweep", stdout=out)
         self.assertIn(self.meter.meter_id, json.loads(out.getvalue())["meters_gone_offline"])
         self.assertTrue(Alert.objects.filter(meter=self.meter, kind="PERTE_COMMUNICATION").exists())
+
+    @patch("energy.services.HEARTBEAT_TIMEOUT", timedelta(seconds=360))
+    def test_demo_threshold_from_env_keeps_a_slow_meter_online(self):
+        # Démo Wokwi : VIRUNGA_HEARTBEAT_TIMEOUT_SECONDS=360, un envoi toutes les 3 à 4 min réelles.
+        Meter.objects.filter(pk=self.meter.pk).update(device_status="ONLINE", last_seen_at=timezone.now() - timedelta(minutes=4))
+        self.assertNotIn(self.meter.pk, [m.pk for m in check_heartbeats(force=True)])
+        Meter.objects.filter(pk=self.meter.pk).update(last_seen_at=timezone.now() - timedelta(minutes=7))
+        self.assertIn(self.meter.pk, [m.pk for m in check_heartbeats(force=True)])
 
     def test_return_online_closes_the_loss_alert(self):
         Meter.objects.filter(pk=self.meter.pk).update(device_status="ONLINE", last_seen_at=timezone.now() - timedelta(minutes=30))

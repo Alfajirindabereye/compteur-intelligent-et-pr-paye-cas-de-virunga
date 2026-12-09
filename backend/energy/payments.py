@@ -234,6 +234,47 @@ def pawapay_failure(body) -> str:
     return f"{reason.get('failureCode', '')} : {reason.get('failureMessage', '')}".strip(" :")
 
 
+# Motifs de refus PawaPay expliqués à l'abonné (failureReason.failureCode).
+PAWAPAY_FAILURE_MESSAGES = {
+    "PAYER_NOT_FOUND": "Ce numéro n'a pas de compte mobile money chez l'opérateur choisi.",
+    "PAYMENT_NOT_APPROVED": "Le paiement n'a pas été confirmé sur le téléphone (code PIN refusé ou délai dépassé).",
+    "INSUFFICIENT_BALANCE": "Solde mobile money insuffisant pour ce montant.",
+    "PAYER_LIMIT_REACHED": "Plafond de transactions mobile money atteint pour ce numéro.",
+    "WALLET_LIMIT_REACHED": "Plafond de transactions mobile money atteint pour ce numéro.",
+    "AMOUNT_OUT_OF_BOUNDS": "Montant hors des limites acceptées par l'opérateur.",
+    "INVALID_PHONE_NUMBER": "Numéro de téléphone mobile money invalide.",
+    "PROVIDER_TEMPORARILY_UNAVAILABLE": "L'opérateur mobile money est momentanément indisponible : réessayez plus tard.",
+}
+# Bac à sable PawaPay : seuls ses numéros de test aboutissent ; un vrai numéro y est refusé
+# (PAYER_NOT_FOUND). Numéros « paiement réussi » de la documentation PawaPay (test_numbers).
+PAWAPAY_SANDBOX_SUCCESS_NUMBERS = {
+    "AIRTEL_COD": "243973456789",
+    "ORANGE_COD": "243893456789",
+    "VODACOM_MPESA_COD": "243813456789",
+}
+
+
+def pawapay_sandbox() -> bool:
+    return not os.getenv("PAWAPAY_BASE_URL") and os.getenv("PAWAPAY_ENV", "sandbox") != "production"
+
+
+def pawapay_failure_message(body, network: str = "") -> str:
+    """Motif de refus lisible par l'abonné ; en bac à sable, rappelle le numéro de test à utiliser."""
+    reason = body.get("failureReason") if isinstance(body, dict) else None
+    code = str(reason.get("failureCode") or "") if isinstance(reason, dict) else ""
+    message = PAWAPAY_FAILURE_MESSAGES.get(code, "Paiement refusé par le réseau mobile money.")
+    if pawapay_sandbox():
+        if not network and isinstance(body, dict):
+            payer = body.get("payer") if isinstance(body.get("payer"), dict) else {}
+            details = payer.get("accountDetails") if isinstance(payer.get("accountDetails"), dict) else {}
+            network = str(details.get("provider") or "")
+        test_number = PAWAPAY_SANDBOX_SUCCESS_NUMBERS.get(network)
+        if test_number:
+            message += (f" Mode test PawaPay (sandbox) : seuls les numéros de test sont acceptés, "
+                        f"par exemple {test_number} pour {PAWAPAY_PROVIDER_LABELS[network]}.")
+    return f"{message} Aucun montant n'a été débité."
+
+
 def flutterwave_secret() -> str:
     return os.getenv("FLUTTERWAVE_SECRET_KEY", "")
 
