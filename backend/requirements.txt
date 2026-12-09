@@ -1,4 +1,4 @@
-Django==5.2.18
+Django==6.1.4
 djangorestframework==3.18.3
 whitenoise==6.9.0
 channels==4.2.0
