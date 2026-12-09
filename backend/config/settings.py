@@ -129,6 +129,13 @@ DEEPSEEK_BASE_URL = os.getenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com")
 # « deepseek-v4-flash-vision-exp » est un nom retiré (encore accepté, mais redirigé) : nom courant par défaut.
 DEEPSEEK_MODEL = os.getenv("DEEPSEEK_MODEL", "deepseek-flash")
 DEEPSEEK_TIMEOUT = float(os.getenv("DEEPSEEK_TIMEOUT", "30"))
+# Coût estimé affiché dans l'administration (US$ par million de tokens, à ajuster au tarif
+# DeepSeek en vigueur) et limite de questions par utilisateur et par jour (0 = sans limite).
+DEEPSEEK_PRICE_INPUT_USD_PER_M = os.getenv("DEEPSEEK_PRICE_INPUT_USD_PER_M", "0.28")
+DEEPSEEK_PRICE_OUTPUT_USD_PER_M = os.getenv("DEEPSEEK_PRICE_OUTPUT_USD_PER_M", "0.42")
+ASSISTANT_DAILY_LIMIT = int(os.getenv("ASSISTANT_DAILY_LIMIT", "100"))
+# Contact donné par l'assistant (« appelez … ») ; vide = « un agent ou votre revendeur agréé ».
+VSE_SUPPORT_CONTACT = os.getenv("VSE_SUPPORT_CONTACT", "")
 
 # --- Notifications e-mail : SMTP Gmail par défaut (mot de passe d'application Google) ---
 EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"

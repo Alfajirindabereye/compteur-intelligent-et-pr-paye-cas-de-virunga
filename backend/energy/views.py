@@ -14,12 +14,13 @@ from django.http import HttpResponse
 from django.core.cache import cache
 from django.utils import timezone
 from rest_framework import status, viewsets
+from rest_framework.exceptions import Throttled
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
-from . import payments
+from . import ai_usage, assistant, payments
 from .accounts import (
     ACCESS_TOKEN_TTL,
     LOGIN_FAILED_DETAIL,
@@ -90,15 +91,12 @@ from .services import (
     USD_PER_KWH,
     apply_recharge,
     backup_token_problem,
-    assistant_answer,
-    assistant_system_prompt,
     check_heartbeats,
     complete_pending_recharge,
     record_contact,
     record_keypad_tokens,
     connected_devices,
     credit_status,
-    deepseek_chat,
     detect_anomalies,
     energy_plan_states,
     energy_plan_status,
@@ -1097,7 +1095,12 @@ class ReceiptView(APIView):
 
 
 class AssistantView(APIView):
-    """Agent IA : DeepSeek (si configuré) sur les données réelles du compteur, sinon moteur de règles."""
+    """Assistant de l'abonné : fiches + outils en lecture seule (energy/assistant.py).
+
+    DeepSeek si la clé est configurée (hors tests), sinon le moteur local ; mode secours
+    signalé par « note ». Réponse : answer, engine (deepseek | rules), sources (titres des
+    fiches), actions (boutons proposés, jamais exécutés), refused, et parfois note.
+    """
 
     permission_classes = [IsSubscriber]
     throttle_classes = [ScopedRateThrottle]
@@ -1108,28 +1111,15 @@ class AssistantView(APIView):
         serializer.is_valid(raise_exception=True)
         question = serializer.validated_data["question"]
         meter = require_subscriber_meter(request)
-        # LLM DeepSeek : uniquement si une clé est configurée et hors mode test
-        # (les tests restent déterministes sur le moteur de règles).
-        if settings.DEEPSEEK_API_KEY and os.getenv("DJANGO_TESTING") != "true":
-            try:
-                answer = deepseek_chat(
-                    system_prompt=assistant_system_prompt(meter),
-                    user_question=question,
-                    api_key=settings.DEEPSEEK_API_KEY,
-                    base_url=settings.DEEPSEEK_BASE_URL,
-                    model=settings.DEEPSEEK_MODEL,
-                    timeout=settings.DEEPSEEK_TIMEOUT,
-                )
-                return Response({"answer": answer, "engine": "deepseek"})
-            except Exception:
-                # Repli honnête sur le moteur de règles ; le détail technique reste dans le journal.
-                logger.exception("Assistant DeepSeek indisponible : repli sur le moteur de règles")
-                return Response({
-                    "answer": assistant_answer(meter, question),
-                    "engine": "rules",
-                    "note": "L'assistant IA est momentanément indisponible : réponse du moteur de règles.",
-                })
-        return Response({"answer": assistant_answer(meter, question), "engine": "rules"})
+        wait = ai_usage.consume_daily_quota(f"abonne:{request.user.pk}")
+        if wait is not None:
+            raise Throttled(wait=wait, detail="Vous avez atteint le nombre de questions du jour. Réessayez demain.")
+        use_llm = bool(settings.DEEPSEEK_API_KEY) and os.getenv("DJANGO_TESTING") != "true"
+        result = assistant.answer(meter, question, use_llm=use_llm)
+        body = {key: result[key] for key in ("answer", "engine", "sources", "actions", "refused")}
+        if result.get("note"):
+            body["note"] = result["note"]
+        return Response(body)
 
 
 class AdminOverviewView(APIView):

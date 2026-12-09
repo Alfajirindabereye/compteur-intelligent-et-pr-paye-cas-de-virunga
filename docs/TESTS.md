@@ -60,12 +60,24 @@ regroupées ; la CI décide si elles sont fusionnables.
 | Catégorie | Modules | Ce qui est vérifié |
 | --- | --- | --- |
 | unitaires | `tests`, `tests_performance` | règles métier isolées : signatures, seuils de crédit, relais, séries de consommation, assistant, reçus ; agrégats identiques au calcul complet |
-| api | `tests_api`, `tests_subscriber`, `tests_reseller`, `tests_broadcast`, `tests_hardening`, `tests_admin_access` | chaque route : rôle exigé, validation, format des réponses et des erreurs, pagination ; accès administrateur discret (adresse réglable, messages neutres, noindex, robots.txt, inactivité) |
+| api | `tests_api`, `tests_subscriber`, `tests_reseller`, `tests_broadcast`, `tests_assistant`, `tests_hardening`, `tests_admin_access` | assistant (score d'évaluation, garde-fous, quota, DeepSeek simulé, mode secours) et IA de l'administration (lecture seule, brouillon jamais envoyé) ; chaque route : rôle exigé, validation, format des réponses et des erreurs, pagination ; accès administrateur discret (adresse réglable, messages neutres, noindex, robots.txt, inactivité) |
 | integration | `tests_payments`, `tests_payment_messages`, `tests_notifications`, `tests_database`, `tests_device_http` | parcours complets : paiement → vérification → crédit unique ; envois et accusés de livraison ; contraintes de base et sauvegarde / restauration |
 | appareils | `tests_iot`, `tests_store_forward`, `tests_device_http` | HMAC sur les octets exacts, rejeu, horloge, coupure GSM et renvoi par lots, accusés de crédit et de relais, hors ligne ; **simulateur réel contre un serveur HTTP réel** |
 | securite | `tests_security`, `tests_securite_acces` | code secret et verrouillage (noms inconnus compris), signature brute, WebSocket refusé sans jeton et limité à son compteur ; **chaque route `/api/` parcourue automatiquement** : refusée à un visiteur anonyme hors liste publique ; IDOR (l'abonné A n'atteint pas B, un revendeur ne voit que ses ventes) ; « Se souvenir de moi » (cookie de session ou 30 jours, HttpOnly, Lax, Secure en HTTPS) ; session neuve à la connexion, déconnexion réelle ; code oublié (usage unique, expiration) ; redirection du personnel décidée par le serveur ; `creer_demo` |
 | hebergement | `tests_deployment`, `tests_maintenance` | contrôle de santé Docker, Redis, `check --deploy`, version unique, migrations complètes et réversibles |
 | frontend | `client/**/*.test.tsx` | pages accueil, abonné, revendeur, administrateur ; validation des formulaires ; aucun bouton inactif |
+
+## Évaluation de l'assistant
+
+```bash
+.venv\Scripts\python manage.py eval_assistant             # moteur local (fiches + outils), sans réseau
+.venv\Scripts\python manage.py eval_assistant --details   # chaque question et sa réponse
+.venv\Scripts\python manage.py eval_assistant --moteur deepseek   # avec DEEPSEEK_API_KEY (payant, quelques centimes)
+```
+
+45 questions (`energy/assistant_eval.py`) : données du compteur, fiches, hors sujet, autre
+client, injections, demandes d'action. Un compteur d'essai est créé puis tout est annulé : la
+base n'est pas modifiée. Score avant le lot D : 28 / 45 ; après : 45 / 45 (moteur local et vrai DeepSeek).
 
 ## Couverture
 

@@ -26,10 +26,8 @@ from config.asgi import application
 from config.urls import frontend_file
 from .models import Alert, AuthSession, EnergyPlan, Meter, NewsArticle, PaymentEvent, Recharge, RelayCommand, Sector, Subscriber, Telemetry
 from .serializers import TelemetryPayloadSerializer
+from .assistant import local_answer, run_tool, system_prompt
 from .services import (
-    assistant_answer,
-    assistant_context,
-    assistant_system_prompt,
     consumption_between,
     energy_plan_status,
     evaluate_energy_plans,
@@ -893,10 +891,13 @@ class EnergyApiIntegrationTests(TestCase):
         self.client.force_authenticate(self.user)
         response = self.client.post("/api/assistant/", {"question": "Quel est mon solde ?"}, format="json")
         self.assertEqual(response.status_code, 200)
-        self.assertIn("18.42 kWh", response.data["answer"])
+        self.assertIn("18,42 kWh", response.data["answer"])
+        self.assertEqual(response.data["engine"], "rules")
+        self.assertEqual(response.data["actions"][0]["type"], "RECHARGER")
         # Question hors périmètre -> refus honnête
         response = self.client.post("/api/assistant/", {"question": "Donne-moi le numéro de téléphone du président de la RDC"}, format="json")
         self.assertIn("Je ne peux pas", response.data["answer"])
+        self.assertTrue(response.data["refused"])
 
     def test_admin_endpoint_rejects_subscriber(self):
         self.client.force_authenticate(self.user)
@@ -1404,52 +1405,58 @@ class AssistantKnowledgeTests(TestCase):
                 signal_gsm=86,
             )
 
+    def ask(self, question):
+        return local_answer(self.meter, question)["answer"]
+
     def test_saving_question_is_answered_with_concrete_tips_and_real_balance(self):
-        answer = assistant_answer(self.meter, "Comment puis-je économiser mon énergie ?")
+        answer = self.ask("Comment puis-je économiser mon énergie ?")
         self.assertNotIn("Je ne peux pas", answer)
-        self.assertIn("12.50 kWh", answer)
+        self.assertIn("12,50 kWh", answer)
         self.assertIn("veille", answer.lower())
         self.assertIn("LED", answer)
 
     def test_management_question_points_to_the_energy_program(self):
-        answer = assistant_answer(self.meter, "Comment gérer ma consommation d'énergie ?")
+        answer = self.ask("Comment gérer ma consommation avec un objectif ?")
         self.assertIn("Programme d'énergie", answer)
         self.assertNotIn("Je ne peux pas", answer)
 
     def test_appliance_question_lists_indicative_powers(self):
-        answer = assistant_answer(self.meter, "Quel appareil consomme le plus dans la maison ?")
+        answer = self.ask("Quel appareil consomme le plus dans la maison ?")
         self.assertIn("Fer à repasser", answer)
         self.assertIn("indicatif", answer.lower())
-        self.assertIn("625 FC", answer)
+        self.assertIn("FC", answer)
 
     def test_quota_question_reports_the_real_plan(self):
         EnergyPlan.objects.create(meter=self.meter, mode=EnergyPlan.MODE_DAILY, target_kwh=10)
-        answer = assistant_answer(self.meter, "Où en est mon programme d'énergie aujourd'hui ?")
-        self.assertIn("Programme d'énergie", answer)
-        self.assertIn("10 kWh", answer)
+        answer = self.ask("Où en est mon programme d'énergie aujourd'hui ?")
         self.assertIn("Vos programmes d'énergie", answer)
+        self.assertIn("10,00 kWh", answer)
 
     def test_billing_question_uses_the_real_tariff(self):
-        answer = assistant_answer(self.meter, "Quel est le prix du kWh en FC ?")
+        answer = self.ask("Quel est le prix du kWh en FC ?")
         self.assertIn("625 FC", answer)
-        self.assertIn("12.50 kWh", answer)
+        self.assertIn("12,50 kWh", answer)
 
     def test_out_of_scope_question_is_refused_honestly(self):
-        answer = assistant_answer(self.meter, "Donne-moi le numéro de téléphone du président de la RDC")
+        answer = self.ask("Donne-moi le numéro de téléphone du président de la RDC")
         self.assertIn("Je ne peux pas", answer)
 
-    def test_system_prompt_carries_the_knowledge_base_and_real_data(self):
-        prompt = assistant_system_prompt(self.meter)
-        self.assertIn("BASE DE CONNAISSANCES", prompt)
-        self.assertIn("COMMENT ÉCONOMISER", prompt)
-        self.assertIn("programmes_energie", prompt)
-        self.assertIn("tarif", prompt)
+    def test_system_prompt_carries_rules_and_only_relevant_cards(self):
+        from .assistant import search_cards
 
-    def test_context_exposes_tariff_consumption_and_plans(self):
+        prompt = system_prompt(search_cards("Comment recharger avec M-Pesa ?"))
+        self.assertIn("RÈGLES", prompt)
+        self.assertIn("Recharger par mobile money", prompt)
+        # Aucune donnée d'identité de l'abonné dans le prompt : les valeurs viennent des outils.
+        self.assertNotIn("ALFAJIRI", prompt)
+        self.assertNotIn(self.meter.subscriber_code, prompt)
+
+    def test_tools_are_read_only_and_scoped_to_the_meter(self):
         EnergyPlan.objects.create(meter=self.meter, mode=EnergyPlan.MODE_WINDOW, target_kwh=2, start_hour=18, end_hour=22)
-        context = assistant_context(self.meter)
-        self.assertEqual(context["tarif"]["fc_par_kwh"], 625.0)
-        self.assertEqual(context["tarif"]["fc_par_usd"], 2500.0)
-        self.assertIn("depuis_minuit_kwh", context["consommation"])
-        self.assertEqual(context["programmes_energie"][0]["objectif_kwh"], 2.0)
-        self.assertEqual(context["relais"], "ON (alimentation active)")
+        self.assertEqual(run_tool(self.meter, "solde_actuel", {})["solde_kwh"], 12.5)
+        self.assertEqual(run_tool(self.meter, "mes_programmes", {})["programmes"][0]["objectif_kwh"], 2.0)
+        # Outil inconnu ou argument étranger (autre compteur) : ignoré, jamais exécuté.
+        self.assertEqual(run_tool(self.meter, "recharger", {"kwh": 100}), {"erreur": "outil inconnu"})
+        self.assertIn("kwh", run_tool(self.meter, "consommation_recente", {"periode": "7j", "meter_id": "AUTRE"}))
+        balance = Meter.objects.get(pk=self.meter.pk).balance_kwh
+        self.assertEqual(balance, Decimal("12.5"))

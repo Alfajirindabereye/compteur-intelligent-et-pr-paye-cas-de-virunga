@@ -42,7 +42,7 @@ from energy.views import (
     TokenRefreshView,
 )
 
-from energy import openapi  # noqa: F401  (documentation OpenAPI des vues)
+from energy import admin_ai, openapi  # noqa: F401  (openapi : documentation des vues)
 from energy.delivery_webhooks import meta_whatsapp_webhook, twilio_status_webhook
 from energy.health import AdminNotificationLogView, HealthView
 from energy.broadcasts import (
@@ -132,6 +132,13 @@ urlpatterns = [
     path("api/notifications/test/", NotificationTestView.as_view(), name="notification-test"),
     path("api/budget/", BudgetView.as_view(), name="budget"),
     path("api/admin/overview/", AdminOverviewView.as_view(), name="admin-overview"),
+    # IA de l'administration : lecture seule, l'humain décide (energy/admin_ai.py).
+    path("api/admin/ia/a-verifier/", admin_ai.AdminAiReviewView.as_view(), name="admin-ai-review"),
+    path("api/admin/ia/prevision/", admin_ai.AdminAiForecastView.as_view(), name="admin-ai-forecast"),
+    path("api/admin/ia/resume/", admin_ai.AdminAiSummaryView.as_view(), name="admin-ai-summary"),
+    path("api/admin/ia/question/", admin_ai.AdminAiQuestionView.as_view(), name="admin-ai-question"),
+    path("api/admin/ia/brouillon/", admin_ai.AdminAiDraftView.as_view(), name="admin-ai-draft"),
+    path("api/admin/ia/usage/", admin_ai.AdminAiUsageView.as_view(), name="admin-ai-usage"),
     path("api/admin/broadcasts/", AdminBroadcastListView.as_view(), name="admin-broadcasts"),
     path("api/admin/broadcasts/<int:broadcast_id>/", AdminBroadcastDetailView.as_view(), name="admin-broadcast"),
     path("api/admin/broadcasts/<int:broadcast_id>/action/", AdminBroadcastActionView.as_view(), name="admin-broadcast-action"),

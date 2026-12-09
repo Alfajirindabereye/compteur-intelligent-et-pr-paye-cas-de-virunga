@@ -17,6 +17,7 @@ import { Label } from "@/components/ui/label";
 import {
   acknowledgeAlert,
   askDjangoAssistant,
+  type AssistantAction,
   clearSubscriberSession,
   downloadReceiptPdf,
   getBudget,
@@ -1909,10 +1910,30 @@ function AlertSeverityIcon({ severity }: { severity: string }) {
     return <CheckCircle2 aria-hidden className="h-4 w-4 text-success-ink" />;
   return <Info aria-hidden className="h-4 w-4 text-muted-foreground" />;
 }
-function AssistantPanel({ token }: { token?: string | null }) {
-  const [messages, setMessages] = useState<
-    { role: "user" | "assistant"; text: string }[]
-  >([]);
+// Page où l'abonné fait LUI-MÊME l'action proposée par l'assistant (bouton à cliquer).
+const ASSISTANT_ACTION_VIEW: Record<AssistantAction["type"], NavId> = {
+  RECHARGER: "recharges",
+  COUPER_COURANT: "dashboard",
+  RETABLIR_COURANT: "dashboard",
+  VOIR_ALERTES: "alertes",
+  VOIR_CONSOMMATION: "consommation",
+};
+type AssistantMessage = {
+  role: "user" | "assistant";
+  text: string;
+  actions?: AssistantAction[];
+  sources?: string[];
+  note?: string;
+};
+function AssistantPanel({
+  token,
+  onAction,
+}: {
+  token?: string | null;
+  /** Ouvre la page où l'abonné fait lui-même l'action proposée (jamais exécutée ici). */
+  onAction?: (action: AssistantAction["type"]) => void;
+}) {
+  const [messages, setMessages] = useState<AssistantMessage[]>([]);
   const [question, setQuestion] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -1933,7 +1954,13 @@ function AssistantPanel({ token }: { token?: string | null }) {
       const result = await askDjangoAssistant(trimmed, token);
       setMessages(prev => [
         ...prev,
-        { role: "assistant", text: result.answer },
+        {
+          role: "assistant",
+          text: result.answer,
+          actions: result.actions,
+          sources: result.sources,
+          note: result.note,
+        },
       ]);
     } catch (cause) {
       setError(
@@ -1970,24 +1997,26 @@ function AssistantPanel({ token }: { token?: string | null }) {
         <StatusBadge tone="info">{t("Contextuel")}</StatusBadge>
       </div>
       <p className="mt-1 text-xs text-muted-foreground">{t("Posez une question sur votre compteur, solde, consommation ou anomalies.")}</p>
+      {/* Suggestions : visibles tant qu'aucune question n'a été posée. */}
+      {messages.length === 0 && (
+        <div className="mt-4 flex flex-wrap gap-2">
+          {suggestions.map(s => (
+            <button
+              key={s}
+              type="button"
+              disabled={loading}
+              onClick={() => send(s)}
+              className="vse-chip min-h-9 rounded-full border border-border bg-card px-4 py-2 text-xs text-muted-foreground hover:text-foreground"
+            >
+              {t(s)}
+            </button>
+          ))}
+        </div>
+      )}
       <div
         ref={messagesRef}
         className={`mt-4 flex-col gap-2 overflow-y-auto rounded-xl border border-border bg-muted p-4 ${messages.length ? "flex max-h-56" : "hidden"}`}
       >
-        {messages.length === 0 && (
-          <div className="flex flex-1 flex-wrap items-center justify-center gap-2">
-            {suggestions.map(s => (
-              <button
-                key={s}
-                disabled={loading}
-                onClick={() => send(s)}
-                className="rounded-full border border-border bg-card px-4 py-2 text-xs text-muted-foreground hover:bg-muted"
-              >
-                {s}
-              </button>
-            ))}
-          </div>
-        )}
         {messages.map((m, i) => (
           <div
             key={i}
@@ -1997,9 +2026,36 @@ function AssistantPanel({ token }: { token?: string | null }) {
               className={`max-w-[85%] rounded-xl px-4 py-2 ${m.role === "user" ? "bg-brand-blue text-white" : "bg-card border border-border text-foreground"}`}
             >
               {m.role === "assistant" ? (
-                <div className="prose pred-sm max-w-none">
-                  <Streamdown>{m.text}</Streamdown>
-                </div>
+                <>
+                  <div className="prose pred-sm max-w-none">
+                    <Streamdown>{m.text}</Streamdown>
+                  </div>
+                  {m.note && (
+                    <p className="mt-2 flex items-start gap-1 text-xs text-muted-foreground">
+                      <Info aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />{t(m.note)}
+                    </p>
+                  )}
+                  {m.sources && m.sources.length > 0 && (
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      {t("Source :")} {m.sources.map(source => t(source)).join(", ")}
+                    </p>
+                  )}
+                  {onAction && m.actions && m.actions.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {m.actions.map(action => (
+                        <Button
+                          key={action.type}
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => onAction(action.type)}
+                        >
+                          {t(action.label)}<ArrowRight aria-hidden />
+                        </Button>
+                      ))}
+                    </div>
+                  )}
+                </>
               ) : (
                 <p className="whitespace-pre-wrap text-sm">{m.text}</p>
               )}
@@ -3097,7 +3153,10 @@ function Dashboard({
               />
             </div>
             <div id="panel-assistant" className={viewCls("assistant")}>
-              <AssistantPanel token={subscriber.accessToken} />
+              <AssistantPanel
+                token={subscriber.accessToken}
+                onAction={action => setView(ASSISTANT_ACTION_VIEW[action])}
+              />
             </div>
             <div
               id="panel-notifications"

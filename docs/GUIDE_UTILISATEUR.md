@@ -165,12 +165,24 @@ trouve à l'adresse réglée par `ADMIN_URL_PATH` (défaut `/gestion/`, voir
 | --- | --- |
 | Superviser compteurs, alertes, communications | `/admin`, tableau de bord |
 | Vérifier un revendeur (document, photo, GPS) puis approuver ou refuser | `/admin` → Revendeurs (les dossiers en attente sont en tête) |
+| Voir ce qu'il faut vérifier (capot ouvert, énergie sans crédit, crédit sans paiement, pic, compteur muet), le résumé du jour, la prévision sur 7 jours, poser une question chiffrée, préparer un brouillon de message, suivre le coût de l'IA | `/admin` → « Aide à la décision (IA, lecture seule) ». L'IA ne coupe rien et n'envoie rien : le brouillon se copie et s'envoie à la main. |
 | Publier un avis de coupure ou de maintenance | `/admin` → avis : saisir les faits, « Rédiger l'avis avec l'agent IA », relire, choisir le secteur, « Valider et publier » |
 | Suivre les envois e-mail / SMS / WhatsApp | back-office (`ADMIN_URL_PATH`) → Notification logs (lecture seule) |
 | Données de référence (secteurs, actualités, plans d'énergie) | back-office Django (`ADMIN_URL_PATH`, défaut `/gestion/`) |
 
 Le solde d'un compteur ne se modifie jamais à la main : toute énergie entre par une recharge
 tracée (paiement, revendeur ou token manuel).
+
+### L'assistant (abonné)
+
+Dans le tableau de bord, « Assistant IA » répond sur **votre** compteur : solde, consommation
+(aujourd'hui, 24 h, 7 jours), alertes, paiements, jours restants, facture, et sur les
+questions courantes (recharger par M-Pesa, Airtel Money, Orange Money ou carte, codes à 20
+chiffres, alertes, coupure, tarifs, panne). Il ne recharge, ne coupe et ne modifie rien : il
+propose un bouton (« Recharger », « Couper le courant »…) et c'est vous qui cliquez. Il refuse
+les sujets sans rapport avec l'énergie et ne parle jamais d'un autre client. Sans connexion au
+service en ligne, il répond depuis ses fiches avec la mention « Mode secours ». Limite : 100
+questions par jour.
 
 ## 4. Questions fréquentes
 

@@ -18,7 +18,7 @@ et sur le serveur, dans un fichier `.env` lisible par son seul propriétaire (`c
 | `PAWAPAY_API_TOKEN` | `backend/.env` | exploitant | ouverture de paiements | à la remise, tableau de bord PawaPay |
 | `FLUTTERWAVE_SECRET_KEY`, `FLW_SECRET_HASH` | `backend/.env` | exploitant | paiements, faux webhooks | à la remise, tableau de bord Flutterwave |
 | Twilio, Meta WhatsApp, mot de passe d'application Gmail | `backend/.env` | exploitant | envois au nom de la plateforme, frais | à la remise |
-| `DEEPSEEK_API_KEY` | `backend/.env` | exploitant | consommation facturée | à la remise |
+| `DEEPSEEK_API_KEY` | `backend/.env` | exploitant | consommation facturée (coût estimé du mois visible dans `/admin`, limite `ASSISTANT_DAILY_LIMIT` par personne) | à la remise |
 | Code secret d'un abonné ou d'un revendeur | base (haché PBKDF2) | la personne seule | accès à son espace | par la personne, en agence |
 
 Aucun de ces secrets ne figure dans le code ni dans l'historique Git : `.env` est ignoré,

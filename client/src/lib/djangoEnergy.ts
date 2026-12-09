@@ -1033,6 +1033,21 @@ export function useLocalNews() {
   return { data, error, isLoading };
 }
 
+/** Bouton proposé par l'assistant : il n'agit jamais lui-même, l'abonné clique. */
+export type AssistantAction = {
+  type: "RECHARGER" | "COUPER_COURANT" | "RETABLIR_COURANT" | "VOIR_ALERTES" | "VOIR_CONSOMMATION";
+  label: string;
+};
+export type AssistantReply = {
+  answer: string;
+  engine: "deepseek" | "rules";
+  sources?: string[];
+  actions?: AssistantAction[];
+  refused?: boolean;
+  /** Présent en mode secours (assistant en ligne indisponible). */
+  note?: string;
+};
+
 export async function askDjangoAssistant(
   question: string,
   accessToken?: string | null
@@ -1044,7 +1059,7 @@ export async function askDjangoAssistant(
     },
     body: JSON.stringify({ question }),
   });
-  return parseJson<{ answer: string }>(response);
+  return parseJson<AssistantReply>(response);
 }
 
 export async function initiatePayment(

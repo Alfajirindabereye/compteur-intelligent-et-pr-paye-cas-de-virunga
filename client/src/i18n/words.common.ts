@@ -342,5 +342,5 @@ export const WORDS_COMMON: Record<string, [string, string]> = {
   "Alertes ({n})": ["Alerts ({n})", "Arifa ({n})"],
   "Mon compte : {name}": ["My account: {name}", "Akaunti yangu: {name}"],
   "Mon compte": ["My account", "Akaunti yangu"],
-  "Session fermÃ©e aprÃ¨s 30 minutes d'inactivitÃ©. Reconnectez-vous.": ["Session closed after 30 minutes of inactivity. Please sign in again.", "Kikao kimefungwa baada ya dakika 30 bila shughuli. Ingia tena."],
+  "Session fermée après 30 minutes d'inactivité. Reconnectez-vous.": ["Session closed after 30 minutes of inactivity. Please sign in again.", "Kikao kimefungwa baada ya dakika 30 bila shughuli. Ingia tena."],
 };

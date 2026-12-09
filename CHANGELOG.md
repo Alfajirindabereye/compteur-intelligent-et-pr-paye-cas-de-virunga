@@ -81,6 +81,31 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
 - Paiement mobile money : le chronomètre « Réf. … · 0:00 » pouvait afficher « -1:-14 » juste
   après l'envoi de la demande.
 
+### Ajouté (assistant et IA de l'administration — lot D)
+- **Assistant abonné réécrit** (`energy/assistant.py`) : 14 fiches courtes en français
+  (recharge mobile money et carte, codes à 20 chiffres, alertes 15/10/5/3/1 %, coupure, tarifs
+  en FC, hors ligne, pannes, code oublié…) et 8 outils en **lecture seule** limités au compteur
+  connecté (solde, consommation 24 h / 7 j, alertes, paiements, jours restants, facture…).
+  Garde-fous avant tout appel au modèle : injections, autre client, hors sujet ; une demande
+  d'action renvoie un bouton, jamais l'action. Réponses courtes, vouvoiement, sans emoji.
+  Mode secours sans clé ou sans Internet. `/api/assistant/` ajoute `sources`, `actions`,
+  `refused` et `note` (champs en plus, `answer` et `engine` inchangés).
+- **Évaluation** : `manage.py eval_assistant` (45 questions, pièges compris) — 28 / 45 avant,
+  45 / 45 après (moteur local et vrai DeepSeek).
+- **IA de l'administration** (`energy/admin_ai.py`, `/api/admin/ia/*`, panneau « Aide à la
+  décision » dans `/admin`) : liste « à vérifier » triée par gravité avec la raison, résumé du
+  jour, prévision 7 jours (régression linéaire ou moyenne, sans dépendance), questions
+  chiffrées traduites en requêtes prévues (jamais de SQL libre), brouillons de message jamais
+  envoyés.
+- **Sécurité de l'IA** : clé seulement dans `.env`, limite par personne et par jour
+  (`ASSISTANT_DAILY_LIMIT`), journal `AiUsage` sans donnée personnelle (migration 0028), coût
+  estimé du mois affiché dans `/admin`.
+
+### Corrigé (lot D)
+- Les suggestions de l'assistant ne s'affichaient jamais (elles étaient dans un bloc masqué).
+- Dictionnaires de traduction : 38 lignes aux accents abîmés (« dÃ©fini ») réparées, 5 doublons
+  retirés.
+
 ### Ajouté
 - **Alertes Telegram gratuites** : 4ᵉ canal (Bot API officielle, aucun coût par message). L'abonné
   relie sa discussion par le bouton « Relier Telegram » (lien signé) ; `manage.py telegram_bot`

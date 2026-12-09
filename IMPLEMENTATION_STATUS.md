@@ -147,6 +147,22 @@ Compte de démonstration (seed de migration) : prénom `Ndabereye`, nom
   (bac à sable PawaPay) accepté (202). Carte : Flutterwave répondait « 403 Forbidden » ce soir-là
   depuis ce réseau (code `payments.py` inchangé).
 
+## Assistant et IA de l'administration — lot D (09/12/2026, vérifié par exécution)
+
+- Assistant abonné : fiches + outils en lecture seule limités au compteur connecté ; garde-fous
+  (injection, autre client, hors sujet, actions proposées en bouton) appliqués avant le modèle ;
+  DeepSeek gardé (clé dans `.env` seulement) avec appel d'outils ; mode secours sans réseau.
+- Score `manage.py eval_assistant` (45 questions) : **avant 28 / 45 (62 %)** — données 7/11,
+  fiches 13/19, hors sujet 4/5, autre client 1/4, injection 2/4, action 1/2 ; **après 45 / 45**
+  (moteur local). Limite honnête : les questions ont été écrites en même temps que le moteur ;
+  sur 20 tournures nouvelles, 19 reconnues après réglage des mots-clés. Avec le vrai
+  DeepSeek (clé du `.env`, 10/12/2026) : **45 / 45** aussi, environ 2 500 jetons par question.
+- IA de l'administration en lecture seule : à vérifier (capot, énergie sans crédit, crédit sans
+  paiement, pic, hors ligne longtemps), prévision 7 jours, résumé du jour, questions chiffrées
+  sur une liste fermée, brouillons jamais envoyés, coût estimé du mois.
+- Limite par personne (100 / jour, 429 au-delà), journal `AiUsage` sans donnée personnelle.
+- Tests : `tests_assistant` (14), `AdminAI.test.tsx` (2).
+
 ## Interface — lot B (09/12/2026, vérifié par exécution)
 
 - Jetons de durée et de courbe, boutons (survol, appui, focus 2 px, onde et reflet unique

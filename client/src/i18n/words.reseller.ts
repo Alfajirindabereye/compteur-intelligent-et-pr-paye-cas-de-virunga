@@ -194,8 +194,8 @@ export const WORDS_RESELLER: Record<string, [string, string]> = {
   "Dossier vérifié par Virunga": ["File verified by Virunga", "Faili limethibitishwa na Virunga"],
   "{n} sur {total}": ["{n} of {total}", "{n} kati ya {total}"],
   "Voir les ventes plus anciennes": ["Show older sales", "Onyesha mauzo ya zamani"],
-  "depuis l'agrÃ©ment": ["since approval", "tangu kuidhinishwa"],
+  "depuis l'agrément": ["since approval", "tangu kuidhinishwa"],
   "Montant minimum : 500 FC.": ["Minimum amount: 500 FC.", "Kiasi cha chini: 500 FC."],
-  "1 kWh = {r} FC Â· le token est signÃ© par Virunga Smart Energy.": ["1 kWh = {r} FC Â· the token is signed by Virunga Smart Energy.", "1 kWh = {r} FC Â· tokeni imesainiwa na Virunga Smart Energy."],
-  "Token Ã©mis : {k}": ["Token issued: {k}", "Tokeni imetolewa: {k}"],
+  "1 kWh = {r} FC · le token est signé par Virunga Smart Energy.": ["1 kWh = {r} FC · the token is signed by Virunga Smart Energy.", "1 kWh = {r} FC · tokeni imesainiwa na Virunga Smart Energy."],
+  "Token émis : {k}": ["Token issued: {k}", "Tokeni imetolewa: {k}"],
 };

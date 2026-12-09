@@ -17,6 +17,7 @@ import { Link, useLocation } from "wouter";
 import { useNoIndex } from "@/pages/Connexion";
 import { AlertTriangle, ArrowLeft, BellRing, Cpu, Gauge, LogOut, RadioTower, ShieldAlert } from "lucide-react";
 import { t } from "@/i18n";
+import { AdminAI } from "@/components/vse/AdminAI";
 import { AdminBroadcasts } from "@/components/vse/AdminBroadcasts";
 import { AdminNotifications } from "@/components/vse/AdminNotifications";
 import { AdminResellers } from "@/components/vse/AdminResellers";
@@ -319,6 +320,7 @@ export default function Admin() {
             ))}
           </CardContent>
         </Card>
+        <AdminAI token={token} />
         <AdminBroadcasts token={token} />
         <AdminResellers token={token} />
         <AdminNotifications token={token} />
