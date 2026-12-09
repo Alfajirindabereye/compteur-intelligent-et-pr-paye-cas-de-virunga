@@ -45,6 +45,15 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
   `robots.txt` et `sitemap.xml` limités aux pages publiques, déconnexion après 30 minutes
   d'inactivité (back-office et `/admin`).
 
+### Consommation (démonstration Wokwi)
+- Puce PZEM : curseur « Profil » (Réel, Lent 0,5 kWh/min, **Démo 1 kWh/min par défaut**,
+  Rapide 2 kWh/min) au lieu de « Accélération ×600 », qui vidait 32 kWh en moins de 2 minutes
+  avec le fer. Le débit ne dépend plus des appareils ni du curseur 0–20 A ; au plus 0,25 kWh
+  par mesure ; seule l'énergie est accélérée (P ≤ U·I).
+- Alertes de crédit : **une seule par mesure**, la plus grave ; les seuils franchis en même
+  temps sont considérés comme traités. La coupure part toujours tout de suite.
+- Tableau de bord : le solde glisse vers la nouvelle valeur (600 ms), jauge synchronisée.
+
 ### Interface (micro-interactions)
 - Bouton « Espace revendeur » en haut de l'accueil (en-tête et menu mobile) ; dans la carte
   « Choisissez votre espace », il remplace le doublon « Se connecter à mon compteur ».

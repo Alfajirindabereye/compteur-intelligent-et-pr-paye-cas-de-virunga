@@ -147,6 +147,19 @@ Compte de démonstration (seed de migration) : prénom `Ndabereye`, nom
   (bac à sable PawaPay) accepté (202). Carte : Flutterwave répondait « 403 Forbidden » ce soir-là
   depuis ce réseau (code `payments.py` inchangé).
 
+## Consommation progressive — lot A (09/12/2026, vérifié par exécution)
+
+- Puce PZEM Wokwi : curseur « Profil » (0 Réel, 1 Lent 0,5 kWh/min, 2 Démo 1 kWh/min par
+  défaut, 3 Rapide 2 kWh/min) à la place de l'accélération ×600. Facteur = débit × 60 / P (kW),
+  plafonné à ×600 ; au plus 0,25 kWh entre deux lectures ; P = 0 : l'index ne bouge pas.
+  Puissance, tension et courant restent réels (P ≤ U·I). Test natif : 47 vérifications
+  (débit par profil avec 100 W, 2 250 W et curseur à 20 A ; pas de 0,25 kWh en Rapide).
+- Serveur : au plus une alerte de crédit par mesure (la plus grave) ; les seuils au-dessus
+  sont traités ; à 0 kWh, seule « Solde épuisé » part, tout de suite. Test dédié.
+- Application : le solde glisse vers la nouvelle valeur en 600 ms (2 décimales, valeur exacte
+  pour les lecteurs d'écran), jauge en 600 ms ; rien d'animé si « moins d'animations ».
+- LCD : solde déjà à 3 décimales (`Solde%8.3fkWh`).
+
 ## Audit de mise en production (05/12/2026)
 
 Répétition sur une copie de la version 1.3.0, avec PostgreSQL 18 neuf, `DEBUG` désactivé, HTTPS

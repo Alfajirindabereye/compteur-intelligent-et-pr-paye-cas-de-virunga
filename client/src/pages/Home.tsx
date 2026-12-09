@@ -936,6 +936,9 @@ function MeterStatusHero({
   // Rétablir est impossible tant que le crédit est épuisé : seul « Recharger » a un sens.
   const restoreBlocked = relayReason === "SOLDE_EPUISE" || (!wantOn && balanceKwh <= 0);
   const percent = Math.max(0, Math.min(100, creditPercent));
+  // Le solde glisse vers la nouvelle mesure en 600 ms (pas de saut d'un chiffre à l'autre) ;
+  // les lecteurs d'écran et le réglage « moins d'animations » reçoivent la valeur exacte.
+  const [shownBalance] = useTweened([balanceKwh], 600);
   // Barre de crédit : bleu ; orange (avertissement) quand le crédit est bas.
   const creditLow = percent <= 15 || low;
   const barTone = creditLow ? "bg-warning" : "bg-brand-blue";
@@ -962,7 +965,8 @@ function MeterStatusHero({
         <div className="min-w-0">
           <h2 className="text-sm font-semibold text-muted-foreground">{t("Solde disponible")}</h2>
           <p className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-semibold tabular-nums">{formatNumber(balanceKwh)}</span>
+            <span className="text-2xl font-semibold tabular-nums" aria-hidden>{formatNumber(shownBalance)}</span>
+            <span className="sr-only">{formatNumber(balanceKwh)}</span>
             <span className="text-lg font-semibold text-muted-foreground">kWh</span>
           </p>
           <p className="mt-1 text-sm tabular-nums text-muted-foreground">
@@ -977,7 +981,7 @@ function MeterStatusHero({
               <span className="font-semibold tabular-nums text-foreground">{percent} %</span>
             </div>
             <div className="mt-2 h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-label={t("Niveau de crédit")}>
-              <div className={`h-full rounded-full ${barTone} transition-[width] duration-700 ease-out`} style={{ width: `${percent}%` }} />
+              <div className={`h-full rounded-full ${barTone} transition-[width] duration-[600ms] ease-out motion-reduce:transition-none`} style={{ width: `${percent}%` }} />
             </div>
             <p className="mt-2 text-xs text-muted-foreground">{autonomyText}</p>
           </div>

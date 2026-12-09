@@ -411,6 +411,34 @@ class EnergyApiIntegrationTests(TestCase):
         self.assertEqual(dashboard["credit"]["thresholds"], [15, 10, 5, 3, 1])
         self.assertAlmostEqual(dashboard["credit"]["percent"], 11.9, places=1)
 
+    def test_one_credit_alert_per_measure_the_most_severe_only(self):
+        from .services import apply_recharge
+
+        def kinds():
+            return sorted(Alert.objects.filter(meter=self.meter, kind__startswith="CREDIT_SEUIL_").values_list("kind", flat=True))
+
+        self.ingest(make_payload(balance_kwh=20.0))           # plein du cycle : 100 %
+        # Une seule mesure franchit 15, 10 et 5 % (forte charge) : seule l'alerte 5 % part.
+        response = self.ingest(make_payload(balance_kwh=0.9))  # 4,5 %
+        self.assertEqual(response.status_code, 202)
+        self.assertEqual(kinds(), ["CREDIT_SEUIL_5"])
+        # Mesures suivantes : jamais de « 15 % » ni de « 10 % » en retard.
+        self.ingest(make_payload(balance_kwh=0.85))
+        self.assertEqual(kinds(), ["CREDIT_SEUIL_5"])
+        self.ingest(make_payload(balance_kwh=0.5))            # 2,5 % -> seuil 3, à la mesure d'après
+        self.assertEqual(kinds(), ["CREDIT_SEUIL_3", "CREDIT_SEUIL_5"])
+        # Solde épuisé : l'alerte de coupure part tout de suite, sans « 1 % » en plus.
+        self.ingest(make_payload(balance_kwh=0.0, relay_status=False))
+        self.assertEqual(kinds(), ["CREDIT_SEUIL_3", "CREDIT_SEUIL_5"])
+        self.assertTrue(Alert.objects.filter(meter=self.meter, kind="SOLDE_EPUISE").exists())
+
+        # Nouveau cycle : les seuils se réarment, toujours une alerte à la fois.
+        recharge = apply_recharge(self.meter, "SAISIE_MANUELLE", 10, timezone.now())
+        self.ingest(make_payload(balance_kwh=10.0, credit_acks=[recharge.id]))
+        self.ingest(make_payload(balance_kwh=0.9))            # 9 % : 15 et 10 franchis -> seule 10 %
+        self.assertEqual(kinds().count("CREDIT_SEUIL_10"), 1)
+        self.assertEqual(kinds().count("CREDIT_SEUIL_15"), 0)
+
     def test_credit_alert_is_pushed_by_email_sms_and_whatsapp(self):
         from django.core import mail
         from django.test import override_settings

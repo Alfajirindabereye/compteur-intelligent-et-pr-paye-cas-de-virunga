@@ -441,16 +441,22 @@ def detect_anomalies(meter: Meter, data: dict | None = None) -> list[Alert]:
     if meter.balance_kwh <= LOW_BALANCE_KWH:
         add("SOLDE_BAS", "WARNING", f"Solde bas : {meter.balance_kwh} kWh restants.")
 
-    # Alertes dégressives 15 / 10 / 5 / 3 / 1 % : une par seuil et par cycle de recharge.
-    # Chaque seuil franchi a la sienne, même si une seule mesure en franchit plusieurs (forte
-    # charge : fer à repasser, cuisinière) : l'abonné voit la descente 15 → 10 → 5 → 3 → 1 %.
+    # Alertes dégressives 15 / 10 / 5 / 3 / 1 % : au plus UNE par mesure et par cycle de recharge.
+    # Si une mesure franchit plusieurs seuils d'un coup (forte charge), seule la plus grave part ;
+    # les seuils au-dessus sont alors traités : jamais de « 15 % » en retard après un « 5 % ».
+    # Solde épuisé : seule l'alerte de coupure (SOLDE_EPUISE, ci-dessous) part, immédiatement.
     credit = credit_status(meter)
-    already_sent = set(meter.alerts.filter(kind__startswith="CREDIT_SEUIL_", created_at__gte=credit["since"])
-                       .values_list("kind", flat=True))
-    for threshold in credit["crossed"]:
+    sent_thresholds = [
+        int(kind.removeprefix("CREDIT_SEUIL_"))
+        for kind in meter.alerts.filter(kind__startswith="CREDIT_SEUIL_", created_at__gte=credit["since"])
+        .values_list("kind", flat=True)
+        if kind.removeprefix("CREDIT_SEUIL_").isdigit()
+    ]
+    lowest_sent = min(sent_thresholds) if sent_thresholds else None
+    pending = [threshold for threshold in credit["crossed"] if lowest_sent is None or threshold < lowest_sent]
+    if pending and meter.balance_kwh > 0:
+        threshold = min(pending)  # la plus grave
         kind = f"CREDIT_SEUIL_{threshold}"
-        if kind in already_sent:
-            continue
         severity = "CRITICAL" if threshold <= 5 else "WARNING"
         created.append(Alert.objects.create(
             meter=meter, kind=kind, severity=severity,

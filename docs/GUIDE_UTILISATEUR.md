@@ -96,7 +96,8 @@ double. L'historique des recharges affiche le montant payé, en FC ou en US$.
 
 Une alerte part (tableau de bord, WhatsApp, e-mail selon vos choix) quand le crédit descend
 à **15 %, 10 %, 5 %, 3 % puis 1 %** de la dernière recharge, si le compteur ne communique
-plus, ou en cas de consommation anormale. Le courant est coupé automatiquement à 0 kWh et
+plus, ou en cas de consommation anormale. Une seule alerte de crédit part par mesure : si le
+crédit chute de plusieurs seuils d'un coup, vous recevez seulement la plus importante. Le courant est coupé automatiquement à 0 kWh et
 rétabli après la recharge suivante.
 
 **Telegram (gratuit)** : dans Paramètres, touchez « Relier Telegram (gratuit) », puis

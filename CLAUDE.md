@@ -75,7 +75,7 @@ Key domain invariants (see README "Fonctionnement"):
 - **Identity**: `manage.py provision_meter_key --meter <id>` gives a meter its own HMAC key (shared key then refused for it); deploy warning `energy.W001` lists real meters still on the shared key.
 - **Relay**: it opens at 0 kWh. Otherwise it follows the subscriber's last command (superseded and expired commands do not count), and an isolation request persists until the subscriber restores it.
 - **Payments** (PawaPay mobile money: Airtel, Orange, Vodacom M-Pesa, v2 deposits use `customerMessage`; Flutterwave card, since PawaPay has no cards): a recharge stays pending until server-to-server confirmation matches status, reference, amount and currency (`payment_covers_recharge`).
-- **Credit alerts** `CREDIT_SEUIL_<n>` fire at 15/10/5/3/1 % of the last peak balance, once per threshold per recharge cycle. They are triggered on telemetry and by the `alert_sweep` safety net.
+- **Credit alerts** `CREDIT_SEUIL_<n>` fire at 15/10/5/3/1 % of the last peak balance, once per threshold per recharge cycle and at most one per reading (the most severe; thresholds above it count as handled; at 0 kWh only `SOLDE_EPUISE`). They are triggered on telemetry and by the `alert_sweep` safety net.
 - Demo data is flagged `is_demo=True`, and the dashboard snapshot shows `mode: "DEMO"`.
 
 Frontend (`client/src/`, React 19 + wouter + Tailwind 4 + shadcn/radix in `components/ui`):
