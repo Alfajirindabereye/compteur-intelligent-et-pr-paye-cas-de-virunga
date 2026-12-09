@@ -9,7 +9,7 @@ COPY . .
 RUN pnpm exec vite build
 
 # --- Étape 2 : image d'exécution (Django + Daphne, sans Node) ---------------
-FROM python:3.12-slim AS runtime
+FROM python:3.13-slim AS runtime
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     DJANGO_SETTINGS_MODULE=config.settings \
