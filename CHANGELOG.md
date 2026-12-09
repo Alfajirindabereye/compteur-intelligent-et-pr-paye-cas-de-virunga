@@ -43,6 +43,12 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
   délai de réponse de 10 s simulées (au lieu de 30, soit ≈ 6 min réelles) ; chaque mesure est
   envoyée dès qu'elle est prise.
 
+### Ajouté (notifications)
+- `manage.py send_test_notification --meter <compteur>` : alerte de crédit d'essai envoyée aux
+  contacts de l'abonné par le chemin réel des alertes (préférences comprises), numéros masqués
+  dans la console, cause expliquée pour chaque canal (non configuré, sans contact, erreur
+  du prestataire).
+
 ### Ajouté (démo Wokwi)
 - Curseur « Accélération de la consommation (x) » sur la puce PZEM (1 à 3 600, ×60 par défaut) :
   seul l'index d'énergie avance plus vite, pour montrer les alertes de crédit en quelques minutes.

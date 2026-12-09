@@ -90,6 +90,42 @@ class NotificationDeliveryTests(TestCase):
         self.assertTrue(mail.outbox[0].extra_headers["Message-ID"].startswith("<"))
 
 
+class TestAlertCommandTests(TestCase):
+    """`send_test_notification --meter` : alerte d'essai par le chemin réel, numéros masqués."""
+
+    def setUp(self):
+        sector = Sector.objects.create(name="Himbi", territory="Goma")
+        self.meter = Meter.objects.create(meter_id="VSF-NOTIF-2", sector=sector, subscriber_phone="0993456789",
+                                          subscriber_email="", balance_kwh=Decimal("3"))
+
+    def run_command(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+        out = StringIO()
+        call_command("send_test_notification", "--meter", "VSF-NOTIF-2", stdout=out)
+        return out.getvalue()
+
+    def test_sandbox_whatsapp_alert_goes_to_the_subscriber_number(self):
+        with patch.dict(os.environ, TWILIO, clear=False), \
+                patch.object(notifications, "_post", return_value=(201, {"sid": "SM1"})) as post:
+            output = self.run_command()
+        sent = [form(call) for call in post.call_args_list]
+        whatsapp = [fields for fields in sent if fields["To"].startswith("whatsapp:")]
+        self.assertEqual(whatsapp[0]["To"], "whatsapp:+243993456789")
+        self.assertEqual(whatsapp[0]["From"], "whatsapp:+14155238886")
+        self.assertIn("crédit est descendu à 10 %", whatsapp[0]["Body"])
+        self.assertIn("whatsapp", output)
+        self.assertIn("…6789", output)
+        self.assertNotIn("993456789", output)  # numéro complet jamais affiché
+
+    def test_unconfigured_channels_are_reported(self):
+        with patch.dict(os.environ, NO_PROVIDER, clear=False), \
+                override_settings(EMAIL_HOST_USER="", EMAIL_HOST_PASSWORD=""):
+            output = self.run_command()
+        self.assertEqual(output.count("non configuré"), 3)
+
+
 class ResellerNotificationTests(TestCase):
     def test_reseller_is_notified_of_the_admin_decision(self):
         reseller = Reseller.objects.get(is_demo=True)
