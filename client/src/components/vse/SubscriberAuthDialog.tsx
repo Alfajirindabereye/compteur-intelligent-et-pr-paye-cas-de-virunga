@@ -532,7 +532,7 @@ export function SubscriberAuthDialog({
                     />
                     <RememberCheckbox id={`${uid}-remember`} checked={remember} onChange={setRemember} />
                     <p className="rounded-xl bg-muted/50 p-4 text-xs leading-5 text-muted-foreground">
-                      {t("Notez ce code : avec votre nom et votre prénom, il vous ouvre votre espace et valide vos achats.")}
+                      {t("Notez ce code : avec votre nom et votre prénom, il vous ouvre votre espace et valide vos recharges.")}
                     </p>
                   </fieldset>
                 )}

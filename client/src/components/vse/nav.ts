@@ -120,7 +120,7 @@ export const NAV_ITEMS: NavItem[] = [
   {
     id: "recharges",
     label: "Recharges",
-    hint: "Achat de crédit par mobile money ou carte, et token revendeur.",
+    hint: "Recharger par mobile money, carte ou code de recharge.",
     icon: Zap,
     blocks: ["recharges"],
   },

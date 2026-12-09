@@ -819,7 +819,7 @@ function ConsumptionBreakdown({ data }: { data: DjangoSnapshot }) {
         segments={origins}
         demo={demo}
         empty={t("Aucune recharge enregistrée pour l'instant.")}
-        footnote={t("kWh crédités au compteur, selon le canal d'achat.")}
+        footnote={t("kWh crédités au compteur, selon le moyen de recharge.")}
       />
     </section>
   );

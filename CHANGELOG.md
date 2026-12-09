@@ -7,6 +7,27 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
 
 ## [Non publié]
 
+### Modifié
+- **Design propre** de toute l'interface (branche `design-propre`) : une palette (bleu
+  principal, orange = avertissement, vert = succès, rouge = erreur et coupure ; plus de
+  violet, de halo ni de dégradé voyant), 4 tailles de texte, 2 graisses, espacements sur une
+  grille de 8 px, icônes Lucide uniquement (16 / 20 / 24 px, `aria-hidden`, boutons d'icône
+  avec `aria-label`, infobulle et zone tactile de 44 px), contour de focus visible.
+- Un seul bouton principal par écran ; « Couper / Rétablir le courant » confirmés avec
+  « Annuler » ; suppression d'un objectif confirmée ; états = couleur + icône + texte ;
+  squelettes de chargement ; erreurs avec « Réessayer » ; formats communs (`lib/format.ts`) :
+  « 20,15 kWh », « 50 363 FC », « 20,15 US$ », « 09/12/2026 14:35 » (le revendeur affiche
+  « FC » au lieu de « CDF »).
+- L'espace revendeur quitte le menu principal pour le pied de page (« Espace
+  professionnel ») ; « Devenir revendeur » ouvre directement l'inscription.
+- Images : 6 fichiers inutilisés retirés (4,3 Mo), les plus lourds compressés, crédits complétés.
+
+### Sécurité
+- Accès administrateur discret : adresse du back-office réglable (`ADMIN_URL_PATH`, défaut
+  `/gestion/`), message neutre « Identifiants incorrects. », `noindex, nofollow`,
+  `robots.txt` et `sitemap.xml` limités aux pages publiques, déconnexion après 30 minutes
+  d'inactivité (back-office et `/admin`).
+
 ### Ajouté
 - **Alertes Telegram gratuites** : 4ᵉ canal (Bot API officielle, aucun coût par message). L'abonné
   relie sa discussion par le bouton « Relier Telegram » (lien signé) ; `manage.py telegram_bot`

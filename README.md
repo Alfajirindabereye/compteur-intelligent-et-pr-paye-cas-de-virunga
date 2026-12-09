@@ -175,7 +175,8 @@ L'état détaillé des fonctionnalités est décrit dans `IMPLEMENTATION_STATUS.
   commande de relais en attente, ventes d'un revendeur, sessions expirées, compteurs muets.
 * **Migrations contrôlées** : `makemigrations --check` en CI, aller-retour `migrate energy zero`
   vérifié ; ne jamais modifier une migration déjà appliquée, en créer une nouvelle.
-* **Back-office** : `/gestion/` (comptes `is_staff`, `createsuperuser`) : référentiels
+* **Back-office** : `ADMIN_URL_PATH` (défaut `/gestion/`, adresse tapée à la main, jamais
+  liée ; comptes `is_staff`, `createsuperuser`) : référentiels
   modifiables (secteurs, compteurs, abonnés, plafonds, programmes, actualités) ; historiques
   en lecture seule ; le solde d'un compteur ne se modifie jamais à la main. `/admin` reste
   l'espace administrateur de l'application React.

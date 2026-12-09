@@ -10,7 +10,7 @@ export const WORDS_HOME: Record<string, [string, string]> = {
   "10 dernières recharges": ["Last 10 top-ups", "Malipo 10 ya mwisho"],
   "Origine de vos recharges": ["Where your top-ups come from", "Chanzo cha malipo yako"],
   "Aucune recharge enregistrée pour l'instant.": ["No top-up recorded yet.", "Bado hakuna malipo yaliyorekodiwa."],
-  "kWh crédités au compteur, selon le canal d'achat.": ["kWh credited to the meter, by purchase channel.", "kWh zilizowekwa kwenye mita, kwa njia ya ununuzi."],
+  "kWh crédités au compteur, selon le moyen de recharge.": ["kWh credited to the meter, by top-up method.", "kWh zilizowekwa kwenye mita, kwa njia ya kuongeza salio."],
   "Nuit 0 h–6 h · Matin 6 h–12 h · Après-midi 12 h–18 h · Soirée 18 h–24 h. Survolez une part pour le détail.": ["Night 0–6 h · Morning 6–12 h · Afternoon 12–18 h · Evening 18–24 h. Hover a slice for details.", "Usiku 0–6 · Asubuhi 6–12 · Mchana 12–18 · Jioni 18–24. Weka kipanya juu ya sehemu kwa maelezo."],
   "Consommation par jour": ["Consumption per day", "Matumizi kwa siku"],
   "moyenne": ["average", "wastani"],

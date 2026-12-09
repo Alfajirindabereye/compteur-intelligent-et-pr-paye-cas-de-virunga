@@ -497,3 +497,22 @@ la demande suivante ; « Rétablir » restait proposé avec un crédit épuisé 
 restait imposée par un ordre automatique ; le bouton du bandeau ne faisait que changer de page.
 Corrigé et testé (4 tests serveur, 3 tests interface) ; ajout d'une limite de 6 commandes par
 heure et par compteur (protection du relais).
+
+## Design propre et accès administrateur discret (9 décembre 2026, branche `design-propre`)
+
+Application de `correction.txt` (audit : `docs/notes-de-travail/AUDIT_DESIGN_PROPRE_2026-12-09.md`).
+Interface seulement, sauf l'accès administrateur : aucune route, aucun appel d'API, ni paiement,
+WebSocket ou alerte modifiés ; aucune dépendance ajoutée ou mise à jour.
+
+Vérifié :
+- 101 tests interface (dont 6 sur les formats communs), `tsc`, `pnpm build` ;
+- 369 tests backend sur SQLite, dont 17 nouveaux (`tests_admin_access`) : `ADMIN_URL_PATH`
+  (défaut, chemin personnalisé, chemins réservés refusés), messages neutres API et back-office,
+  blocage après 5 essais, `X-Robots-Tag`, `robots.txt`, `sitemap.xml`, inactivité ;
+- Edge sans fenêtre contre le serveur local (`runserver`) : accueil, revendeur, inscription,
+  administration, page 404, tableau de bord après une vraie connexion (nom, prénom, code),
+  recharges, alertes, temps réel ; aucune erreur ni avertissement dans la console ; aucun
+  débordement horizontal à 360 px ni à 1 280 px.
+
+Non vérifié : la suite sur PostgreSQL (aucune requête modifiée) ; la double authentification
+reste à faire (proposée dans `docs/ACCES_ET_SECRETS.md`).

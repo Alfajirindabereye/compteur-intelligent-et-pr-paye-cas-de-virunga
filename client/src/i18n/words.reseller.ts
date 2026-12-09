@@ -44,7 +44,7 @@ export const WORDS_RESELLER: Record<string, [string, string]> = {
   "Masquer le code": ["Hide code", "Ficha namba"],
   "Le code ne respecte pas encore toutes les règles ci-dessous.": ["The code does not yet meet all the rules below.", "Namba bado haijatimiza masharti yote hapa chini."],
   "Les deux codes ne sont pas identiques.": ["The two codes do not match.", "Namba mbili hazifanani."],
-  "Notez ce code : avec votre nom et votre prénom, il vous ouvre votre espace et valide vos achats.": ["Write this code down: with your name, it opens your space and confirms your purchases.", "Andika namba hii: pamoja na jina lako, inafungua akaunti yako na kuthibitisha manunuzi."],
+  "Notez ce code : avec votre nom et votre prénom, il vous ouvre votre espace et valide vos recharges.": ["Write this code down: with your name, it opens your space and confirms your top-ups.", "Andika namba hii: pamoja na jina lako, inafungua akaunti yako na kuthibitisha manunuzi."],
   "Votre code secret est enregistré sous forme hachée : il n'est jamais conservé en clair.": ["Your secret code is stored hashed: it is never kept in plain text.", "Namba yako ya siri inahifadhiwa kwa usimbaji: haihifadhiwi wazi kamwe."],
   "Code oublié ? Rendez-vous chez un agent Virunga avec votre pièce d'identité.": ["Forgot your code? Visit a Virunga agent with your ID.", "Umesahau namba? Mtembelee wakala wa Virunga na kitambulisho chako."],
   Continuer: ["Continue", "Endelea"],

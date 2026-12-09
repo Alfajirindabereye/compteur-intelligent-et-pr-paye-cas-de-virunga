@@ -106,7 +106,7 @@ export function KpiCard({
       )}
     >
       <div className="flex items-start justify-between gap-2">
-        <p className="truncate text-xs font-semibold uppercase tracking-[.14em] text-muted-foreground" title={label}>
+        <p className="line-clamp-2 text-xs font-semibold uppercase tracking-[.08em] text-muted-foreground" title={label}>
           {label}
         </p>
         {icon && (

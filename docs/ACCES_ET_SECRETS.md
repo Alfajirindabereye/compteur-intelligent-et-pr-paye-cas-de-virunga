@@ -42,7 +42,7 @@ et `check --deploy` refuse une clé IoT réutilisée ailleurs.
    téléphone, l'autre par le coffre).
 4. **Comptes administrateur** : créer un compte nominatif par personne (jamais de compte
    partagé « admin »), avec un mot de passe provisoire que la personne change à sa première
-   connexion (`/gestion/` → Changer le mot de passe).
+   connexion (back-office `ADMIN_URL_PATH` → Changer le mot de passe).
 5. **Clés des prestataires** (PawaPay, Flutterwave, Twilio, Meta, Gmail) : transférer la
    **propriété du compte** à l'organisation (invitation d'un membre puis retrait de
    l'ancien), puis régénérer les clés dans chaque tableau de bord.
@@ -58,10 +58,46 @@ et `check --deploy` refuse une clé IoT réutilisée ailleurs.
 2. `DJANGO_SECRET_KEY` régénérée : toutes les sessions sont fermées, ce qui est voulu.
 3. Clé de paiement : vérifier les transactions récentes dans le tableau de bord du
    prestataire.
-4. Compte administrateur : changer le mot de passe, contrôler dans `/gestion/` les
+4. Compte administrateur : changer le mot de passe, contrôler dans le back-office les
    journaux d'envoi, les tokens manuels et les dernières recharges.
 
-## 4. Postes de développement
+## 4. Accès administrateur discret
+
+Aucun lien de l'application ne mène à l'administration : `/admin` (espace React) et le
+back-office Django se tapent à la main.
+
+| Espace | Adresse | Qui |
+| --- | --- | --- |
+| Abonné | `/` | abonnés (nom, prénom, code secret) |
+| Revendeur | `/revendeur` (lien en pied de page, « Espace professionnel ») | revendeurs agréés |
+| Administration | `/admin` | comptes `is_staff` |
+| Back-office Django | `ADMIN_URL_PATH` (défaut `/gestion/`) | comptes `is_staff` |
+
+**Choisir l'adresse du back-office** : dans `backend/.env`, ajouter une ligne
+`ADMIN_URL_PATH=/<chemin>/`, par exemple générée par
+`python -c "import secrets; print('/exploitation-' + secrets.token_hex(4) + '/')"`, puis
+redémarrer. Lettres, chiffres, `-`, `_` et `/` seulement ; `/api/`, `/ws/`, `/static/`,
+`/admin/` et `/revendeur/` sont refusés au démarrage. Sans la ligne, l'adresse reste
+`/gestion/`. Communiquer la valeur par le coffre, comme un secret.
+
+Protections en place :
+
+- 5 mots de passe faux → compte bloqué 15 minutes (API et back-office, même compteur,
+  partagé entre processus par Redis) ; limite de débit par adresse IP en plus ;
+- un seul message d'échec, « Identifiants incorrects. », quelle que soit la cause (compte
+  inconnu, non administrateur, mot de passe faux, compte bloqué) ;
+- `X-Robots-Tag: noindex, nofollow` sur `/admin`, le back-office et l'API ; `robots.txt` et
+  `sitemap.xml` ne citent que `/` et `/revendeur` (y écrire l'adresse secrète la révélerait) ;
+- déconnexion après 30 minutes d'inactivité (back-office : `ADMIN_IDLE_SECONDS`, session
+  prolongée à chaque page ; `/admin` : minuteur dans le navigateur) ;
+- comptes administrateur nominatifs, distincts des comptes abonné et revendeur (jeton
+  `domain_role` propre à chaque espace).
+
+**À prévoir** : double authentification (code TOTP d'une application comme Google
+Authenticator) pour les comptes administrateur. Elle demande une nouvelle dépendance
+(`django-otp`) et une migration : elle n'a pas été ajoutée sans validation.
+
+## 5. Postes de développement
 
 - Ne jamais copier les valeurs de production sur un poste de développement : utiliser des
   clés de test (bac à sable PawaPay, `FLWSECK_TEST-…`).

@@ -106,9 +106,9 @@ export const WORDS_COMMON: Record<string, [string, string]> = {
     "Vipimo vya kila siku na upakuaji wa ripoti.",
   ],
   Recharges: ["Top-ups", "Kuongeza salio"],
-  "Achat de crédit par mobile money ou carte, et token revendeur.": [
-    "Buy credit by mobile money or card, plus reseller token.",
-    "Nunua salio kwa mobile money au kadi, pamoja na tokeni ya muuzaji.",
+  "Recharger par mobile money, carte ou code de recharge.": [
+    "Top up by mobile money, card or top-up code.",
+    "Ongeza salio kwa mobile money, kadi au namba ya kuongeza salio.",
   ],
   Factures: ["Invoices", "Bili"],
   "Recharges enregistrées, reçus PDF et justificatifs.": [

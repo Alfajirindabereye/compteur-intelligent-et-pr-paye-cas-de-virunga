@@ -1,8 +1,17 @@
 # Guide utilisateur
 
 Virunga Smart Energy a trois espaces : **abonné** (`/`), **revendeur** (`/revendeur`) et
-**administrateur** (`/admin`). L'interface existe en français, anglais et swahili (bouton
-de langue en haut de page), en thème clair ou sombre.
+**administrateur** (`/admin`, plus le back-office à l'adresse `ADMIN_URL_PATH`). L'interface
+existe en français, anglais et swahili (bouton de langue en haut de page), en thème clair ou
+sombre.
+
+L'espace revendeur se trouve en **pied de page**, rubrique **Espace professionnel**
+(« Espace revendeur », « Devenir revendeur »). Aucun lien de la page ne mène à
+l'administration : ses adresses se tapent à la main.
+
+Les montants et dates s'écrivent partout de la même façon : « 20,15 kWh », « 50 363 FC »,
+« 20,15 US$ », « 09/12/2026 14:35 ». Un état n'est jamais signalé par la seule couleur :
+une icône et un texte l'accompagnent (ex. « Coupé », « Crédit bas »).
 
 ## 1. Abonné
 
@@ -116,7 +125,8 @@ toutes ses étapes datées.
 
 ### Devenir revendeur
 
-`/revendeur` → **Créer mon compte**, en 4 étapes : **Identité** ; **Commerce** (nom de la
+`/revendeur` (ou **Devenir revendeur** en pied de page de l'accueil, qui ouvre directement
+l'inscription : `/revendeur#inscription`) → **Créer mon compte**, en 4 étapes : **Identité** ; **Commerce** (nom de la
 boutique et **document de l'activité** — registre de commerce ou patente, obligatoire) ;
 **Emplacement** (adresse, photo du point de vente et position GPS, facultatives) ;
 **Code secret**. Le compte reste **en attente** jusqu'à la
@@ -134,16 +144,20 @@ Le tableau de bord montre le total du jour, le nombre de ventes et l'historique 
 
 ## 3. Administrateur
 
-Connexion sur `/admin` avec un compte créé par `createsuperuser`. Après 5 mots de passe
-faux, le compte est bloqué 15 minutes.
+Connexion sur `/admin` avec un compte créé par `createsuperuser` (un compte nominatif par
+personne, distinct des comptes abonné et revendeur). Toute erreur affiche le même message,
+« Identifiants incorrects. » ; après 5 mots de passe faux, le compte est bloqué 15 minutes.
+Sans activité pendant 30 minutes, la session se ferme d'elle-même. Le back-office Django se
+trouve à l'adresse réglée par `ADMIN_URL_PATH` (défaut `/gestion/`, voir
+`docs/ACCES_ET_SECRETS.md`).
 
 | Tâche | Où |
 | --- | --- |
 | Superviser compteurs, alertes, communications | `/admin`, tableau de bord |
 | Vérifier un revendeur (document, photo, GPS) puis approuver ou refuser | `/admin` → Revendeurs (les dossiers en attente sont en tête) |
 | Publier un avis de coupure ou de maintenance | `/admin` → avis : saisir les faits, « Rédiger l'avis avec l'agent IA », relire, choisir le secteur, « Valider et publier » |
-| Suivre les envois e-mail / SMS / WhatsApp | `/gestion/` → Notification logs (lecture seule) |
-| Données de référence (secteurs, actualités, plans d'énergie) | `/gestion/` (back-office Django) |
+| Suivre les envois e-mail / SMS / WhatsApp | back-office (`ADMIN_URL_PATH`) → Notification logs (lecture seule) |
+| Données de référence (secteurs, actualités, plans d'énergie) | back-office Django (`ADMIN_URL_PATH`, défaut `/gestion/`) |
 
 Le solde d'un compteur ne se modifie jamais à la main : toute énergie entre par une recharge
 tracée (paiement, revendeur ou token manuel).

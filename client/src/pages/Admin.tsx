@@ -94,7 +94,7 @@ function AdminLogin({ onLogin }: { onLogin: (token: string) => void }) {
             <Button
               type="submit"
               disabled={busy}
-              className="h-11 w-full bg-[#0f172a]"
+              className="h-11 w-full"
             >
               {busy ? t("Connexion…") : t("Se connecter")}
             </Button>
@@ -168,7 +168,7 @@ function TokenIssuer({ token }: { token: string }) {
               onChange={event => setEnergy(event.target.value)}
             />
           </div>
-          <Button type="submit" disabled={busy} className="h-10 bg-[#0f172a]">
+          <Button type="submit" disabled={busy} className="h-10">
             {busy ? t("Émission…") : t("Émettre")}
           </Button>
         </form>

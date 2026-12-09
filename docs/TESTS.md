@@ -60,7 +60,7 @@ regroupées ; la CI décide si elles sont fusionnables.
 | Catégorie | Modules | Ce qui est vérifié |
 | --- | --- | --- |
 | unitaires | `tests`, `tests_performance` | règles métier isolées : signatures, seuils de crédit, relais, séries de consommation, assistant, reçus ; agrégats identiques au calcul complet |
-| api | `tests_api`, `tests_subscriber`, `tests_reseller`, `tests_broadcast`, `tests_hardening` | chaque route : rôle exigé, validation, format des réponses et des erreurs, pagination |
+| api | `tests_api`, `tests_subscriber`, `tests_reseller`, `tests_broadcast`, `tests_hardening`, `tests_admin_access` | chaque route : rôle exigé, validation, format des réponses et des erreurs, pagination ; accès administrateur discret (adresse réglable, messages neutres, noindex, robots.txt, inactivité) |
 | integration | `tests_payments`, `tests_payment_messages`, `tests_notifications`, `tests_database`, `tests_device_http` | parcours complets : paiement → vérification → crédit unique ; envois et accusés de livraison ; contraintes de base et sauvegarde / restauration |
 | appareils | `tests_iot`, `tests_store_forward`, `tests_device_http` | HMAC sur les octets exacts, rejeu, horloge, coupure GSM et renvoi par lots, accusés de crédit et de relais, hors ligne ; **simulateur réel contre un serveur HTTP réel** |
 | securite | `tests_security` | code secret et verrouillage, signature brute, WebSocket limité à son compteur |
