@@ -36,14 +36,20 @@ static pin_t pin_named(const char* name) {
 }
 uint32_t pin_read(pin_t pin) { return pin_values[pin]; }
 void pin_write(pin_t pin, uint32_t value) { pin_values[pin] = value; }
+/* Attributs de la puce : « charge_a » (curseur, piloté par le test via extra_amps) et
+   « acceleration » (valeur par défaut). Chacun garde son identifiant : sans cela, le
+   dernier attribut déclaré écraserait le curseur. */
+static float speedup_value = 1.0f;
 uint32_t attr_init_float(const char* name, float default_value) {
-  (void)name;
-  extra_amps = default_value;
-  return 1;
+  if (strcmp(name, "charge_a") == 0) {
+    extra_amps = default_value;
+    return 1;
+  }
+  speedup_value = default_value;
+  return 2;
 }
 float attr_read_float(uint32_t attr_id) {
-  (void)attr_id;
-  return extra_amps;
+  return attr_id == 1 ? extra_amps : speedup_value;
 }
 uart_dev_t uart_init(const uart_config_t* config) {
   uart_config = *config;
