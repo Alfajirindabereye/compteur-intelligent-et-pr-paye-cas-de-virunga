@@ -25,10 +25,14 @@ Autres images de l'accueil (cartes « Impact » et galerie), recadrées et compr
 | `electrification-rurale.jpg` | Électrification d'un village | dossier `image/` du projet | **à vérifier avant diffusion publique** |
 | `pylones-champs.jpg` | Pylônes dans les champs | dossier `image/` du projet (« ElectricityPilons ») | **à vérifier avant diffusion publique** |
 | `rwanguba-centrale.jpg` | Centrale de Rwanguba, Rutshuru (1 024 px) | dossier `image/` du projet (« Rwanguba_central ») | **à vérifier avant diffusion publique** |
+| `matebe-salle-machines.jpg` | Salle des machines de la centrale de Matebe | dossier `image/` du projet (« 11940-7 ») | **à vérifier avant diffusion publique** |
+| `charbon-foret.jpg` | Fabrication de charbon de bois (makala) en forêt | dossier `image/` du projet (photo Flickr 52663850607) | **à vérifier avant diffusion publique** |
+| `singe-dore.jpg` | Singe doré | dossier `image/` du projet (« THE-GOLDEN-MONKEY ») | **à vérifier avant diffusion publique** |
+| `grue-couronnee.jpg` | Grue royale (couronnée) | dossier `image/` du projet (« THE-Grey-Crowned-Crane ») | **à vérifier avant diffusion publique** |
 | `virunga-volcan.jpg` | Volcan du Virunga | dossier `image/` du projet | **à vérifier avant diffusion publique** |
 
 Retirées le 9 décembre 2026 car aucune page ne les affichait (originaux conservés dans
-`image/`) : `logo.png`, `grue-couronnee.png`, `singe-dore.png`, `centralien-pylone.jpg`,
+`image/`) : `logo.png`, `grue-couronnee.png`, `singe-dore.png` (revenues le 10 décembre 2026 en JPG/WebP), `centralien-pylone.jpg`,
 `gorille-brousse.jpg`, `techniciens-poteau.jpg`.
 
 Les licences CC BY et CC BY-SA demandent de citer l'auteur et la licence : ce fichier et la

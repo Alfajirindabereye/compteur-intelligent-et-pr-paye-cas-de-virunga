@@ -8,6 +8,9 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
 ## [Non publié]
 
 ### Ajouté
+- Accueil : section **« Le rôle de l'énergie au Virunga »** (produire à Matebe, transporter,
+  protéger la forêt du charbon de bois, préserver la faune), photos claires texte dessous ;
+  la grue couronnée rejoint la galerie.
 - Espace revendeur : après une vente, **« Envoyer le reçu au client »** par WhatsApp, Gmail
   ou l'application e-mail. Le reçu (date, revendeur, compteur, montant, énergie, référence)
   contient le code à 20 chiffres à taper au clavier du compteur en cas de perturbation du
