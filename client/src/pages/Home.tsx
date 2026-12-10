@@ -206,7 +206,7 @@ function PublicView({ login }: { login: () => void }) {
   ];
   const impact = [
     { image: "/img/centrale-matebe.jpg", icon: Zap, title: "Énergie durable", text: "Des infrastructures et un suivi qui rendent l’accès à l’énergie plus lisible." },
-    { image: "/img/gorille-trekking.jpg", icon: Leaf, title: "Conservation active", text: "Une vision qui reconnaît les paysages et le vivant du Virunga." },
+    { image: "/img/hero-pylone-foret-1280.jpg", icon: Leaf, title: "Conservation active", text: "Une vision qui reconnaît les paysages et le vivant du Virunga." },
     { image: "/img/hero-goma-lac-kivu-1280.jpg", icon: Cpu, title: "Comptage intelligent", text: "Crédit, consommation et état du compteur dans un espace sécurisé." },
   ];
   const gallery = [

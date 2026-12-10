@@ -69,6 +69,7 @@ import {
   logoutReseller,
   lookupMeter,
   refreshResellerSession,
+  isResellerRemembered,
   registerReseller,
   sellCredit,
   type BusinessDocType,
@@ -101,7 +102,9 @@ export default function Reseller() {
     setState("dashboard");
   }, []);
 
-  // Reconnexion automatique : jeton de l'onglet, sinon cookie « Rester connecté ».
+  // Reconnexion automatique SEULEMENT si « Se souvenir de moi » a été coché. Sinon, chaque
+  // ouverture de l'espace revendeur redemande nom, prénom et code : la session précédente
+  // (jeton en mémoire et cookie) est fermée côté serveur.
   useEffect(() => {
     let active = true;
     (async () => {
@@ -110,6 +113,10 @@ export default function Reseller() {
           // Jamais connecté sur ce navigateur : accueil public, sans requête inutile.
           if (!hasSessionHint("reseller")) throw new Error("Aucune session");
           await refreshResellerSession();
+        }
+        if (!isResellerRemembered()) {
+          await logoutReseller();
+          throw new Error("Session non mémorisée");
         }
         if (active) await load();
       } catch {
