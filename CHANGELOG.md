@@ -13,7 +13,10 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
     abonné : 5 erreurs = 15 minutes) ; `POST /api/reseller/sales/` exige désormais `secret_code` ;
   - fermeture automatique après **15 minutes sans activité** (poste de boutique resté ouvert) ;
   - l'historique ne renvoie plus les tokens **déjà tapés** sur le compteur ;
-  - limites de fréquence : vérification d'un compteur 30/min, vente 20/min.
+  - limites de fréquence : vérification d'un compteur 30/min, vente 20/min ;
+  - l'espace ne s'ouvre **jamais tout seul** : plus de « Se souvenir de moi » côté revendeur,
+    chaque ouverture (y compris « Devenir revendeur ») affiche la connexion et ferme la
+    session laissée sur le navigateur ; le nom du dernier revendeur n'est plus pré-affiché.
 - Espace abonné : sans « Se souvenir de moi », le code secret est redemandé à chaque
   ouverture (la session gardée par le navigateur n'est plus reprise), comme chez le revendeur.
 - Contrôles de déploiement : `energy.W007` (tous les hôtes acceptés) et `energy.W008`
@@ -46,6 +49,8 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
   - tableau de bord : alertes lisibles dans la colonne de droite (message sur toute la
     largeur, bouton « Marquer lue » dessous), niveau de crédit sans retour à la ligne bancal,
     recherche « Rechercher… » qui tient dans son champ ;
+  - accroche : premier visuel clair au ciel bleu (centrale de Matebe vue du ciel), photos qui
+    défilent toutes les 5 s ; galerie : centrale de Rwanguba au lieu d'un doublon ;
   - connexion : le champ du code secret affiche « 8 caractères » au lieu de faux points
     qui faisaient croire à un champ déjà rempli ; texte du panneau revendeur plus lisible.
 - Accueil : la photo du gorille (carte « Conservation active ») est remplacée par le pylône

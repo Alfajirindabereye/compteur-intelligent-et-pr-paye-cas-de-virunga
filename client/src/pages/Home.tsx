@@ -148,6 +148,8 @@ function PublicView({ login }: { login: () => void }) {
   // Fond du bandeau : photos nettes (≥ 2048 px, version 1280 px pour les téléphones).
   // Sources et licences : client/public/img/CREDITS.md.
   const slides = [
+    // Premier visuel : paysage clair, ciel bleu (centrale de Matebe vue du ciel).
+    ["/img/hero-matebe-aerien.jpg", "MATEBE · RUTSHURU", "Une énergie propre, produite au Nord-Kivu."],
     ["/img/hero-matebe-prise-eau.jpg", "MATEBE · RUTSHURU", "Une infrastructure pensée pour le Nord-Kivu."],
     ["/img/hero-goma-lac-kivu.jpg", "GOMA · PRÉPAYÉ", "Recharger simplement. Suivre précisément."],
     ["/img/hero-pylone-foret.jpg", "RÉSEAU · TERRAIN", "Une énergie qui traverse le territoire sans le défigurer."],
@@ -181,7 +183,7 @@ function PublicView({ login }: { login: () => void }) {
   }, [hasNews]);
   useEffect(() => {
     if (paused) return;
-    const timer = window.setInterval(() => setIndex(value => (value + 1) % slideCount), 6000);
+    const timer = window.setInterval(() => setIndex(value => (value + 1) % slideCount), 5000);
     return () => window.clearInterval(timer);
   }, [paused, slideCount]);
   const steps = [
@@ -210,7 +212,7 @@ function PublicView({ login }: { login: () => void }) {
     { image: "/img/hero-matebe-prise-eau-1280.jpg", icon: Cpu, title: "Comptage intelligent", text: "Crédit, consommation et état du compteur dans un espace sécurisé." },
   ];
   const gallery = [
-    { image: "/img/hydro-matebe-aerien.jpg", badge: "Production", title: "Matebe, l'énergie qui coule de source" },
+    { image: "/img/rwanguba-centrale.jpg", badge: "Production", title: "Rwanguba, l'énergie au cœur des collines" },
     { image: "/img/electrification-rurale.jpg", badge: "Électrification", title: "Au plus près des villages" },
     { image: "/img/pylones-champs.jpg", badge: "Réseau", title: "L'énergie qui circule" },
     { image: "/img/virunga-volcan.jpg", badge: "Territoire", title: "Le Virunga dans toute sa beauté" },

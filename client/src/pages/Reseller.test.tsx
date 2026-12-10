@@ -24,8 +24,6 @@ const mocks = vi.hoisted(() => ({
   getResellerDashboard: vi.fn(),
   getResellerSales: vi.fn(),
   getResellerToken: vi.fn(() => null),
-  // Session ouverte avec « Se souvenir de moi » (cas des tests qui reprennent une session).
-  isResellerRemembered: vi.fn(() => true),
   logoutReseller: vi.fn(),
   loginReseller: vi.fn(),
   lookupMeter: vi.fn(),
@@ -40,6 +38,16 @@ vi.mock("@/lib/resellerApi", async importOriginal => ({
 
 import Reseller from "./Reseller";
 
+// L'espace ne s'ouvre jamais tout seul : chaque test passe par la connexion.
+async function signIn(user: ReturnType<typeof userEvent.setup>) {
+  mocks.loginReseller.mockResolvedValue({ access_token: "tok", reseller });
+  await screen.findByText("Connexion revendeur");
+  await user.type(screen.getByLabelText("Nom"), "Kahindo");
+  await user.type(screen.getByLabelText("Prénom"), "Furaha");
+  await user.type(screen.getByLabelText("Code secret"), "Rev#2026");
+  await user.click(screen.getByRole("button", { name: "Se connecter" }));
+}
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
@@ -47,18 +55,20 @@ afterEach(() => {
 });
 
 describe("Espace revendeur", () => {
-  it("asks for the code again when the session was opened without « Se souvenir de moi »", async () => {
+  it("never reopens a session left on this browser, even one kept with « Se souvenir de moi »", async () => {
     localStorage.setItem("vse-session-reseller", "1");
-    mocks.refreshResellerSession.mockResolvedValue({ access_token: "tok", reseller, remember: false });
-    mocks.isResellerRemembered.mockReturnValue(false);
+    localStorage.setItem("vse-remembered-reseller", JSON.stringify({ lastName: "KAHINDO", firstName: "Furaha" }));
+    mocks.refreshResellerSession.mockResolvedValue({ access_token: "tok", reseller, remember: true });
     render(<Reseller />);
 
     expect(await screen.findByText("Connexion revendeur")).toBeInTheDocument();
-    // La session précédente est fermée sur le serveur ; aucune donnée du revendeur n'est lue.
+    // La session laissée est fermée sur le serveur ; rien du revendeur n'est lu ni affiché.
     expect(mocks.logoutReseller).toHaveBeenCalledTimes(1);
+    expect(mocks.refreshResellerSession).not.toHaveBeenCalled();
     expect(mocks.getResellerDashboard).not.toHaveBeenCalled();
-    expect(screen.queryByText("Kahindo Énergie Services")).not.toBeInTheDocument();
-    mocks.isResellerRemembered.mockReturnValue(true);
+    expect(document.body.textContent).not.toMatch(/Kahindo|Furaha/i);
+    expect(localStorage.getItem("vse-remembered-reseller")).toBeNull();
+    expect(screen.queryByLabelText(/Se souvenir de moi/)).not.toBeInTheDocument();
   });
 
   it("shows the login form when no session exists, then opens the dashboard", async () => {
@@ -82,8 +92,6 @@ describe("Espace revendeur", () => {
   });
 
   it("checks the meter, sells a token and shows it with the updated history", async () => {
-    localStorage.setItem("vse-session-reseller", "1"); // une session a déjà été ouverte sur ce navigateur
-    mocks.refreshResellerSession.mockResolvedValue({ access_token: "tok", reseller });
     mocks.getResellerDashboard.mockResolvedValue({ reseller, stats, tariff: { cdf_per_kwh: 2500, cdf_per_usd: 2500 } });
     mocks.getResellerSales.mockResolvedValue({ sales: [] });
     mocks.lookupMeter.mockResolvedValue({ meter_code: "16985283225789916672", holder: "N. ALFAJIRI", registered: true, city: "Goma", locality: "Himbi", sector: "", can_notify: true });
@@ -94,6 +102,7 @@ describe("Espace revendeur", () => {
     });
     const user = userEvent.setup();
     render(<Reseller />);
+    await signIn(user);
 
     await screen.findByText("Vendre du crédit");
     await user.type(screen.getByLabelText(/Code du compteur du client/), "16985283225789916672");
@@ -115,12 +124,12 @@ describe("Espace revendeur", () => {
   it("closes the session after 15 minutes without activity", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      localStorage.setItem("vse-session-reseller", "1");
-      mocks.refreshResellerSession.mockResolvedValue({ access_token: "tok", reseller, remember: true });
       mocks.getResellerDashboard.mockResolvedValue({ reseller, stats, tariff: { cdf_per_kwh: 2500, cdf_per_usd: 2500 } });
       mocks.getResellerSales.mockResolvedValue({ sales: [] });
       mocks.logoutReseller.mockResolvedValue(undefined);
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
       render(<Reseller />);
+      await signIn(user);
       await screen.findByText("Vendre du crédit");
       await act(async () => {
         vi.advanceTimersByTime(15 * 60 * 1000 + 10);
@@ -134,14 +143,14 @@ describe("Espace revendeur", () => {
   });
 
   it("locks selling while the application is pending", async () => {
-    localStorage.setItem("vse-session-reseller", "1"); // une session a déjà été ouverte sur ce navigateur
-    mocks.refreshResellerSession.mockResolvedValue({ access_token: "tok", reseller });
     mocks.getResellerDashboard.mockResolvedValue({
       reseller: { ...reseller, status: "PENDING", can_sell: false, status_label: "En attente de vérification" },
       stats, tariff: { cdf_per_kwh: 2500, cdf_per_usd: 2500 },
     });
     mocks.getResellerSales.mockResolvedValue({ sales: [] });
+    const user = userEvent.setup();
     render(<Reseller />);
+    await signIn(user);
     expect(await screen.findByText("Dossier en cours de vérification")).toBeInTheDocument();
     expect(screen.getByText("Vente verrouillée")).toBeInTheDocument();
     expect(screen.getByLabelText(/Code du compteur du client/)).toBeDisabled();

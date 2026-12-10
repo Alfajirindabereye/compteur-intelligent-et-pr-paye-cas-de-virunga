@@ -709,7 +709,7 @@ html { scroll-behavior: smooth; }
 
 /* --- Accroche : fondu enchaîné 800 ms + Ken Burns lent (≤ 1,05) ----------- */
 .vse-hero-slide {
-  transition: opacity 800ms var(--ease-in-out), transform 6800ms linear;
+  transition: opacity 800ms var(--ease-in-out), transform 5800ms linear;
   transform: scale(1);
 }
 .vse-hero-slide[data-active="true"] { transform: scale(1.05); }

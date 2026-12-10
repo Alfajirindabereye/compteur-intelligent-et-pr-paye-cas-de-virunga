@@ -692,4 +692,6 @@ export const WORDS_HOME: Record<string, [string, string]> = {
   "Message libre": ["Free message", "Ujumbe huru"],
   "Service momentanément indisponible.": ["Service temporarily unavailable.", "Huduma haipatikani kwa sasa."],
   "Brouillon : relisez-le, corrigez-le puis envoyez-le vous-même. L'IA n'envoie rien.": ["Draft: review it, correct it, then send it yourself. The AI sends nothing.", "Rasimu: isome, isahihishe kisha uitume mwenyewe. AI haitumi chochote."],
+  "Une énergie propre, produite au Nord-Kivu.": ["Clean energy, produced in North Kivu.", "Nishati safi, inayozalishwa Kivu Kaskazini."],
+  "Rwanguba, l'énergie au cœur des collines": ["Rwanguba, energy in the heart of the hills", "Rwanguba, nishati katikati ya milima"],
 };

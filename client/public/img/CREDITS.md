@@ -8,6 +8,7 @@ le JPG reste la version de secours. Exception : `hero-pylone-foret*` (JPG seul, 
 | --- | --- | --- | --- | --- |
 | `hero-goma-lac-kivu*.jpg` | Goma et Gisenyi au bord du lac Kivu | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Kivu,Goma_and_Rubavu_On_Rwanda_Side.jpg) | Ericnkurunziza | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) (redimensionnée) |
 | `hero-coucher-lac-kivu*.jpg` | Coucher de soleil sur le lac Kivu, Goma | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Sunset_on_Lake_Kivu,_Goma,_DRC_-_panoramio.jpg) | Michael Walsh | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) (redimensionnée) |
+| `hero-matebe-aerien*.jpg` | Centrale de Matebe, vue aérienne (1 400 px, version `-1280`) | dossier `image/` du projet (« VE-Hydropower VirungaDron ») | non indiqué | **à vérifier avant diffusion publique** |
 | `hero-matebe-prise-eau*.jpg` | Prise d'eau d'une centrale hydroélectrique, Rutshuru | dossier `image/` du projet | non indiqué | **à vérifier avant diffusion publique** |
 | `hero-pylone-foret*.jpg` | Pylône dans la forêt, vue aérienne | dossier `image/` du projet | non indiqué | **à vérifier avant diffusion publique** |
 | `hero-virunga-paysage*.jpg` | Paysage du Virunga | dossier `image/` du projet (« Virunga Landscape by Richard J ») | Richard J | **à vérifier avant diffusion publique** |
@@ -23,6 +24,7 @@ Autres images de l'accueil (cartes « Impact » et galerie), recadrées et compr
 | `matebe-barrage.jpg` | Barrage de Matebe | dossier `image/` du projet | **à vérifier avant diffusion publique** |
 | `electrification-rurale.jpg` | Électrification d'un village | dossier `image/` du projet | **à vérifier avant diffusion publique** |
 | `pylones-champs.jpg` | Pylônes dans les champs | dossier `image/` du projet (« ElectricityPilons ») | **à vérifier avant diffusion publique** |
+| `rwanguba-centrale.jpg` | Centrale de Rwanguba, Rutshuru (1 024 px) | dossier `image/` du projet (« Rwanguba_central ») | **à vérifier avant diffusion publique** |
 | `virunga-volcan.jpg` | Volcan du Virunga | dossier `image/` du projet | **à vérifier avant diffusion publique** |
 
 Retirées le 9 décembre 2026 car aucune page ne les affichait (originaux conservés dans

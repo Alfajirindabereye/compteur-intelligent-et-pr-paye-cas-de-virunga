@@ -145,9 +145,11 @@ vérification par Virunga Smart Energy ; une notification annonce la décision.
 
 ### Vendre du crédit
 
-1. Se connecter (nom, prénom, code secret). Sans « Se souvenir de moi » (case décochée par
-   défaut), chaque ouverture de l'espace revendeur redemande le code : en revenant de
-   l'accueil ou en rechargeant la page, la session précédente est fermée.
+1. Se connecter (nom, prénom, code secret). L'espace revendeur ne s'ouvre **jamais tout
+   seul** : chaque ouverture (bouton « Espace revendeur », « Devenir revendeur », retour de
+   l'accueil, rechargement de la page) redemande nom, prénom et code, et la session laissée
+   sur le navigateur est fermée. Aucun nom de revendeur n'est gardé ni pré-affiché : sur un
+   poste partagé, personne ne voit le compte du revendeur précédent.
 2. **Vendre** : code du compteur du client (20 chiffres), montant, numéro WhatsApp du client,
    puis **votre code secret** pour confirmer (redemandé à chaque vente ; 5 erreurs bloquent
    la vente 15 minutes). Sans activité pendant 15 minutes, l'espace se ferme tout seul.

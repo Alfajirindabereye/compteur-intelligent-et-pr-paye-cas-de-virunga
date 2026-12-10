@@ -43,12 +43,11 @@ import { AuthShowcase } from "@/components/vse/AuthShowcase";
 import {
   FormField,
   PLACE_SUGGESTIONS,
-  RememberCheckbox,
   SecretCodeInput,
   StepIndicator,
   describedBy,
 } from "@/components/vse/AuthFields";
-import { ApiError, getRememberedIdentity, setRememberedIdentity, type RememberedIdentity } from "@/lib/djangoEnergy";
+import { ApiError, setRememberedIdentity } from "@/lib/djangoEnergy";
 import {
   formatMeterCode,
   isValidEmail,
@@ -68,8 +67,6 @@ import {
   loginReseller,
   logoutReseller,
   lookupMeter,
-  refreshResellerSession,
-  isResellerRemembered,
   registerReseller,
   sellCredit,
   type BusinessDocType,
@@ -105,31 +102,26 @@ export default function Reseller() {
     setState("dashboard");
   }, []);
 
-  // Reconnexion automatique SEULEMENT si « Se souvenir de moi » a été coché. Sinon, chaque
-  // ouverture de l'espace revendeur redemande nom, prénom et code : la session précédente
-  // (jeton en mémoire et cookie) est fermée côté serveur.
+  // L'espace revendeur vend de l'énergie : il ne s'ouvre JAMAIS tout seul. Chaque ouverture
+  // (bouton « Espace revendeur », « Devenir revendeur », rechargement de la page) affiche la
+  // connexion ; une session laissée sur ce navigateur (jeton ou cookie) est fermée sur le
+  // serveur, et le nom du dernier revendeur n'est plus pré-affiché.
   useEffect(() => {
     let active = true;
+    setRememberedIdentity("reseller", null);
     (async () => {
       try {
-        if (!getResellerToken()) {
-          // Jamais connecté sur ce navigateur : accueil public, sans requête inutile.
-          if (!hasSessionHint("reseller")) throw new Error("Aucune session");
-          await refreshResellerSession();
-        }
-        if (!isResellerRemembered()) {
-          await logoutReseller();
-          throw new Error("Session non mémorisée");
-        }
-        if (active) await load();
+        if (getResellerToken() || hasSessionHint("reseller")) await logoutReseller();
       } catch {
+        // Session déjà expirée : rien à fermer.
+      } finally {
         if (active) setState("public");
       }
     })();
     return () => {
       active = false;
     };
-  }, [load]);
+  }, []);
 
   const signOut = async () => {
     await logoutReseller();
@@ -315,11 +307,9 @@ function ServerAlert({ message, extra }: { message: string; extra?: ReactNode })
 
 function ResellerLogin({ onSession, goRegister }: { onSession: () => Promise<void>; goRegister: () => void }) {
   const uid = useId().replace(/:/g, "");
-  const [remembered, setRemembered] = useState<RememberedIdentity | null>(() => getRememberedIdentity("reseller"));
-  const [lastName, setLastName] = useState(remembered?.lastName ?? "");
-  const [firstName, setFirstName] = useState(remembered?.firstName ?? "");
+  const [lastName, setLastName] = useState("");
+  const [firstName, setFirstName] = useState("");
   const [secret, setSecret] = useState("");
-  const [remember, setRemember] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -335,7 +325,7 @@ function ResellerLogin({ onSession, goRegister }: { onSession: () => Promise<voi
     if (Object.keys(found).length) return;
     setBusy(true);
     try {
-      await loginReseller({ lastName: lastName.trim(), firstName: firstName.trim(), secretCode: secret, remember });
+      await loginReseller({ lastName: lastName.trim(), firstName: firstName.trim(), secretCode: secret, remember: false });
       await onSession();
     } catch (error) {
       setSecret("");
@@ -351,36 +341,12 @@ function ResellerLogin({ onSession, goRegister }: { onSession: () => Promise<voi
         <span className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-brand-blue text-white">
           <Store aria-hidden className="h-6 w-6" />
         </span>
-        <h2 className="text-2xl font-semibold tracking-[-.035em]">{remembered ? t("Bon retour !") : t("Connexion revendeur")}</h2>
+        <h2 className="text-2xl font-semibold tracking-[-.035em]">{t("Connexion revendeur")}</h2>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
-          {remembered ? t("Saisissez simplement votre code secret.") : t("Votre nom, votre prénom et votre code secret suffisent.")}
+          {t("Votre nom, votre prénom et votre code secret suffisent.")}
         </p>
       </div>
-      {remembered ? (
-        <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/40 p-4">
-          <span aria-hidden className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand-blue text-sm font-semibold text-white">
-            {(remembered.firstName[0] ?? "").toUpperCase()}
-            {(remembered.lastName[0] ?? "").toUpperCase()}
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="truncate font-semibold">{remembered.firstName} {remembered.lastName.toUpperCase()}</p>
-            <button
-              type="button"
-              onClick={() => {
-                setRememberedIdentity("reseller", null);
-                setRemembered(null);
-                setLastName("");
-                setFirstName("");
-              }}
-              className="text-xs font-semibold text-brand-blue-ink underline-offset-2 hover:underline"
-            >
-              {t("Ce n'est pas vous ? Changer de compte")}
-            </button>
-          </div>
-          <input type="text" name="username" autoComplete="username" value={`${lastName} ${firstName}`} readOnly hidden />
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <FormField id={`${uid}-ln`} label={t("Nom")} error={errors.lastName}>
             <Input id={`${uid}-ln`} autoComplete="family-name" value={lastName} onChange={event => setLastName(event.target.value)}
               aria-invalid={Boolean(errors.lastName)} aria-describedby={describedBy(`${uid}-ln`, errors.lastName)} className="h-12" placeholder="Ex. Kahindo" />
@@ -390,9 +356,7 @@ function ResellerLogin({ onSession, goRegister }: { onSession: () => Promise<voi
               aria-invalid={Boolean(errors.firstName)} aria-describedby={describedBy(`${uid}-fn`, errors.firstName)} className="h-12" placeholder="Ex. Furaha" />
           </FormField>
         </div>
-      )}
       <SecretCodeInput id={`${uid}-secret`} label={t("Code secret")} value={secret} onChange={setSecret} error={errors.secret} mode="login" />
-      <RememberCheckbox id={`${uid}-remember`} checked={remember} onChange={setRemember} />
       <ServerAlert message={serverError} />
       <Button type="submit" disabled={busy} className="vse-auth-cta group h-13 min-h-12 w-full rounded-xl text-sm font-semibold">
         {busy ? <Loader2 aria-hidden className="mr-2 h-5 w-5 animate-spin" /> : <KeyRound aria-hidden className="mr-2 h-5 w-5" />}
@@ -516,7 +480,6 @@ function ResellerRegister({ onSession }: { onSession: () => Promise<void> }) {
   const [photo, setPhoto] = useState<File | null>(null);
   const [gps, setGps] = useState<{ lat: number; lng: number; accuracy: number } | null>(null);
   const [gpsState, setGpsState] = useState<"idle" | "busy" | "error">("idle");
-  const [remember, setRemember] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -621,7 +584,7 @@ function ResellerRegister({ onSession }: { onSession: () => Promise<void> }) {
         longitude: gps?.lng ?? null,
         locationPhoto: photo,
         secretCode: form.secretCode,
-        remember,
+        remember: false,
       });
       await onSession();
     } catch (error) {
@@ -808,7 +771,6 @@ function ResellerRegister({ onSession }: { onSession: () => Promise<void> }) {
             error={errors.secretConfirm}
             mode="confirm"
           />
-          <RememberCheckbox id={`${uid}-remember`} checked={remember} onChange={setRemember} />
         </fieldset>
       )}
 
