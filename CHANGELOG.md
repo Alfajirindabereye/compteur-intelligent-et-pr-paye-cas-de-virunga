@@ -39,6 +39,15 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
   cassait la règle CSS `.vse-photo-band > .vse-photo-bg`). Photo et règles CSS retirées.
 
 ### Modifié
+- Interface plus nette :
+  - accueil : moins de vide entre les sections, texte de l'accroche plus lisible, carte
+    « Choisissez votre espace » avec ses deux entrées (abonné et revendeur), plus de photo
+    en double (« Comptage intelligent », bandeau revendeurs sur fond uni) ;
+  - tableau de bord : alertes lisibles dans la colonne de droite (message sur toute la
+    largeur, bouton « Marquer lue » dessous), niveau de crédit sans retour à la ligne bancal,
+    recherche « Rechercher… » qui tient dans son champ ;
+  - connexion : le champ du code secret affiche « 8 caractères » au lieu de faux points
+    qui faisaient croire à un champ déjà rempli ; texte du panneau revendeur plus lisible.
 - Accueil : la photo du gorille (carte « Conservation active ») est remplacée par le pylône
   dans la forêt ; `gorille-trekking.jpg` / `.webp` retirés du dépôt.
 

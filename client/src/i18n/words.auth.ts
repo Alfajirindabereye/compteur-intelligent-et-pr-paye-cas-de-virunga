@@ -140,4 +140,5 @@ export const WORDS_AUTH: Record<string, [string, string]> = {
   "Vous êtes abonné ? Accéder à mon compteur": ["Are you a subscriber? Go to my meter", "Wewe ni mteja? Fungua mita yangu"],
   "Retour à l'accueil": ["Back to home", "Rudi mwanzo"],
   "Vérification de la session…": ["Checking the session…", "Inakagua kipindi…"],
+  "8 caractères": ["8 characters", "Herufi 8"],
 };

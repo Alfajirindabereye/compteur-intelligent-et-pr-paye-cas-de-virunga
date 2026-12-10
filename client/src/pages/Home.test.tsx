@@ -141,7 +141,7 @@ describe("public and subscriber UI", () => {
     render(<Home />);
 
     expect(screen.getByRole("link", { name: "Accueil" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /Espace Abonné/i }));
+    await user.click(screen.getAllByRole("button", { name: /Espace Abonné/i })[0]);
     await user.click(screen.getByRole("button", { name: "Se connecter" }));
     expect(screen.getByText("Le nom est requis.")).toBeInTheDocument();
     expect(screen.getByText("Saisissez votre code secret.")).toBeInTheDocument();
@@ -159,7 +159,7 @@ describe("public and subscriber UI", () => {
   it("creates a subscriber account in four steps and enters the dashboard", async () => {
     const user = userEvent.setup();
     render(<Home />);
-    await user.click(screen.getByRole("button", { name: /Espace Abonné/i }));
+    await user.click(screen.getAllByRole("button", { name: /Espace Abonné/i })[0]);
 
     // Onglet « Se connecter » par défaut : le code compteur n'y est plus demandé.
     expect(screen.queryByLabelText("Code du compteur")).not.toBeInTheDocument();
@@ -227,7 +227,7 @@ describe("public and subscriber UI", () => {
   it("requires confirmation then sends a pending relay command to Django", async () => {
     const user = userEvent.setup();
     render(<Home />);
-    await user.click(screen.getByRole("button", { name: /Espace Abonné/i }));
+    await user.click(screen.getAllByRole("button", { name: /Espace Abonné/i })[0]);
     await signIn(user);
 
     // Panneau « État du compteur » : même libellé que dans le résumé (un seul mot par action).
@@ -247,7 +247,7 @@ describe("public and subscriber UI", () => {
     mocks.requestRelayCommand.mockRejectedValueOnce(new Error("Trop de commandes en peu de temps (au plus 6 par heure)"));
     const user = userEvent.setup();
     render(<Home />);
-    await user.click(screen.getByRole("button", { name: /Espace Abonné/i }));
+    await user.click(screen.getAllByRole("button", { name: /Espace Abonné/i })[0]);
     await signIn(user);
 
     const summary = await screen.findByRole("region", { name: "Mon compteur" });
@@ -265,7 +265,7 @@ describe("public and subscriber UI", () => {
     };
     const user = userEvent.setup();
     render(<Home />);
-    await user.click(screen.getByRole("button", { name: /Espace Abonné/i }));
+    await user.click(screen.getAllByRole("button", { name: /Espace Abonné/i })[0]);
     await signIn(user);
 
     const summary = await screen.findByRole("region", { name: "Mon compteur" });
@@ -279,7 +279,7 @@ describe("public and subscriber UI", () => {
     mocks.extra = { meter: { ...dashboard.meter, relay_status: true, relay_desired: false, relay_reason: "ISOLEMENT_ABONNE" } };
     const user = userEvent.setup();
     render(<Home />);
-    await user.click(screen.getByRole("button", { name: /Espace Abonné/i }));
+    await user.click(screen.getAllByRole("button", { name: /Espace Abonné/i })[0]);
     await signIn(user);
 
     const summary = await screen.findByRole("region", { name: "Mon compteur" });
@@ -298,7 +298,7 @@ describe("public and subscriber UI", () => {
     };
     const user = userEvent.setup();
     render(<Home />);
-    await user.click(screen.getByRole("button", { name: /Espace Abonné/i }));
+    await user.click(screen.getAllByRole("button", { name: /Espace Abonné/i })[0]);
     await signIn(user);
 
     const summary = await screen.findByRole("region", { name: "Mon compteur" });
@@ -313,7 +313,7 @@ describe("public and subscriber UI", () => {
   it("renders the daily consumption and recharge-origin donuts with totals", async () => {
     const user = userEvent.setup();
     render(<Home />);
-    await user.click(screen.getByRole("button", { name: /Espace Abonné/i }));
+    await user.click(screen.getAllByRole("button", { name: /Espace Abonné/i })[0]);
     await signIn(user);
 
     expect(await screen.findByText("Consommation journalière")).toBeInTheDocument();
@@ -431,7 +431,7 @@ describe("public and subscriber UI", () => {
     });
     const user = userEvent.setup();
     render(<Home />);
-    await user.click(screen.getByRole("button", { name: /Espace Abonné/i }));
+    await user.click(screen.getAllByRole("button", { name: /Espace Abonné/i })[0]);
     await signIn(user);
     await user.click(await screen.findByRole("button", { name: "Historique des commandes" }));
     expect(mocks.fetchRelayCommands).toHaveBeenCalledWith("subscriber-token");
@@ -445,7 +445,7 @@ describe("public and subscriber UI", () => {
     mocks.extra = { last_relay_command: { id: "6f1c2b9e-0d3a-4f6e-9b1a-2c3d4e5f6a7b", number: 1, desired_state: "OFF", status: "EXPIRED" } };
     const user = userEvent.setup();
     render(<Home />);
-    await user.click(screen.getByRole("button", { name: /Espace Abonné/i }));
+    await user.click(screen.getAllByRole("button", { name: /Espace Abonné/i })[0]);
     await signIn(user);
     expect(await screen.findByText(/dernière demande a expiré/)).toBeInTheDocument();
     // Pas de commande en cours : l'abonné peut la renouveler.
