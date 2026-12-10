@@ -1,5 +1,5 @@
 # --- Étape 1 : construction de l'interface (Vite) ---------------------------
-FROM node:22-slim AS frontend
+FROM node:26-slim AS frontend
 WORKDIR /app
 RUN npm install -g corepack@latest && corepack enable
 COPY package.json pnpm-lock.yaml ./
@@ -9,7 +9,7 @@ COPY . .
 RUN pnpm exec vite build
 
 # --- Étape 2 : image d'exécution (Django + Daphne, sans Node) ---------------
-FROM python:3.12-slim AS runtime
+FROM python:3.13-slim AS runtime
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     DJANGO_SETTINGS_MODULE=config.settings \

@@ -7,6 +7,15 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
 
 ## [Non publié]
 
+### Dépendances
+- Serveur : uvicorn 0.55, psycopg 3.3, channels 4.3, channels-redis 4.3, whitenoise 6.12,
+  drf-spectacular 0.30 ; outils : ruff 0.17, daphne 4.2, coverage ≥ 7.18. Django reste en 5.2
+  (version suivie jusqu'en avril 2028).
+- Image Docker : Python 3.13 et Node 26 ; la CI teste avec les mêmes versions et des actions
+  GitHub à jour (checkout 7, setup-python 7, setup-node 7, cache 6, pnpm/action-setup 6).
+- Interface : streamdown 2 (réponses de l'assistant) ; `framer-motion`,
+  `react-resizable-panels` et le composant `ui/resizable.tsx`, inutilisés, retirés.
+
 ## [1.5.0] — 2026-12-10
 
 ### Modifié

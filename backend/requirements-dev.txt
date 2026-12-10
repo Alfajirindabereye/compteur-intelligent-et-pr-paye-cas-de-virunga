@@ -2,7 +2,7 @@
 -r requirements.txt
 # `manage.py runserver` en ASGI (HTTP + WebSocket) ; jamais installé dans l'image de production
 # (twisted / autobahn / pyopenssl : failles connues, inutiles avec uvicorn).
-daphne==4.1.2
-coverage>=7.6
+daphne==4.2.3
+coverage>=7.18.0
 # Analyse statique (configuration : backend/ruff.toml), lancée par la CI.
-ruff==0.14.8
+ruff==0.17.6
