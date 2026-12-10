@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import React from "react";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -101,10 +101,36 @@ describe("Espace revendeur", () => {
     expect(await screen.findByText("N. ALFAJIRI")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /^5\s000$/ }));
     expect(screen.getByText("2,00 kWh")).toBeInTheDocument();
+    // Sans le code secret, la vente n'est pas envoyée.
     await user.click(screen.getByRole("button", { name: "Émettre le token" }));
-    expect(mocks.sellCredit).toHaveBeenCalledWith({ meterCode: "16985283225789916672", amountCdf: 5000, customerPhone: "", sendWhatsapp: true });
+    expect(await screen.findByText("Tapez votre code secret pour confirmer la vente.")).toBeInTheDocument();
+    expect(mocks.sellCredit).not.toHaveBeenCalled();
+    await user.type(screen.getByLabelText(/Votre code secret/), "Rev#2026");
+    await user.click(screen.getByRole("button", { name: "Émettre le token" }));
+    expect(mocks.sellCredit).toHaveBeenCalledWith({ meterCode: "16985283225789916672", amountCdf: 5000, customerPhone: "", sendWhatsapp: true, secretCode: "Rev#2026" });
     expect(await screen.findByText("VSE.abc.def")).toBeInTheDocument();
     expect(screen.getAllByText(/N. ALFAJIRI/).length).toBeGreaterThan(1); // historique mis à jour
+  });
+
+  it("closes the session after 15 minutes without activity", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      localStorage.setItem("vse-session-reseller", "1");
+      mocks.refreshResellerSession.mockResolvedValue({ access_token: "tok", reseller, remember: true });
+      mocks.getResellerDashboard.mockResolvedValue({ reseller, stats, tariff: { cdf_per_kwh: 2500, cdf_per_usd: 2500 } });
+      mocks.getResellerSales.mockResolvedValue({ sales: [] });
+      mocks.logoutReseller.mockResolvedValue(undefined);
+      render(<Reseller />);
+      await screen.findByText("Vendre du crédit");
+      await act(async () => {
+        vi.advanceTimersByTime(15 * 60 * 1000 + 10);
+      });
+      expect(await screen.findByText(/Session fermée après 15 minutes sans activité/)).toBeInTheDocument();
+      expect(screen.getByText("Connexion revendeur")).toBeInTheDocument();
+      expect(mocks.logoutReseller).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("locks selling while the application is pending", async () => {

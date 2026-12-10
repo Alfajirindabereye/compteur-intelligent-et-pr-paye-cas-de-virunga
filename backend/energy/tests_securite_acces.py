@@ -228,7 +228,8 @@ class ResellerIdorTests(TestCase):
 
     def test_a_reseller_only_sees_its_own_sales(self):
         with patch("energy.resellers.run_in_background", lambda *a, **k: None):
-            sale = self.client_a.post("/api/reseller/sales/", {"meter_code": "30000000000000000003", "amount_cdf": 5000}, format="json")
+            sale = self.client_a.post("/api/reseller/sales/", {"meter_code": "30000000000000000003", "amount_cdf": 5000,
+                                                              "secret_code": "Rva#2026"}, format="json")
         self.assertEqual(sale.status_code, 201, sale.data)
         self.assertEqual(len(self.client_a.get("/api/reseller/sales/").data["sales"]), 1)
         self.assertEqual(len(self.client_b.get("/api/reseller/sales/").data["sales"]), 0)

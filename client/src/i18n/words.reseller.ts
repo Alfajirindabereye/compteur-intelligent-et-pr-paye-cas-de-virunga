@@ -198,4 +198,7 @@ export const WORDS_RESELLER: Record<string, [string, string]> = {
   "Montant minimum : 500 FC.": ["Minimum amount: 500 FC.", "Kiasi cha chini: 500 FC."],
   "1 kWh = {r} FC · le token est signé par Virunga Smart Energy.": ["1 kWh = {r} FC · the token is signed by Virunga Smart Energy.", "1 kWh = {r} FC · tokeni imesainiwa na Virunga Smart Energy."],
   "Token émis : {k}": ["Token issued: {k}", "Tokeni imetolewa: {k}"],
+  "Tapez votre code secret pour confirmer la vente.": ["Type your secret code to confirm the sale.", "Andika nambari yako ya siri kuthibitisha mauzo."],
+  "4. Votre code secret (confirmation)": ["4. Your secret code (confirmation)", "4. Nambari yako ya siri (uthibitisho)"],
+  "Session fermée après 15 minutes sans activité. Reconnectez-vous pour continuer.": ["Session closed after 15 minutes without activity. Sign in again to continue.", "Kipindi kimefungwa baada ya dakika 15 bila shughuli. Ingia tena ili kuendelea."],
 };

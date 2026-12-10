@@ -147,7 +147,9 @@ vérification par Virunga Smart Energy ; une notification annonce la décision.
 1. Se connecter (nom, prénom, code secret). Sans « Se souvenir de moi » (case décochée par
    défaut), chaque ouverture de l'espace revendeur redemande le code : en revenant de
    l'accueil ou en rechargeant la page, la session précédente est fermée.
-2. **Vendre** : code du compteur du client (20 chiffres), montant, numéro WhatsApp du client.
+2. **Vendre** : code du compteur du client (20 chiffres), montant, numéro WhatsApp du client,
+   puis **votre code secret** pour confirmer (redemandé à chaque vente ; 5 erreurs bloquent
+   la vente 15 minutes). Sans activité pendant 15 minutes, l'espace se ferme tout seul.
 3. Le token signé s'affiche et part sur le WhatsApp du client. Le crédit est appliqué au
    compteur à sa prochaine communication.
 

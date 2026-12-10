@@ -335,6 +335,10 @@ REST_FRAMEWORK = {
         # Coûteux ou sensibles : assistant IA (appel DeepSeek) et ouverture de paiement.
         "assistant": "20/min",
         "payment_initiate": "10/min",
+        # Espace revendeur : vérification d'un code compteur et vente (frein à l'énumération
+        # des compteurs et aux ventes en rafale depuis une session volée).
+        "reseller_lookup": "30/min",
+        "reseller_sale": "20/min",
     },
 }
 

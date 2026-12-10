@@ -8,6 +8,12 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
 ## [Non publié]
 
 ### Sécurité
+- Espace revendeur renforcé :
+  - **chaque vente redemande le code secret** du revendeur (même blocage que le paiement
+    abonné : 5 erreurs = 15 minutes) ; `POST /api/reseller/sales/` exige désormais `secret_code` ;
+  - fermeture automatique après **15 minutes sans activité** (poste de boutique resté ouvert) ;
+  - l'historique ne renvoie plus les tokens **déjà tapés** sur le compteur ;
+  - limites de fréquence : vérification d'un compteur 30/min, vente 20/min.
 - Espace revendeur : sans « Se souvenir de moi », il ne se rouvre plus tout seul. Revenir de
   l'accueil ou recharger la page redemande nom, prénom et code ; la session précédente est
   fermée sur le serveur (jeton et cookie révoqués).

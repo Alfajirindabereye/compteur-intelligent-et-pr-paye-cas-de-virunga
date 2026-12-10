@@ -124,7 +124,7 @@ class BackgroundDeliveryTests(ApiTestBase):
                 patch("energy.resellers.run_in_background", side_effect=lambda fn, *a, **k: calls.append(fn.__name__)):
             response = self.reseller_client.post("/api/reseller/sales/", {
                 "meter_code": self.meter.subscriber_code, "amount_cdf": 5000,
-                "customer_phone": "0970111222", "send_whatsapp": True,
+                "customer_phone": "0970111222", "send_whatsapp": True, "secret_code": "Rev#2026",
             }, format="json")
         self.assertEqual(response.status_code, 201, response.data)
         self.assertEqual(response.data["delivery"]["customer"], "queued")

@@ -274,6 +274,9 @@ class ResellerSaleSerializer(serializers.Serializer):
                                                           "max_value": f"Montant maximum : {MAX_AMOUNT_CDF:,.0f} CDF par vente.".replace(",", " ")})
     customer_phone = phone_field(required=False, label="Le numéro du client")
     send_whatsapp = serializers.BooleanField(required=False, default=True)
+    # Chaque vente crée de l'énergie : le revendeur confirme avec son code secret (même règle et
+    # même blocage que le paiement abonné), une session restée ouverte ne suffit pas.
+    secret_code = login_secret_field()
 
     def validate_customer_phone(self, value):
         return _check_phone(value)

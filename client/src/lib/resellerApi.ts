@@ -273,6 +273,8 @@ export async function sellCredit(input: {
   amountCdf: number;
   customerPhone?: string;
   sendWhatsapp: boolean;
+  /** Code secret du revendeur : chaque vente le redemande (session ouverte ne suffit pas). */
+  secretCode: string;
 }) {
   const response = await resellerFetch("/api/reseller/sales/", {
     method: "POST",
@@ -282,6 +284,7 @@ export async function sellCredit(input: {
       amount_cdf: input.amountCdf,
       customer_phone: input.customerPhone ?? "",
       send_whatsapp: input.sendWhatsapp,
+      secret_code: input.secretCode,
     }),
   });
   return parseJson<

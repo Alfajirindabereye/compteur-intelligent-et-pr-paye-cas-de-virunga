@@ -91,6 +91,9 @@ import {
 
 const nf = (value: number, digits = 0) => new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: digits }).format(value);
 
+/** Fermeture automatique de l'espace revendeur sans activité (15 minutes). */
+export const RESELLER_IDLE_MS = 15 * 60 * 1000;
+
 export default function Reseller() {
   useLocale();
   const [state, setState] = useState<"loading" | "public" | "dashboard">("loading");
@@ -134,6 +137,31 @@ export default function Reseller() {
     setState("public");
   };
 
+  // Boutique : un poste peut rester ouvert. Sans activité (souris, clavier, toucher)
+  // pendant RESELLER_IDLE_MS, la session est fermée sur le serveur et le code redemandé.
+  const [idleClosed, setIdleClosed] = useState(false);
+  useEffect(() => {
+    if (state !== "dashboard") return;
+    let timer = window.setTimeout(expire, RESELLER_IDLE_MS);
+    function expire() {
+      void logoutReseller().finally(() => {
+        setDashboard(null);
+        setIdleClosed(true);
+        setState("public");
+      });
+    }
+    const reset = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(expire, RESELLER_IDLE_MS);
+    };
+    const events = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
+    events.forEach(name => window.addEventListener(name, reset, { passive: true }));
+    return () => {
+      window.clearTimeout(timer);
+      events.forEach(name => window.removeEventListener(name, reset));
+    };
+  }, [state]);
+
   if (state === "loading")
     return (
       <div className="flex min-h-screen items-center justify-center bg-background text-muted-foreground">
@@ -143,7 +171,17 @@ export default function Reseller() {
     );
   if (state === "dashboard" && dashboard)
     return <ResellerHome data={dashboard} setData={setDashboard} reload={load} signOut={signOut} />;
-  return <ResellerPublic onSession={load} />;
+  return (
+    <>
+      {idleClosed && (
+        <p role="status" className="sticky top-0 z-50 flex items-center justify-center gap-2 bg-amber-500/15 px-4 py-2 text-sm text-foreground">
+          <LockKeyhole aria-hidden className="h-4 w-4" />
+          {t("Session fermée après 15 minutes sans activité. Reconnectez-vous pour continuer.")}
+        </p>
+      )}
+      <ResellerPublic onSession={async () => { setIdleClosed(false); await load(); }} />
+    </>
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1005,6 +1043,8 @@ function SellPanel({
   const [custom, setCustom] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [sendWhatsapp, setSendWhatsapp] = useState(true);
+  // Redemandé à chaque vente, jamais gardé après (effacé après la vente ou l'erreur).
+  const [saleSecret, setSaleSecret] = useState("");
   const [busy, setBusy] = useState<"" | "lookup" | "sell">("");
   const [error, setError] = useState("");
   const [result, setResult] = useState<(ResellerSale & { token: string; delivery: { household: string; customer: string } }) | null>(null);
@@ -1043,14 +1083,19 @@ function SellPanel({
       setError(t("Numéro du client invalide."));
       return;
     }
+    if (!saleSecret) {
+      setError(t("Tapez votre code secret pour confirmer la vente."));
+      return;
+    }
     setBusy("sell");
     try {
-      const sale = await sellCredit({ meterCode, amountCdf: Math.round(effective), customerPhone, sendWhatsapp });
+      const sale = await sellCredit({ meterCode, amountCdf: Math.round(effective), customerPhone, sendWhatsapp, secretCode: saleSecret });
       setResult(sale);
       onSold(sale, sale.stats);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t("Vente impossible."));
     } finally {
+      setSaleSecret("");
       setBusy("");
     }
   };
@@ -1192,6 +1237,8 @@ function SellPanel({
                   <input type="checkbox" checked={sendWhatsapp} onChange={event => setSendWhatsapp(event.target.checked)} className="h-5 w-5 accent-brand-blue" />
                   {t("Envoyer aussi le token aux responsables du foyer")}
                 </label>
+                <SecretCodeInput id={`${uid}-sale-secret`} label={t("4. Votre code secret (confirmation)")} value={saleSecret}
+                  onChange={setSaleSecret} mode="login" />
                 <Button type="submit" disabled={busy === "sell"} className="vse-auth-cta h-12 w-full rounded-xl text-sm font-semibold">
                   {busy === "sell" ? <Loader2 aria-hidden className="mr-2 h-5 w-5 animate-spin" /> : <ShieldCheck aria-hidden className="mr-2 h-5 w-5" />}
                   {t("Émettre le token")}

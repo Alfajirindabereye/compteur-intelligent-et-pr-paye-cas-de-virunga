@@ -45,6 +45,7 @@ from .accounts import (
     secret_already_used_by_homonym,
     secret_failure_payload,
     set_secret,
+    verify_secret,
 )
 from .models import Meter, Reseller, ResellerSale, Subscriber
 from .pagination import paginate
@@ -338,6 +339,8 @@ class ResellerMeterLookupView(APIView):
     """Vérifie le code compteur avant la vente : le client confirme le titulaire affiché."""
 
     permission_classes = [IsReseller]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "reseller_lookup"
 
     def get(self, request, meter_code: str):
         if not (meter_code.isdigit() and len(meter_code) == 20):
@@ -359,12 +362,21 @@ class ResellerMeterLookupView(APIView):
 
 class ResellerSalesView(APIView):
     permission_classes = [IsReseller]
+    throttle_scope = "reseller_sale"
+
+    def get_throttles(self):
+        # Seule la vente est freinée ; consulter l'historique reste libre.
+        return [ScopedRateThrottle()] if self.request.method == "POST" else []
 
     def get(self, request):
         reseller = require_reseller(request)
         sales, page = paginate(request, reseller.sales.select_related("meter", "manual_token", "meter__subscriber_account")
                                .order_by("-created_at", "-id"), default_size=50)
-        return Response({"sales": [sale_payload(sale, with_token=True) for sale in sales], "pagination": page})
+        # Un token déjà tapé sur le compteur ne sert plus : il n'est plus renvoyé (une session
+        # volée ne doit pas exposer de crédit). Un token pas encore utilisé reste visible pour
+        # pouvoir le redonner au client.
+        return Response({"sales": [sale_payload(sale, with_token=sale.manual_token.used_at is None) for sale in sales],
+                         "pagination": page})
 
     def post(self, request):
         reseller = require_reseller(request)
@@ -375,6 +387,10 @@ class ResellerSalesView(APIView):
         serializer = ResellerSaleSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
+        check = verify_secret(reseller, data["secret_code"])
+        if not check.ok:
+            body, http_status = secret_failure_payload(check, context="payment")
+            return Response(body, status=http_status)
         meter = Meter.objects.filter(subscriber_code=data["meter_code"]).first()
         if meter is None:
             return Response({"meter_code": ["Aucun compteur Virunga ne porte ce code."],
