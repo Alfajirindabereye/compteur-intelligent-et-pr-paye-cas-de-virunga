@@ -7,6 +7,22 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
 
 ## [Non publié]
 
+### Sécurité
+- Espace revendeur : sans « Se souvenir de moi », il ne se rouvre plus tout seul. Revenir de
+  l'accueil ou recharger la page redemande nom, prénom et code ; la session précédente est
+  fermée sur le serveur (jeton et cookie révoqués).
+- Pages de connexion : la fausse vente (« REV-0042 », token) et le faux compteur affichés à
+  côté du formulaire sont retirés : on pouvait les prendre pour les données d'un vrai client.
+
+### Modifié
+- Accueil : la photo du gorille (carte « Conservation active ») est remplacée par le pylône
+  dans la forêt ; `gorille-trekking.jpg` / `.webp` retirés du dépôt.
+
+### Corrigé
+- Accueil : la photo de forêt sous « Recharger comme vous payez déjà » s'affichait en grand,
+  décalée à gauche, au lieu d'un fond très atténué (depuis le passage au WebP, le `<picture>`
+  cassait la règle CSS `.vse-photo-band > .vse-photo-bg`). Photo et règles CSS retirées.
+
 ### Dépendances
 - Serveur : uvicorn 0.55, psycopg 3.3, channels 4.3, channels-redis 4.3, whitenoise 6.12,
   drf-spectacular 0.30 ; outils : ruff 0.17, daphne 4.2, coverage ≥ 7.18. Django reste en 5.2

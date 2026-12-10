@@ -24,7 +24,6 @@ Autres images de l'accueil (cartes « Impact » et galerie), recadrées et compr
 | `electrification-rurale.jpg` | Électrification d'un village | dossier `image/` du projet | **à vérifier avant diffusion publique** |
 | `pylones-champs.jpg` | Pylônes dans les champs | dossier `image/` du projet (« ElectricityPilons ») | **à vérifier avant diffusion publique** |
 | `virunga-volcan.jpg` | Volcan du Virunga | dossier `image/` du projet | **à vérifier avant diffusion publique** |
-| `gorille-trekking.jpg` | Gorilles de montagne, Virunga | dossier `image/` du projet | **à vérifier avant diffusion publique** |
 
 Retirées le 9 décembre 2026 car aucune page ne les affichait (originaux conservés dans
 `image/`) : `logo.png`, `grue-couronnee.png`, `singe-dore.png`, `centralien-pylone.jpg`,

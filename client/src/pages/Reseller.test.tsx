@@ -24,6 +24,9 @@ const mocks = vi.hoisted(() => ({
   getResellerDashboard: vi.fn(),
   getResellerSales: vi.fn(),
   getResellerToken: vi.fn(() => null),
+  // Session ouverte avec « Se souvenir de moi » (cas des tests qui reprennent une session).
+  isResellerRemembered: vi.fn(() => true),
+  logoutReseller: vi.fn(),
   loginReseller: vi.fn(),
   lookupMeter: vi.fn(),
   sellCredit: vi.fn(),
@@ -32,7 +35,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/resellerApi", async importOriginal => ({
   ...(await importOriginal<typeof import("@/lib/resellerApi")>()),
   ...mocks,
-  logoutReseller: vi.fn(),
   registerReseller: vi.fn(),
 }));
 
@@ -45,6 +47,20 @@ afterEach(() => {
 });
 
 describe("Espace revendeur", () => {
+  it("asks for the code again when the session was opened without « Se souvenir de moi »", async () => {
+    localStorage.setItem("vse-session-reseller", "1");
+    mocks.refreshResellerSession.mockResolvedValue({ access_token: "tok", reseller, remember: false });
+    mocks.isResellerRemembered.mockReturnValue(false);
+    render(<Reseller />);
+
+    expect(await screen.findByText("Connexion revendeur")).toBeInTheDocument();
+    // La session précédente est fermée sur le serveur ; aucune donnée du revendeur n'est lue.
+    expect(mocks.logoutReseller).toHaveBeenCalledTimes(1);
+    expect(mocks.getResellerDashboard).not.toHaveBeenCalled();
+    expect(screen.queryByText("Kahindo Énergie Services")).not.toBeInTheDocument();
+    mocks.isResellerRemembered.mockReturnValue(true);
+  });
+
   it("shows the login form when no session exists, then opens the dashboard", async () => {
     mocks.refreshResellerSession.mockRejectedValue(new Error("Aucune session"));
     mocks.loginReseller.mockResolvedValue({ access_token: "tok", reseller });

@@ -206,7 +206,7 @@ function PublicView({ login }: { login: () => void }) {
   ];
   const impact = [
     { image: "/img/centrale-matebe.jpg", icon: Zap, title: "Énergie durable", text: "Des infrastructures et un suivi qui rendent l’accès à l’énergie plus lisible." },
-    { image: "/img/gorille-trekking.jpg", icon: Leaf, title: "Conservation active", text: "Une vision qui reconnaît les paysages et le vivant du Virunga." },
+    { image: "/img/hero-pylone-foret-1280.jpg", icon: Leaf, title: "Conservation active", text: "Une vision qui reconnaît les paysages et le vivant du Virunga." },
     { image: "/img/hero-goma-lac-kivu-1280.jpg", icon: Cpu, title: "Comptage intelligent", text: "Crédit, consommation et état du compteur dans un espace sécurisé." },
   ];
   const gallery = [
@@ -408,9 +408,7 @@ function PublicView({ login }: { login: () => void }) {
         </section>
 
         {/* Fonctionnement */}
-        <section id="fonctionnement" className="vse-photo-band scroll-mt-24">
-          {/* Photo du territoire en fond, très atténuée sous un voile clair (lisibilité). */}
-          <Photo src="/img/hero-virunga-paysage-1280.jpg" alt="" aria-hidden loading="lazy" decoding="async" className="vse-photo-bg" />
+        <section id="fonctionnement" className="scroll-mt-24">
           <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8 lg:py-28">
           <div className="max-w-2xl">
             <p className={eyebrow}>{t("Fonctionnement")}</p>
