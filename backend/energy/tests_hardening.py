@@ -103,15 +103,30 @@ class DeployCheckTests(TestCase):
     def test_https_is_mandatory(self):
         self.assertIn("energy.E002", [error.id for error in https_and_secrets(None)])
 
-    @override_settings(DEBUG=False, HTTPS=True)
-    @patch.dict(os.environ, {"VIRUNGA_IOT_HMAC_SECRET": "x" * 40, "VIRUNGA_TOKEN_SECRET": "x" * 40})
+    @override_settings(DEBUG=False, HTTPS=True, ALLOWED_HOSTS=["compteur.exemple.cd"])
+    @patch.dict(os.environ, {"VIRUNGA_IOT_HMAC_SECRET": "x" * 40, "VIRUNGA_TOKEN_SECRET": "x" * 40,
+                             "PAWAPAY_API_TOKEN": "", "PAWAPAY_SANDBOX_TOKEN": ""})
     def test_shared_iot_key_is_refused(self):
         self.assertEqual([error.id for error in https_and_secrets(None)], ["energy.E003"])
 
-    @override_settings(DEBUG=False, HTTPS=True)
-    @patch.dict(os.environ, {"VIRUNGA_IOT_HMAC_SECRET": "a" * 40, "VIRUNGA_TOKEN_SECRET": "b" * 40})
+    @override_settings(DEBUG=False, HTTPS=True, ALLOWED_HOSTS=["compteur.exemple.cd"])
+    @patch.dict(os.environ, {"VIRUNGA_IOT_HMAC_SECRET": "a" * 40, "VIRUNGA_TOKEN_SECRET": "b" * 40,
+                             "PAWAPAY_API_TOKEN": "", "PAWAPAY_SANDBOX_TOKEN": ""})
     def test_clean_configuration_passes(self):
         self.assertEqual(https_and_secrets(None), [])
+
+    @override_settings(DEBUG=False, HTTPS=True, ALLOWED_HOSTS=["*"])
+    @patch.dict(os.environ, {"VIRUNGA_IOT_HMAC_SECRET": "a" * 40, "PAWAPAY_API_TOKEN": "", "PAWAPAY_SANDBOX_TOKEN": ""})
+    def test_any_host_is_reported(self):
+        self.assertEqual([error.id for error in https_and_secrets(None)], ["energy.W007"])
+
+    @override_settings(DEBUG=False, HTTPS=True, ALLOWED_HOSTS=["compteur.exemple.cd"])
+    @patch.dict(os.environ, {"VIRUNGA_IOT_HMAC_SECRET": "a" * 40, "PAWAPAY_API_TOKEN": "jeton",
+                             "PAWAPAY_VERIFY_CALLBACK": ""})
+    def test_unverified_pawapay_callbacks_are_reported(self):
+        self.assertEqual([error.id for error in https_and_secrets(None)], ["energy.W008"])
+        with patch.dict(os.environ, {"PAWAPAY_VERIFY_CALLBACK": "true"}):
+            self.assertEqual(https_and_secrets(None), [])
 
 
 class BackOfficeTests(TestCase):

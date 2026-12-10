@@ -23,7 +23,7 @@ from django.db.models import ProtectedError
 from django.test import TestCase, TransactionTestCase
 from django.utils import timezone
 
-from .accounts import issue_admin_token, issue_reseller_tokens, issue_subscriber_tokens, reseller_user, subscriber_user
+from .accounts import issue_admin_token, issue_reseller_tokens, issue_subscriber_tokens, reseller_user, set_secret, subscriber_user
 from .backups import BackupError, create_backup, list_backups, read_manifest, restore_backup
 from .models import (Alert, AuthSession, BudgetSetting, Broadcast, EnergyPlan, ManualToken, Meter, NewsArticle,
                      NotificationLog, Recharge, RelayCommand, Reseller, ResellerSale, Sector, Subscriber, Telemetry)
@@ -233,8 +233,11 @@ class CrudThroughApiTests(TestCase):
     def test_reseller_sale_and_review(self):
         reseller = Reseller.objects.get(reseller_code="REV-DEMO01")
         reseller_user(reseller)
+        set_secret(reseller, "Rev#2026")
+        reseller.save()
         client = bearer(issue_reseller_tokens(reseller)[0])
-        sold = client.post("/api/reseller/sales/", {"meter_code": METER_CODE, "amount_cdf": 5000, "send_whatsapp": False}, format="json")
+        sold = client.post("/api/reseller/sales/", {"meter_code": METER_CODE, "amount_cdf": 5000, "send_whatsapp": False,
+                                                    "secret_code": "Rev#2026"}, format="json")
         self.assertEqual(sold.status_code, 201, sold.data)
         sale = ResellerSale.objects.get(reseller=reseller)
         self.assertEqual((sale.meter_id, sale.amount_cdf, sale.manual_token.meter_id), (self.meter.meter_id, 5000, self.meter.meter_id))

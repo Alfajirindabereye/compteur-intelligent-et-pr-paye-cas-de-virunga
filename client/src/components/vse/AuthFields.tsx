@@ -96,8 +96,8 @@ export function SecretCodeInput({
           onChange={event => onChange(event.target.value.replace(/\s/g, ""))}
           aria-invalid={Boolean(error)}
           aria-describedby={[helpId, rules.length ? `${id}-rules` : undefined].filter(Boolean).join(" ") || undefined}
-          className="h-12 pr-12 font-mono text-lg tracking-[.3em]"
-          placeholder="••••••••"
+          className="h-12 pr-12 font-mono text-lg tracking-[.3em] placeholder:font-sans placeholder:text-sm placeholder:tracking-normal"
+          placeholder={t("8 caractères")}
         />
         <button
           type="button"

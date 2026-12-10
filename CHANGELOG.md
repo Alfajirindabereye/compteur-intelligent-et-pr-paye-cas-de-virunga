@@ -7,21 +7,64 @@ dans `backend/energy/version.py` et `package.json` (un test vérifie qu'elles so
 
 ## [Non publié]
 
+### Ajouté
+- Accueil : section **« Le rôle de l'énergie au Virunga »** (produire à Matebe, transporter,
+  protéger la forêt du charbon de bois, préserver la faune), photos claires texte dessous ;
+  la grue couronnée rejoint la galerie.
+- Espace revendeur : après une vente, **« Envoyer le reçu au client »** par WhatsApp, Gmail
+  ou l'application e-mail. Le reçu (date, revendeur, compteur, montant, énergie, référence)
+  contient le code à 20 chiffres à taper au clavier du compteur en cas de perturbation du
+  réseau. Envoi depuis le téléphone du revendeur, sans passer par le serveur
+  (`client/src/lib/saleReceipt.ts`).
+
 ### Sécurité
+- Espace revendeur renforcé :
+  - **chaque vente redemande le code secret** du revendeur (même blocage que le paiement
+    abonné : 5 erreurs = 15 minutes) ; `POST /api/reseller/sales/` exige désormais `secret_code` ;
+  - fermeture automatique après **15 minutes sans activité** (poste de boutique resté ouvert) ;
+  - l'historique ne renvoie plus les tokens **déjà tapés** sur le compteur ;
+  - limites de fréquence : vérification d'un compteur 30/min, vente 20/min ;
+  - l'espace ne s'ouvre **jamais tout seul** : plus de « Se souvenir de moi » côté revendeur,
+    chaque ouverture (y compris « Devenir revendeur ») affiche la connexion et ferme la
+    session laissée sur le navigateur ; le nom du dernier revendeur n'est plus pré-affiché.
+- Espace abonné : sans « Se souvenir de moi », le code secret est redemandé à chaque
+  ouverture (la session gardée par le navigateur n'est plus reprise), comme chez le revendeur.
+- Contrôles de déploiement : `energy.W007` (tous les hôtes acceptés) et `energy.W008`
+  (retours PawaPay sans vérification d'intégrité).
+- En HTTPS, l'origine CSRF est déduite de `DJANGO_ALLOWED_HOSTS` quand
+  `DJANGO_CSRF_TRUSTED_ORIGINS` est vide (back-office joignable hors docker-compose).
+- `.gitignore` : notes et captures personnelles jamais publiées.
+
+### Corrigé
+- Recharges en ligne abandonnées : `alert_sweep` les réinterroge chez PawaPay après 15 min
+  et les classe échouées au bout de 24 h sans confirmation (elles restaient « en attente »
+  pour toujours). Aucun crédit sans confirmation, aucun échec conclu sans réponse.
+- `backend/.env.example` : toutes les variables lues par le code y sont décrites.
+- `docs/ARCHITECTURE.md` aligné sur le code (modules, 28 migrations, modèles, Telegram,
+  assistant, règles de suppression).
 - Espace revendeur : sans « Se souvenir de moi », il ne se rouvre plus tout seul. Revenir de
   l'accueil ou recharger la page redemande nom, prénom et code ; la session précédente est
   fermée sur le serveur (jeton et cookie révoqués).
 - Pages de connexion : la fausse vente (« REV-0042 », token) et le faux compteur affichés à
   côté du formulaire sont retirés : on pouvait les prendre pour les données d'un vrai client.
-
-### Modifié
-- Accueil : la photo du gorille (carte « Conservation active ») est remplacée par le pylône
-  dans la forêt ; `gorille-trekking.jpg` / `.webp` retirés du dépôt.
-
-### Corrigé
 - Accueil : la photo de forêt sous « Recharger comme vous payez déjà » s'affichait en grand,
   décalée à gauche, au lieu d'un fond très atténué (depuis le passage au WebP, le `<picture>`
   cassait la règle CSS `.vse-photo-band > .vse-photo-bg`). Photo et règles CSS retirées.
+
+### Modifié
+- Interface plus nette :
+  - accueil : moins de vide entre les sections, texte de l'accroche plus lisible, carte
+    « Choisissez votre espace » avec ses deux entrées (abonné et revendeur), plus de photo
+    en double (« Comptage intelligent », bandeau revendeurs sur fond uni) ;
+  - tableau de bord : alertes lisibles dans la colonne de droite (message sur toute la
+    largeur, bouton « Marquer lue » dessous), niveau de crédit sans retour à la ligne bancal,
+    recherche « Rechercher… » qui tient dans son champ ;
+  - accroche : premier visuel clair au ciel bleu (centrale de Matebe vue du ciel), photos qui
+    défilent toutes les 5 s ; galerie : centrale de Rwanguba au lieu d'un doublon ;
+  - connexion : le champ du code secret affiche « 8 caractères » au lieu de faux points
+    qui faisaient croire à un champ déjà rempli ; texte du panneau revendeur plus lisible.
+- Accueil : la photo du gorille (carte « Conservation active ») est remplacée par le pylône
+  dans la forêt ; `gorille-trekking.jpg` / `.webp` retirés du dépôt.
 
 ### Dépendances
 - Serveur : uvicorn 0.55, psycopg 3.3, channels 4.3, channels-redis 4.3, whitenoise 6.12,

@@ -12,8 +12,12 @@ import json
 import os
 import re
 import urllib.error
+import logging
 import urllib.request
+from datetime import timedelta
 from decimal import Decimal, InvalidOperation
+
+from django.utils import timezone
 
 from .models import Recharge
 from .services import complete_pending_recharge, payment_covers_recharge
@@ -329,3 +333,47 @@ def settle_flutterwave_transaction(recharge: Recharge, data: dict, tx_ref: str) 
     if verified:
         complete_pending_recharge(recharge)
     return verified
+
+
+# --- Recharges restées « en attente » -------------------------------------------------------
+# Un paiement abandonné (demande ignorée sur le téléphone, page de carte fermée) ne reçoit
+# jamais de retour : sans ce balayage, la recharge restait « en attente » pour toujours.
+logger = logging.getLogger(__name__)
+PENDING_RECHECK_AFTER = timedelta(minutes=15)
+PENDING_EXPIRE_AFTER = timedelta(hours=24)
+
+
+def sweep_pending_recharges(now=None) -> dict:
+    """Relit chez PawaPay les recharges en attente depuis 15 min, puis classe « échouée »
+    celles qui le sont encore après 24 h.
+
+    Jamais de crédit sans confirmation du prestataire (``settle_pawapay_deposit``). Une
+    recharge n'est classée échouée que si le prestataire n'a PAS confirmé le paiement :
+    si PawaPay ne répond pas, elle reste en attente (on ne conclut rien sans réponse), et un
+    écart de montant (MISMATCH) reste en attente pour le support. Les paiements par carte
+    (référence « VSE-… ») sont confirmés par leur webhook en quelques minutes : au-delà de
+    24 h sans confirmation, ils sont classés échoués.
+    """
+    now = now or timezone.now()
+    summary = {"rechecked": 0, "applied": 0, "failed": 0, "expired": 0}
+    pending = (Recharge.objects.filter(status=Recharge.STATUS_PENDING, source=Recharge.SOURCE_APP,
+                                       synced_at__lt=now - PENDING_RECHECK_AFTER)
+               .exclude(provider_reference="").order_by("synced_at"))
+    for recharge in pending.iterator():
+        outcome = "PENDING"
+        if not recharge.provider_reference.startswith("VSE-") and pawapay_configured():
+            try:
+                _, data = pawapay_fetch_deposit(recharge.provider_reference)
+            except Exception:  # réseau, DNS, délai : on réessaiera au prochain passage
+                logger.warning("Dépôt PawaPay %s illisible pendant le balayage", recharge.provider_reference)
+                continue
+            summary["rechecked"] += 1
+            outcome = settle_pawapay_deposit(recharge, data)
+        if outcome == "APPLIED":
+            summary["applied"] += 1
+        elif outcome == "FAILED":
+            summary["failed"] += 1
+        elif outcome == "PENDING" and recharge.synced_at < now - PENDING_EXPIRE_AFTER:
+            summary["expired"] += Recharge.objects.filter(
+                pk=recharge.pk, status=Recharge.STATUS_PENDING).update(status=Recharge.STATUS_FAILED)
+    return summary

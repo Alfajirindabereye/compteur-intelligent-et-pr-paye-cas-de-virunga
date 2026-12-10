@@ -18,6 +18,10 @@ tableau de bord, donc jamais si plus aucun compteur n'émettait.
 Enfin, elle fait EXPIRER les commandes de relais restées en cours au-delà de leur délai
 de validité (24 h) : un compteur injoignable ne les recevra plus, l'abonné en est averti.
 
+Elle relit aussi les recharges en ligne restées « en attente » (paiement abandonné) : PawaPay
+est réinterrogé après 15 min ; sans confirmation au bout de 24 h, la recharge est classée
+échouée (``payments.sweep_pending_recharges`` ; jamais de crédit sans le prestataire).
+
 Sortie : un JSON d'une ligne (compteurs examinés, alertes créées, messages
 notifiés) — lisible directement dans un journal de planificateur.
 """
@@ -25,6 +29,7 @@ import json
 
 from django.core.management.base import BaseCommand
 
+from energy.payments import sweep_pending_recharges
 from energy.relay_commands import expire_overdue
 from energy.services import check_heartbeats, notify_telemetry_refresh, sweep_credit_alerts
 
@@ -40,4 +45,5 @@ class Command(BaseCommand):
         summary["relay_commands_expired"] = len(expired)
         for meter in {alert.meter for alert in expired}:
             notify_telemetry_refresh(meter)  # le tableau de bord ouvert affiche l'expiration
+        summary["pending_recharges"] = sweep_pending_recharges()
         self.stdout.write(json.dumps(summary, ensure_ascii=False))

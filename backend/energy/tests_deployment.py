@@ -6,7 +6,11 @@
 - ``manage.py check --deploy`` bloque une mise en ligne sur SQLite, sans domaine, et avertit
   si Redis manque ou si les paiements sont encore en mode test.
 """
+import json
 import os
+import subprocess
+import sys
+from pathlib import Path
 from unittest.mock import patch
 
 from django.core.management import call_command
@@ -61,6 +65,18 @@ class SettingsHostsTests(SimpleTestCase):
     def test_settings_always_accept_internal_hosts(self):
         from django.conf import settings
         self.assertTrue("*" in settings.ALLOWED_HOSTS or "127.0.0.1" in settings.ALLOWED_HOSTS)
+
+    def test_https_origin_is_derived_from_the_domain_when_not_given(self):
+        # Hors docker-compose : DJANGO_CSRF_TRUSTED_ORIGINS oublié, back-office quand même joignable.
+        code = ("import os,json,django;os.environ['DJANGO_SETTINGS_MODULE']='config.settings';django.setup();"
+                "from django.conf import settings;print(json.dumps(settings.CSRF_TRUSTED_ORIGINS))")
+        env = {**os.environ, "DJANGO_TESTING": "", "DJANGO_DEBUG": "false", "DJANGO_HTTPS": "true",
+               "DJANGO_SECRET_KEY": "s" * 60, "DJANGO_ALLOWED_HOSTS": "compteur.exemple.cd",
+               "DJANGO_CSRF_TRUSTED_ORIGINS": "", "DATABASE_URL": "", "PYTHONWARNINGS": "ignore"}
+        out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True,
+                             cwd=str(Path(__file__).resolve().parents[1]), timeout=120)
+        self.assertEqual(out.returncode, 0, out.stderr[-600:])
+        self.assertEqual(json.loads(out.stdout.strip().splitlines()[-1]), ["https://compteur.exemple.cd"])
 
 
 PROD = {"REDIS_URL": "redis://redis:6379/0", "PAWAPAY_ENV": "production", "PAWAPAY_API_TOKEN": "jeton-reel",

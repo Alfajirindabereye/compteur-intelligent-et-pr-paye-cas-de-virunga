@@ -64,7 +64,7 @@ export function AuthShowcase({ variant, compact = false }: { variant: Variant; c
           <h2 className={`vse-auth-title max-w-xl font-semibold leading-[1.02] tracking-[-.045em] ${compact ? "text-2xl" : "text-2xl "}`}>
             {t(content.title)}
           </h2>
-          <p className="max-w-md text-sm leading-7 text-white/70">{t(content.text)}</p>
+          <p className="max-w-md text-sm leading-6 text-white/85">{t(content.text)}</p>
         </div>
 
         <ul className={`grid gap-4 ${compact ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-3"}`}>

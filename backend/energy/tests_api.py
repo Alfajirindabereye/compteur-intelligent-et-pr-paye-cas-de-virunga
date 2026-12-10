@@ -19,7 +19,9 @@ from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from .accounts import issue_admin_token, issue_reseller_tokens, issue_subscriber_tokens, reseller_user, subscriber_user
+from .accounts import issue_admin_token, issue_reseller_tokens, issue_subscriber_tokens, reseller_user, set_secret, subscriber_user
+
+RESELLER_SECRET = "Rev#2026"
 from .authentication import jwt_secret
 from .models import Alert, BudgetSetting, EnergyPlan, Meter, Recharge, Reseller, Sector, Subscriber
 from .services import issue_manual_token
@@ -46,6 +48,8 @@ class ApiTestBase(TestCase):
         self.subscriber = bearer(access)
         self.reseller = Reseller.objects.get(reseller_code="REV-DEMO01")
         reseller_user(self.reseller)
+        set_secret(self.reseller, RESELLER_SECRET)  # chaque vente redemande le code secret
+        self.reseller.save()
         access, _ = issue_reseller_tokens(self.reseller)
         self.reseller_client = bearer(access)
         self.admin_user = User.objects.create_user(username="chef", password="mot-de-passe-solide", is_staff=True)

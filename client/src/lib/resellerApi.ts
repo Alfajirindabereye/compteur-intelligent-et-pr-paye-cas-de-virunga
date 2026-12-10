@@ -112,13 +112,6 @@ export type ResellerRegistration = {
 
 type SessionBody = { access_token: string; reseller: Reseller; remember?: boolean };
 
-// « Se souvenir de moi » coché pour la session en cours (réponse du serveur, jamais stockée).
-let resellerRemember = false;
-
-export function isResellerRemembered() {
-  return resellerRemember;
-}
-
 export function getResellerToken() {
   return resellerAccessToken;
 }
@@ -127,7 +120,6 @@ function storeSession(body: SessionBody) {
   if (!body?.access_token)
     throw new Error("Réponse de connexion incomplète : jeton d'accès absent.");
   resellerAccessToken = body.access_token;
-  resellerRemember = body.remember === true;
   setSessionHint("reseller", true);
   return body;
 }
@@ -219,7 +211,6 @@ export async function logoutReseller() {
     await fetch("/api/auth/reseller/logout/", { method: "POST", credentials: "include" });
   } finally {
     resellerAccessToken = null;
-    resellerRemember = false;
     setSessionHint("reseller", false);
   }
 }
@@ -273,6 +264,8 @@ export async function sellCredit(input: {
   amountCdf: number;
   customerPhone?: string;
   sendWhatsapp: boolean;
+  /** Code secret du revendeur : chaque vente le redemande (session ouverte ne suffit pas). */
+  secretCode: string;
 }) {
   const response = await resellerFetch("/api/reseller/sales/", {
     method: "POST",
@@ -282,6 +275,7 @@ export async function sellCredit(input: {
       amount_cdf: input.amountCdf,
       customer_phone: input.customerPhone ?? "",
       send_whatsapp: input.sendWhatsapp,
+      secret_code: input.secretCode,
     }),
   });
   return parseJson<

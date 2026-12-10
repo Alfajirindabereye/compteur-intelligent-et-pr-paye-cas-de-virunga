@@ -18,6 +18,7 @@ import {
   LockKeyhole,
   LogOut,
   MapPin,
+  Mail,
   MessageCircle,
   ReceiptText,
   RefreshCw,
@@ -43,12 +44,11 @@ import { AuthShowcase } from "@/components/vse/AuthShowcase";
 import {
   FormField,
   PLACE_SUGGESTIONS,
-  RememberCheckbox,
   SecretCodeInput,
   StepIndicator,
   describedBy,
 } from "@/components/vse/AuthFields";
-import { ApiError, getRememberedIdentity, setRememberedIdentity, type RememberedIdentity } from "@/lib/djangoEnergy";
+import { ApiError, setRememberedIdentity } from "@/lib/djangoEnergy";
 import {
   formatMeterCode,
   isValidEmail,
@@ -59,6 +59,7 @@ import {
   normalizeWhatsappNumber,
 } from "@/lib/meterValidation";
 import { groupKeypadCode } from "@/lib/keypadCode";
+import { buildSaleReceipt, gmailReceiptUrl, mailtoReceiptUrl, whatsappReceiptUrl } from "@/lib/saleReceipt";
 import {
   DOC_TYPE_LABELS,
   formatCdf,
@@ -68,8 +69,6 @@ import {
   loginReseller,
   logoutReseller,
   lookupMeter,
-  refreshResellerSession,
-  isResellerRemembered,
   registerReseller,
   sellCredit,
   type BusinessDocType,
@@ -91,6 +90,9 @@ import {
 
 const nf = (value: number, digits = 0) => new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: digits }).format(value);
 
+/** Fermeture automatique de l'espace revendeur sans activité (15 minutes). */
+export const RESELLER_IDLE_MS = 15 * 60 * 1000;
+
 export default function Reseller() {
   useLocale();
   const [state, setState] = useState<"loading" | "public" | "dashboard">("loading");
@@ -102,37 +104,57 @@ export default function Reseller() {
     setState("dashboard");
   }, []);
 
-  // Reconnexion automatique SEULEMENT si « Se souvenir de moi » a été coché. Sinon, chaque
-  // ouverture de l'espace revendeur redemande nom, prénom et code : la session précédente
-  // (jeton en mémoire et cookie) est fermée côté serveur.
+  // L'espace revendeur vend de l'énergie : il ne s'ouvre JAMAIS tout seul. Chaque ouverture
+  // (bouton « Espace revendeur », « Devenir revendeur », rechargement de la page) affiche la
+  // connexion ; une session laissée sur ce navigateur (jeton ou cookie) est fermée sur le
+  // serveur, et le nom du dernier revendeur n'est plus pré-affiché.
   useEffect(() => {
     let active = true;
+    setRememberedIdentity("reseller", null);
     (async () => {
       try {
-        if (!getResellerToken()) {
-          // Jamais connecté sur ce navigateur : accueil public, sans requête inutile.
-          if (!hasSessionHint("reseller")) throw new Error("Aucune session");
-          await refreshResellerSession();
-        }
-        if (!isResellerRemembered()) {
-          await logoutReseller();
-          throw new Error("Session non mémorisée");
-        }
-        if (active) await load();
+        if (getResellerToken() || hasSessionHint("reseller")) await logoutReseller();
       } catch {
+        // Session déjà expirée : rien à fermer.
+      } finally {
         if (active) setState("public");
       }
     })();
     return () => {
       active = false;
     };
-  }, [load]);
+  }, []);
 
   const signOut = async () => {
     await logoutReseller();
     setDashboard(null);
     setState("public");
   };
+
+  // Boutique : un poste peut rester ouvert. Sans activité (souris, clavier, toucher)
+  // pendant RESELLER_IDLE_MS, la session est fermée sur le serveur et le code redemandé.
+  const [idleClosed, setIdleClosed] = useState(false);
+  useEffect(() => {
+    if (state !== "dashboard") return;
+    let timer = window.setTimeout(expire, RESELLER_IDLE_MS);
+    function expire() {
+      void logoutReseller().finally(() => {
+        setDashboard(null);
+        setIdleClosed(true);
+        setState("public");
+      });
+    }
+    const reset = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(expire, RESELLER_IDLE_MS);
+    };
+    const events = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
+    events.forEach(name => window.addEventListener(name, reset, { passive: true }));
+    return () => {
+      window.clearTimeout(timer);
+      events.forEach(name => window.removeEventListener(name, reset));
+    };
+  }, [state]);
 
   if (state === "loading")
     return (
@@ -143,7 +165,17 @@ export default function Reseller() {
     );
   if (state === "dashboard" && dashboard)
     return <ResellerHome data={dashboard} setData={setDashboard} reload={load} signOut={signOut} />;
-  return <ResellerPublic onSession={load} />;
+  return (
+    <>
+      {idleClosed && (
+        <p role="status" className="sticky top-0 z-50 flex items-center justify-center gap-2 bg-amber-500/15 px-4 py-2 text-sm text-foreground">
+          <LockKeyhole aria-hidden className="h-4 w-4" />
+          {t("Session fermée après 15 minutes sans activité. Reconnectez-vous pour continuer.")}
+        </p>
+      )}
+      <ResellerPublic onSession={async () => { setIdleClosed(false); await load(); }} />
+    </>
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -277,11 +309,9 @@ function ServerAlert({ message, extra }: { message: string; extra?: ReactNode })
 
 function ResellerLogin({ onSession, goRegister }: { onSession: () => Promise<void>; goRegister: () => void }) {
   const uid = useId().replace(/:/g, "");
-  const [remembered, setRemembered] = useState<RememberedIdentity | null>(() => getRememberedIdentity("reseller"));
-  const [lastName, setLastName] = useState(remembered?.lastName ?? "");
-  const [firstName, setFirstName] = useState(remembered?.firstName ?? "");
+  const [lastName, setLastName] = useState("");
+  const [firstName, setFirstName] = useState("");
   const [secret, setSecret] = useState("");
-  const [remember, setRemember] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -297,7 +327,7 @@ function ResellerLogin({ onSession, goRegister }: { onSession: () => Promise<voi
     if (Object.keys(found).length) return;
     setBusy(true);
     try {
-      await loginReseller({ lastName: lastName.trim(), firstName: firstName.trim(), secretCode: secret, remember });
+      await loginReseller({ lastName: lastName.trim(), firstName: firstName.trim(), secretCode: secret, remember: false });
       await onSession();
     } catch (error) {
       setSecret("");
@@ -313,36 +343,12 @@ function ResellerLogin({ onSession, goRegister }: { onSession: () => Promise<voi
         <span className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-brand-blue text-white">
           <Store aria-hidden className="h-6 w-6" />
         </span>
-        <h2 className="text-2xl font-semibold tracking-[-.035em]">{remembered ? t("Bon retour !") : t("Connexion revendeur")}</h2>
+        <h2 className="text-2xl font-semibold tracking-[-.035em]">{t("Connexion revendeur")}</h2>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
-          {remembered ? t("Saisissez simplement votre code secret.") : t("Votre nom, votre prénom et votre code secret suffisent.")}
+          {t("Votre nom, votre prénom et votre code secret suffisent.")}
         </p>
       </div>
-      {remembered ? (
-        <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/40 p-4">
-          <span aria-hidden className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand-blue text-sm font-semibold text-white">
-            {(remembered.firstName[0] ?? "").toUpperCase()}
-            {(remembered.lastName[0] ?? "").toUpperCase()}
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="truncate font-semibold">{remembered.firstName} {remembered.lastName.toUpperCase()}</p>
-            <button
-              type="button"
-              onClick={() => {
-                setRememberedIdentity("reseller", null);
-                setRemembered(null);
-                setLastName("");
-                setFirstName("");
-              }}
-              className="text-xs font-semibold text-brand-blue-ink underline-offset-2 hover:underline"
-            >
-              {t("Ce n'est pas vous ? Changer de compte")}
-            </button>
-          </div>
-          <input type="text" name="username" autoComplete="username" value={`${lastName} ${firstName}`} readOnly hidden />
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <FormField id={`${uid}-ln`} label={t("Nom")} error={errors.lastName}>
             <Input id={`${uid}-ln`} autoComplete="family-name" value={lastName} onChange={event => setLastName(event.target.value)}
               aria-invalid={Boolean(errors.lastName)} aria-describedby={describedBy(`${uid}-ln`, errors.lastName)} className="h-12" placeholder="Ex. Kahindo" />
@@ -352,9 +358,7 @@ function ResellerLogin({ onSession, goRegister }: { onSession: () => Promise<voi
               aria-invalid={Boolean(errors.firstName)} aria-describedby={describedBy(`${uid}-fn`, errors.firstName)} className="h-12" placeholder="Ex. Furaha" />
           </FormField>
         </div>
-      )}
       <SecretCodeInput id={`${uid}-secret`} label={t("Code secret")} value={secret} onChange={setSecret} error={errors.secret} mode="login" />
-      <RememberCheckbox id={`${uid}-remember`} checked={remember} onChange={setRemember} />
       <ServerAlert message={serverError} />
       <Button type="submit" disabled={busy} className="vse-auth-cta group h-13 min-h-12 w-full rounded-xl text-sm font-semibold">
         {busy ? <Loader2 aria-hidden className="mr-2 h-5 w-5 animate-spin" /> : <KeyRound aria-hidden className="mr-2 h-5 w-5" />}
@@ -478,7 +482,6 @@ function ResellerRegister({ onSession }: { onSession: () => Promise<void> }) {
   const [photo, setPhoto] = useState<File | null>(null);
   const [gps, setGps] = useState<{ lat: number; lng: number; accuracy: number } | null>(null);
   const [gpsState, setGpsState] = useState<"idle" | "busy" | "error">("idle");
-  const [remember, setRemember] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -583,7 +586,7 @@ function ResellerRegister({ onSession }: { onSession: () => Promise<void> }) {
         longitude: gps?.lng ?? null,
         locationPhoto: photo,
         secretCode: form.secretCode,
-        remember,
+        remember: false,
       });
       await onSession();
     } catch (error) {
@@ -770,7 +773,6 @@ function ResellerRegister({ onSession }: { onSession: () => Promise<void> }) {
             error={errors.secretConfirm}
             mode="confirm"
           />
-          <RememberCheckbox id={`${uid}-remember`} checked={remember} onChange={setRemember} />
         </fieldset>
       )}
 
@@ -1005,10 +1007,13 @@ function SellPanel({
   const [custom, setCustom] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [sendWhatsapp, setSendWhatsapp] = useState(true);
+  // Redemandé à chaque vente, jamais gardé après (effacé après la vente ou l'erreur).
+  const [saleSecret, setSaleSecret] = useState("");
   const [busy, setBusy] = useState<"" | "lookup" | "sell">("");
   const [error, setError] = useState("");
   const [result, setResult] = useState<(ResellerSale & { token: string; delivery: { household: string; customer: string } }) | null>(null);
   const [copied, setCopied] = useState(false);
+  const [receiptEmail, setReceiptEmail] = useState("");
 
   const effective = custom ? Number(custom) : amount;
   const kwh = effective > 0 ? Math.floor((effective / rate) * 1000) / 1000 : 0;
@@ -1043,14 +1048,19 @@ function SellPanel({
       setError(t("Numéro du client invalide."));
       return;
     }
+    if (!saleSecret) {
+      setError(t("Tapez votre code secret pour confirmer la vente."));
+      return;
+    }
     setBusy("sell");
     try {
-      const sale = await sellCredit({ meterCode, amountCdf: Math.round(effective), customerPhone, sendWhatsapp });
+      const sale = await sellCredit({ meterCode, amountCdf: Math.round(effective), customerPhone, sendWhatsapp, secretCode: saleSecret });
       setResult(sale);
       onSold(sale, sale.stats);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t("Vente impossible."));
     } finally {
+      setSaleSecret("");
       setBusy("");
     }
   };
@@ -1061,15 +1071,13 @@ function SellPanel({
     setMeterCode("");
     setCustom("");
     setCustomerPhone("");
+    setReceiptEmail("");
     setCopied(false);
     window.setTimeout(() => document.getElementById(`${uid}-meter`)?.focus(), 0);
   };
 
-  const whatsappShare = result
-    ? `https://wa.me/${(customerPhone || "").replace(/\D/g, "")}?text=${encodeURIComponent(
-        `${t("Virunga Smart Energy — votre code de recharge, à taper au clavier du compteur")} (${formatKwh(result.energy_kwh)}) :\n${groupKeypadCode(result.token)}`
-      )}`
-    : "";
+  // Petit reçu (montant, énergie, code de secours) envoyé par le revendeur lui-même.
+  const receipt = result ? buildSaleReceipt(result, data.reseller) : null;
 
   return (
     <section aria-labelledby={`${uid}-title`} className="relative overflow-hidden rounded-xl border border-border bg-card shadow-sm">
@@ -1095,18 +1103,47 @@ function SellPanel({
               <p className="text-xs font-semibold uppercase tracking-wider text-brand-blue-ink">{t("Code à taper sur le clavier du compteur")}</p>
               <p className="mt-2 break-all font-mono text-lg font-semibold leading-7 tracking-wider">{groupKeypadCode(result.token)}</p>
             </div>
-            <div className="grid gap-2 sm:grid-cols-2">
-              <Button type="button" variant="outline" className="h-11 rounded-xl" onClick={async () => setCopied(await copyText(result.token))}>
-                <Copy aria-hidden className="mr-2 h-4 w-4" />
-                {copied ? t("Copié !") : t("Copier le token")}
-              </Button>
-              <Button asChild variant="outline" className="h-11 rounded-xl">
-                <a href={whatsappShare} target="_blank" rel="noreferrer">
-                  <MessageCircle aria-hidden className="mr-2 h-4 w-4" />
-                  {t("Partager sur WhatsApp")}
-                </a>
-              </Button>
-            </div>
+            <Button type="button" variant="outline" className="h-11 w-full rounded-xl" onClick={async () => setCopied(await copyText(result.token))}>
+              <Copy aria-hidden className="mr-2 h-4 w-4" />
+              {copied ? t("Copié !") : t("Copier le token")}
+            </Button>
+            {receipt && (
+              <div className="rounded-xl border border-border bg-muted/40 p-4">
+                <p className="flex items-center gap-2 text-sm font-semibold">
+                  <ReceiptText aria-hidden className="h-4 w-4" />
+                  {t("Envoyer le reçu au client")}
+                </p>
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                  {t("Le reçu contient le montant, l'énergie et le code à taper au clavier du compteur en cas de perturbation du réseau.")}
+                </p>
+                <div className="mt-4">
+                  <FormField id={`${uid}-receipt-email`} label={t("E-mail du client")} optional>
+                    <Input id={`${uid}-receipt-email`} type="email" inputMode="email" autoComplete="off" value={receiptEmail}
+                      onChange={event => setReceiptEmail(event.target.value.trim())} className="h-11" placeholder="client@gmail.com" />
+                  </FormField>
+                </div>
+                <div className="mt-2 grid gap-2 sm:grid-cols-3">
+                  <Button asChild variant="outline" className="h-11 rounded-xl">
+                    <a href={whatsappReceiptUrl(receipt, customerPhone)} target="_blank" rel="noreferrer">
+                      <MessageCircle aria-hidden className="mr-2 h-4 w-4" />
+                      {t("Reçu par WhatsApp")}
+                    </a>
+                  </Button>
+                  <Button asChild variant="outline" className="h-11 rounded-xl">
+                    <a href={gmailReceiptUrl(receipt, receiptEmail)} target="_blank" rel="noreferrer">
+                      <Mail aria-hidden className="mr-2 h-4 w-4" />
+                      {t("Reçu par Gmail")}
+                    </a>
+                  </Button>
+                  <Button asChild variant="outline" className="h-11 rounded-xl">
+                    <a href={mailtoReceiptUrl(receipt, receiptEmail)}>
+                      <Mail aria-hidden className="mr-2 h-4 w-4" />
+                      {t("Autre e-mail")}
+                    </a>
+                  </Button>
+                </div>
+              </div>
+            )}
             <p className="text-xs leading-5 text-muted-foreground">
               {result.delivery.household === "queued"
                 ? t("Envoi automatique au foyer en cours (WhatsApp / SMS / e-mail selon la configuration du serveur).")
@@ -1192,6 +1229,8 @@ function SellPanel({
                   <input type="checkbox" checked={sendWhatsapp} onChange={event => setSendWhatsapp(event.target.checked)} className="h-5 w-5 accent-brand-blue" />
                   {t("Envoyer aussi le token aux responsables du foyer")}
                 </label>
+                <SecretCodeInput id={`${uid}-sale-secret`} label={t("4. Votre code secret (confirmation)")} value={saleSecret}
+                  onChange={setSaleSecret} mode="login" />
                 <Button type="submit" disabled={busy === "sell"} className="vse-auth-cta h-12 w-full rounded-xl text-sm font-semibold">
                   {busy === "sell" ? <Loader2 aria-hidden className="mr-2 h-5 w-5 animate-spin" /> : <ShieldCheck aria-hidden className="mr-2 h-5 w-5" />}
                   {t("Émettre le token")}

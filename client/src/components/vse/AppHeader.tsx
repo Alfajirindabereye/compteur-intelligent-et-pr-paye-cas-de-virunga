@@ -108,7 +108,7 @@ export function AppHeader({
         <input
           value={search}
           onChange={event => onSearchChange(event.target.value)}
-          placeholder={t("Rechercher une recharge, une alerte…")}
+          placeholder={`${t("Rechercher")}…`}
           aria-label={t("Rechercher dans le tableau de bord")}
           className="min-h-6 w-full min-w-0 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
         />

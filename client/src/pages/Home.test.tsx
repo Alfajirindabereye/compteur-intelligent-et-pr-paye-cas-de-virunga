@@ -46,6 +46,7 @@ const mocks = vi.hoisted(() => ({
   refreshSubscriberSession: vi.fn().mockRejectedValue(new Error("Aucune session persistante")),
   registerSubscriber: vi.fn().mockResolvedValue({ accessToken: "subscriber-token", subscriber: { firstName: "Ndabereye", lastName: "Alfajiri", meterId: "VSF-DEMO-ALF-001", meterCode: "16985283225789916672" } }),
   acknowledgeAlert: vi.fn().mockResolvedValue({ acknowledged: true, open_alerts: 0 }),
+  logoutSubscriber: vi.fn().mockResolvedValue(undefined),
   extra: {} as Record<string, unknown>,
 }));
 
@@ -59,7 +60,7 @@ vi.mock("@/lib/djangoEnergy", () => ({
   updateProfile: vi.fn(),
   sendTestNotification: vi.fn(),
   acknowledgeAlert: mocks.acknowledgeAlert,
-  logoutSubscriber: vi.fn().mockResolvedValue(undefined),
+  logoutSubscriber: mocks.logoutSubscriber,
   refreshSubscriberSession: mocks.refreshSubscriberSession,
   loginSubscriber: mocks.loginSubscriber,
   registerSubscriber: mocks.registerSubscriber,
@@ -140,7 +141,7 @@ describe("public and subscriber UI", () => {
     render(<Home />);
 
     expect(screen.getByRole("link", { name: "Accueil" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /Espace Abonné/i }));
+    await user.click(screen.getAllByRole("button", { name: /Espace Abonné/i })[0]);
     await user.click(screen.getByRole("button", { name: "Se connecter" }));
     expect(screen.getByText("Le nom est requis.")).toBeInTheDocument();
     expect(screen.getByText("Saisissez votre code secret.")).toBeInTheDocument();
@@ -158,7 +159,7 @@ describe("public and subscriber UI", () => {
   it("creates a subscriber account in four steps and enters the dashboard", async () => {
     const user = userEvent.setup();
     render(<Home />);
-    await user.click(screen.getByRole("button", { name: /Espace Abonné/i }));
+    await user.click(screen.getAllByRole("button", { name: /Espace Abonné/i })[0]);
 
     // Onglet « Se connecter » par défaut : le code compteur n'y est plus demandé.
     expect(screen.queryByLabelText("Code du compteur")).not.toBeInTheDocument();
@@ -226,7 +227,7 @@ describe("public and subscriber UI", () => {
   it("requires confirmation then sends a pending relay command to Django", async () => {
     const user = userEvent.setup();
     render(<Home />);
-    await user.click(screen.getByRole("button", { name: /Espace Abonné/i }));
+    await user.click(screen.getAllByRole("button", { name: /Espace Abonné/i })[0]);
     await signIn(user);
 
     // Panneau « État du compteur » : même libellé que dans le résumé (un seul mot par action).
@@ -246,7 +247,7 @@ describe("public and subscriber UI", () => {
     mocks.requestRelayCommand.mockRejectedValueOnce(new Error("Trop de commandes en peu de temps (au plus 6 par heure)"));
     const user = userEvent.setup();
     render(<Home />);
-    await user.click(screen.getByRole("button", { name: /Espace Abonné/i }));
+    await user.click(screen.getAllByRole("button", { name: /Espace Abonné/i })[0]);
     await signIn(user);
 
     const summary = await screen.findByRole("region", { name: "Mon compteur" });
@@ -264,7 +265,7 @@ describe("public and subscriber UI", () => {
     };
     const user = userEvent.setup();
     render(<Home />);
-    await user.click(screen.getByRole("button", { name: /Espace Abonné/i }));
+    await user.click(screen.getAllByRole("button", { name: /Espace Abonné/i })[0]);
     await signIn(user);
 
     const summary = await screen.findByRole("region", { name: "Mon compteur" });
@@ -278,7 +279,7 @@ describe("public and subscriber UI", () => {
     mocks.extra = { meter: { ...dashboard.meter, relay_status: true, relay_desired: false, relay_reason: "ISOLEMENT_ABONNE" } };
     const user = userEvent.setup();
     render(<Home />);
-    await user.click(screen.getByRole("button", { name: /Espace Abonné/i }));
+    await user.click(screen.getAllByRole("button", { name: /Espace Abonné/i })[0]);
     await signIn(user);
 
     const summary = await screen.findByRole("region", { name: "Mon compteur" });
@@ -297,7 +298,7 @@ describe("public and subscriber UI", () => {
     };
     const user = userEvent.setup();
     render(<Home />);
-    await user.click(screen.getByRole("button", { name: /Espace Abonné/i }));
+    await user.click(screen.getAllByRole("button", { name: /Espace Abonné/i })[0]);
     await signIn(user);
 
     const summary = await screen.findByRole("region", { name: "Mon compteur" });
@@ -312,7 +313,7 @@ describe("public and subscriber UI", () => {
   it("renders the daily consumption and recharge-origin donuts with totals", async () => {
     const user = userEvent.setup();
     render(<Home />);
-    await user.click(screen.getByRole("button", { name: /Espace Abonné/i }));
+    await user.click(screen.getAllByRole("button", { name: /Espace Abonné/i })[0]);
     await signIn(user);
 
     expect(await screen.findByText("Consommation journalière")).toBeInTheDocument();
@@ -333,7 +334,7 @@ describe("public and subscriber UI", () => {
   });
 
   it("keeps the public home page for everyone, even with a saved session", async () => {
-    mocks.refreshSubscriberSession.mockResolvedValue({ accessToken: "refreshed-token", subscriber: { firstName: "Amani", lastName: "Kambale", meterId: "VSF-000001" } });
+    mocks.refreshSubscriberSession.mockResolvedValue({ accessToken: "refreshed-token", subscriber: { firstName: "Amani", lastName: "Kambale", meterId: "VSF-000001" }, remember: true });
     render(<Home />);
     // Aucune entrée automatique, aucune donnée d'abonné sur l'accueil.
     expect(await screen.findByText("Choisissez votre espace")).toBeInTheDocument();
@@ -343,7 +344,7 @@ describe("public and subscriber UI", () => {
   });
 
   it("reopens the subscriber dashboard from the persistent session cookie", async () => {
-    mocks.refreshSubscriberSession.mockResolvedValue({ accessToken: "refreshed-token", subscriber: { firstName: "Amani", lastName: "Kambale", meterId: "VSF-000001" } });
+    mocks.refreshSubscriberSession.mockResolvedValue({ accessToken: "refreshed-token", subscriber: { firstName: "Amani", lastName: "Kambale", meterId: "VSF-000001" }, remember: true });
     render(<Home />);
     await enterSubscriberSpace();
 
@@ -355,8 +356,17 @@ describe("public and subscriber UI", () => {
     expect(mocks.loginSubscriber).not.toHaveBeenCalled();
   });
 
+  it("asks for the code again when the session was opened without « Se souvenir de moi »", async () => {
+    mocks.refreshSubscriberSession.mockResolvedValue({ accessToken: "refreshed-token", subscriber: { firstName: "Amani", lastName: "Kambale", meterId: "VSF-000001" }, remember: false });
+    render(<Home />);
+    await enterSubscriberSpace();
+    expect(mocks.logoutSubscriber).toHaveBeenCalled();
+    expect(screen.queryByRole("heading", { name: "Tableau de bord" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+
   it("shows today's estimated cost from consumption, not the remaining balance", async () => {
-    mocks.refreshSubscriberSession.mockResolvedValue({ accessToken: "refreshed-token", subscriber: { firstName: "Amani", lastName: "Kambale", meterId: "VSF-000001" } });
+    mocks.refreshSubscriberSession.mockResolvedValue({ accessToken: "refreshed-token", subscriber: { firstName: "Amani", lastName: "Kambale", meterId: "VSF-000001" }, remember: true });
     render(<Home />);
     await enterSubscriberSpace();
 
@@ -366,7 +376,7 @@ describe("public and subscriber UI", () => {
   });
 
   it("shows the degressive credit level and acknowledges an alert through Django", async () => {
-    mocks.refreshSubscriberSession.mockResolvedValue({ accessToken: "refreshed-token", subscriber: { firstName: "Amani", lastName: "Kambale", meterId: "VSF-000001" } });
+    mocks.refreshSubscriberSession.mockResolvedValue({ accessToken: "refreshed-token", subscriber: { firstName: "Amani", lastName: "Kambale", meterId: "VSF-000001" }, remember: true });
     mocks.extra = {
       credit: { percent: 4.2, reference_kwh: 20, threshold: 5, thresholds: [15, 10, 5, 3, 1] },
       alerts: [{ id: 7, kind: "CREDIT_SEUIL_5", severity: "CRITICAL", message: "Crédit à 4 % (seuil 5 %)." }],
@@ -384,7 +394,7 @@ describe("public and subscriber UI", () => {
   });
 
   it("leaves no dashboard button without an action", async () => {
-    mocks.refreshSubscriberSession.mockResolvedValue({ accessToken: "refreshed-token", subscriber: { firstName: "Amani", lastName: "Kambale", meterId: "VSF-000001" } });
+    mocks.refreshSubscriberSession.mockResolvedValue({ accessToken: "refreshed-token", subscriber: { firstName: "Amani", lastName: "Kambale", meterId: "VSF-000001" }, remember: true });
     render(<Home />);
     await enterSubscriberSpace();
     await screen.findByRole("heading", { name: "Tableau de bord" });
@@ -421,7 +431,7 @@ describe("public and subscriber UI", () => {
     });
     const user = userEvent.setup();
     render(<Home />);
-    await user.click(screen.getByRole("button", { name: /Espace Abonné/i }));
+    await user.click(screen.getAllByRole("button", { name: /Espace Abonné/i })[0]);
     await signIn(user);
     await user.click(await screen.findByRole("button", { name: "Historique des commandes" }));
     expect(mocks.fetchRelayCommands).toHaveBeenCalledWith("subscriber-token");
@@ -435,7 +445,7 @@ describe("public and subscriber UI", () => {
     mocks.extra = { last_relay_command: { id: "6f1c2b9e-0d3a-4f6e-9b1a-2c3d4e5f6a7b", number: 1, desired_state: "OFF", status: "EXPIRED" } };
     const user = userEvent.setup();
     render(<Home />);
-    await user.click(screen.getByRole("button", { name: /Espace Abonné/i }));
+    await user.click(screen.getAllByRole("button", { name: /Espace Abonné/i })[0]);
     await signIn(user);
     expect(await screen.findByText(/dernière demande a expiré/)).toBeInTheDocument();
     // Pas de commande en cours : l'abonné peut la renouveler.
@@ -468,7 +478,7 @@ describe("public and subscriber UI", () => {
   });
 
   it("opens the dashboard on the meter summary and explains a power cut", async () => {
-    mocks.refreshSubscriberSession.mockResolvedValue({ accessToken: "refreshed-token", subscriber: { firstName: "Amani", lastName: "Kambale", meterId: "VSF-000001" } });
+    mocks.refreshSubscriberSession.mockResolvedValue({ accessToken: "refreshed-token", subscriber: { firstName: "Amani", lastName: "Kambale", meterId: "VSF-000001" }, remember: true });
     mocks.extra = { meter: { ...dashboard.meter, relay_status: false, relay_desired: false, relay_reason: "ISOLEMENT_ABONNE" } };
     render(<Home />);
     await enterSubscriberSpace();

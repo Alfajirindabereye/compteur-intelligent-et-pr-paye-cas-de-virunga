@@ -121,7 +121,7 @@ class ResellerTests(TestCase):
         response = self.register()
         client = APIClient()
         client.credentials(HTTP_AUTHORIZATION=f"Bearer {response.data['access_token']}")
-        sale = client.post("/api/reseller/sales/", {"meter_code": METER_CODE, "amount_cdf": 5000}, format="json")
+        sale = client.post("/api/reseller/sales/", {"secret_code": SECRET, "meter_code": METER_CODE, "amount_cdf": 5000}, format="json")
         self.assertEqual(sale.status_code, 403)
         self.assertEqual(sale.data["code"], "reseller_not_approved")
         self.assertFalse(ResellerSale.objects.exists())
@@ -136,7 +136,7 @@ class ResellerTests(TestCase):
         self.assertEqual(lookup.data["holder"], "A. KAMBALE")
         self.assertEqual(client.get("/api/reseller/meters/00000000000000000000/").status_code, 404)
 
-        sale = client.post("/api/reseller/sales/", {"meter_code": METER_CODE, "amount_cdf": 5000,
+        sale = client.post("/api/reseller/sales/", {"secret_code": SECRET, "meter_code": METER_CODE, "amount_cdf": 5000,
                                                     "customer_phone": "0970 555 444"}, format="json")
         self.assertEqual(sale.status_code, 201, sale.data)
         self.assertEqual(sale.data["energy_kwh"], 8.0)  # 5000 CDF / 625 CDF par kWh
@@ -155,7 +155,7 @@ class ResellerTests(TestCase):
         history = client.get("/api/reseller/sales/")
         self.assertTrue(history.data["sales"][0]["token_used"])
 
-        too_small = client.post("/api/reseller/sales/", {"meter_code": METER_CODE, "amount_cdf": 100}, format="json")
+        too_small = client.post("/api/reseller/sales/", {"secret_code": SECRET, "meter_code": METER_CODE, "amount_cdf": 100}, format="json")
         self.assertEqual(too_small.status_code, 400)
 
     def test_admin_reviews_resellers_and_alone_can_open_documents(self):
@@ -183,3 +183,48 @@ class ResellerTests(TestCase):
         outsider.force_authenticate(User.objects.get(username=reseller.username))
         self.assertEqual(outsider.get("/api/admin/resellers/").status_code, 403)
         self.assertEqual(outsider.get(f"/api/admin/resellers/{reseller.id}/files/document/").status_code, 403)
+
+    # --- Sécurisation de la vente (session ouverte ne suffit pas) -------------------------
+    def approved_client(self):
+        response = self.register()
+        self.approve(Reseller.objects.get(is_demo=False))
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION=f"Bearer {response.data['access_token']}")
+        return client
+
+    def test_sale_requires_the_secret_code_and_locks_after_five_errors(self):
+        client = self.approved_client()
+        sale = {"meter_code": METER_CODE, "amount_cdf": 5000, "send_whatsapp": False}
+        missing = client.post("/api/reseller/sales/", sale, format="json")
+        self.assertEqual(missing.status_code, 400)
+        self.assertIn("secret_code", missing.data)
+        for attempt in range(4):
+            wrong = client.post("/api/reseller/sales/", {**sale, "secret_code": "Bad#0000"}, format="json")
+            self.assertEqual(wrong.status_code, 401)
+            self.assertEqual(wrong.data["remaining_attempts"], 4 - attempt)
+        locked = client.post("/api/reseller/sales/", {**sale, "secret_code": "Bad#0000"}, format="json")
+        self.assertEqual(locked.status_code, 423)
+        # Même le bon code est refusé pendant le blocage ; aucune vente, aucun token émis.
+        self.assertEqual(client.post("/api/reseller/sales/", {**sale, "secret_code": SECRET}, format="json").status_code, 423)
+        self.assertFalse(ResellerSale.objects.exists())
+
+    def test_history_hides_tokens_already_typed_on_the_meter(self):
+        client = self.approved_client()
+        sold = client.post("/api/reseller/sales/", {"meter_code": METER_CODE, "amount_cdf": 5000,
+                                                    "send_whatsapp": False, "secret_code": SECRET}, format="json")
+        self.assertEqual(sold.status_code, 201, sold.data)
+        self.assertIn("token", sold.data)
+        self.assertIn("token", client.get("/api/reseller/sales/").data["sales"][0])  # pas encore utilisé
+        from django.utils import timezone
+        record = ResellerSale.objects.get().manual_token
+        record.used_at = timezone.now()
+        record.save(update_fields=["used_at"])
+        row = client.get("/api/reseller/sales/").data["sales"][0]
+        self.assertTrue(row["token_used"])
+        self.assertNotIn("token", row)
+
+    def test_meter_lookup_is_rate_limited(self):
+        client = self.approved_client()
+        statuses = [client.get(f"/api/reseller/meters/{METER_CODE}/").status_code for _ in range(31)]
+        self.assertEqual(statuses[:30], [200] * 30)
+        self.assertEqual(statuses[30], 429)

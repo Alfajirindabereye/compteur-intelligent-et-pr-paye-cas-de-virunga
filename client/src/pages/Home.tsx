@@ -77,6 +77,7 @@ import {
   MessageCircle,
   Moon,
   Paintbrush,
+  PawPrint,
   Power,
   PowerOff,
   RefreshCw,
@@ -88,9 +89,11 @@ import {
   Smartphone,
   Store,
   Sun,
+  Trees,
   TrendingUp,
   Wallet,
   UserPlus,
+  UtilityPole,
   Wifi,
   X,
   XCircle,
@@ -148,6 +151,8 @@ function PublicView({ login }: { login: () => void }) {
   // Fond du bandeau : photos nettes (≥ 2048 px, version 1280 px pour les téléphones).
   // Sources et licences : client/public/img/CREDITS.md.
   const slides = [
+    // Premier visuel : paysage clair, ciel bleu (centrale de Matebe vue du ciel).
+    ["/img/hero-matebe-aerien.jpg", "MATEBE · RUTSHURU", "Une énergie propre, produite au Nord-Kivu."],
     ["/img/hero-matebe-prise-eau.jpg", "MATEBE · RUTSHURU", "Une infrastructure pensée pour le Nord-Kivu."],
     ["/img/hero-goma-lac-kivu.jpg", "GOMA · PRÉPAYÉ", "Recharger simplement. Suivre précisément."],
     ["/img/hero-pylone-foret.jpg", "RÉSEAU · TERRAIN", "Une énergie qui traverse le territoire sans le défigurer."],
@@ -181,7 +186,7 @@ function PublicView({ login }: { login: () => void }) {
   }, [hasNews]);
   useEffect(() => {
     if (paused) return;
-    const timer = window.setInterval(() => setIndex(value => (value + 1) % slideCount), 6000);
+    const timer = window.setInterval(() => setIndex(value => (value + 1) % slideCount), 5000);
     return () => window.clearInterval(timer);
   }, [paused, slideCount]);
   const steps = [
@@ -204,15 +209,26 @@ function PublicView({ login }: { login: () => void }) {
     { icon: CreditCard, label: "Visa · Mastercard" },
     { icon: Store, label: "Revendeurs agréés" },
   ];
+  // Le rôle de l'énergie au Virunga : produire, transporter, protéger la forêt et la faune.
+  const roles = [
+    { image: "/img/matebe-salle-machines.jpg", icon: Zap, badge: "Produire", title: "La rivière fait tourner Matebe",
+      text: "Dans la centrale hydroélectrique de Matebe, l'eau de la Rutshuru produit une électricité propre, sans fumée ni carburant." },
+    { image: "/img/pylones-champs.jpg", icon: UtilityPole, badge: "Transporter", title: "Des lignes jusqu'aux quartiers",
+      text: "Des techniciens locaux tirent et entretiennent les lignes qui portent le courant vers Goma, Rutshuru et les villages." },
+    { image: "/img/charbon-foret.jpg", icon: Trees, badge: "Protéger la forêt", title: "Moins de charbon de bois",
+      text: "La fabrication de makala abat les arbres du parc. Chaque foyer qui cuisine et s'éclaire à l'électricité allège cette pression." },
+    { image: "/img/singe-dore.jpg", icon: PawPrint, badge: "Préserver la faune", title: "Une forêt où la vie reste",
+      text: "Une forêt préservée garde ses habitants : singes dorés, grues couronnées, gorilles de montagne." },
+  ];
   const impact = [
     { image: "/img/centrale-matebe.jpg", icon: Zap, title: "Énergie durable", text: "Des infrastructures et un suivi qui rendent l’accès à l’énergie plus lisible." },
     { image: "/img/hero-pylone-foret-1280.jpg", icon: Leaf, title: "Conservation active", text: "Une vision qui reconnaît les paysages et le vivant du Virunga." },
-    { image: "/img/hero-goma-lac-kivu-1280.jpg", icon: Cpu, title: "Comptage intelligent", text: "Crédit, consommation et état du compteur dans un espace sécurisé." },
+    { image: "/img/hero-matebe-prise-eau-1280.jpg", icon: Cpu, title: "Comptage intelligent", text: "Crédit, consommation et état du compteur dans un espace sécurisé." },
   ];
   const gallery = [
-    { image: "/img/hydro-matebe-aerien.jpg", badge: "Production", title: "Matebe, l'énergie qui coule de source" },
+    { image: "/img/rwanguba-centrale.jpg", badge: "Production", title: "Rwanguba, l'énergie au cœur des collines" },
     { image: "/img/electrification-rurale.jpg", badge: "Électrification", title: "Au plus près des villages" },
-    { image: "/img/pylones-champs.jpg", badge: "Réseau", title: "L'énergie qui circule" },
+    { image: "/img/grue-couronnee.jpg", badge: "Faune", title: "La grue couronnée, hôte du Virunga" },
     { image: "/img/virunga-volcan.jpg", badge: "Territoire", title: "Le Virunga dans toute sa beauté" },
     { image: "/img/matebe-barrage.jpg", badge: "Production", title: "Le barrage de Matebe" },
   ];
@@ -301,7 +317,7 @@ function PublicView({ login }: { login: () => void }) {
               <h1 className="vse-auth-title mt-6 max-w-2xl text-2xl font-semibold leading-tight tracking-[-.05em]">
                 {t("L’énergie qui éclaire le quotidien.")}
               </h1>
-              <p className="mt-6 max-w-xl text-sm leading-7 text-white/75 sm:leading-8">
+              <p className="mt-5 max-w-xl text-sm leading-6 text-white/80 sm:text-base sm:leading-7">
                 {t("Virunga Smart Energy gère votre compteur prépayé (cash power) intelligent : consommation en direct, recharge par mobile money, carte ou chez un revendeur agréé, alertes et conseils pour Goma et Rutshuru.")}
               </p>
               <div className="mt-8 flex flex-wrap gap-2">
@@ -344,10 +360,15 @@ function PublicView({ login }: { login: () => void }) {
                   );
                 })}
               </ul>
-              {/* Le bouton « compteur » est déjà dans l'accroche : ici, l'entrée des revendeurs. */}
-              <Button asChild variant="outline" className="mt-6 h-11 w-full border-white/40 bg-transparent text-white hover:text-white">
-                <a href="/revendeur"><Store aria-hidden />{t("Espace revendeur")}</a>
-              </Button>
+              {/* Les deux portes d'entrée, de même poids (le bouton bleu de l'accroche reste le principal). */}
+              <div className="mt-6 grid grid-cols-2 gap-2">
+                <Button type="button" variant="outline" onClick={login} className="h-11 border-white/40 bg-transparent text-white hover:text-white">
+                  <GaugeIcon aria-hidden />{t("Espace Abonné")}
+                </Button>
+                <Button asChild variant="outline" className="h-11 border-white/40 bg-transparent text-white hover:text-white">
+                  <a href="/revendeur"><Store aria-hidden />{t("Espace revendeur")}</a>
+                </Button>
+              </div>
             </div>
           </div>
 
@@ -409,12 +430,12 @@ function PublicView({ login }: { login: () => void }) {
 
         {/* Fonctionnement */}
         <section id="fonctionnement" className="scroll-mt-24">
-          <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8 lg:py-28">
+          <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8 lg:py-20">
           <div className="max-w-2xl">
             <p className={eyebrow}>{t("Fonctionnement")}</p>
             <h2 className={heading}>{t("Trois étapes, et votre compteur tient dans votre poche.")}</h2>
           </div>
-          <ol className="mt-14 grid gap-6 md:grid-cols-3">
+          <ol className="mt-10 grid gap-6 md:grid-cols-3">
             {steps.map(({ icon: Icon, title, text }, position) => (
               <li key={title} style={{ "--vse-stagger": position } as React.CSSProperties} className="vse-card-hover vse-observe relative rounded-xl border border-border bg-card p-8 shadow-sm">
                 <span className="vse-card-icon flex h-12 w-12 items-center justify-center rounded-xl bg-brand-blue text-white">
@@ -431,7 +452,7 @@ function PublicView({ login }: { login: () => void }) {
 
         {/* L'espace abonné : fonctions ; les données ne se voient qu'après connexion */}
         <section className="border-y border-border bg-card">
-          <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8 lg:py-28">
+          <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8 lg:py-20">
             <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
               <div className="max-w-2xl">
                 <p className={eyebrow}>{t("Espace abonné")}</p>
@@ -439,7 +460,7 @@ function PublicView({ login }: { login: () => void }) {
               </div>
               <p className="max-w-md text-sm leading-6 text-muted-foreground">{t("Solde, autonomie, état du courant et recharge en un geste, dans un espace réservé à chaque abonné.")}</p>
             </div>
-            <div className="vse-card-hover vse-observe mt-12 flex flex-col items-start justify-between gap-6 rounded-xl border border-border bg-background p-8 sm:flex-row sm:items-center">
+            <div className="vse-card-hover vse-observe mt-10 flex flex-col items-start justify-between gap-6 rounded-xl border border-border bg-background p-8 sm:flex-row sm:items-center">
               <div className="flex items-start gap-4">
                 <span className="vse-card-icon flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-brand-blue-wash text-brand-blue-ink ring-1 ring-brand-blue-ink/15"><LockKeyhole aria-hidden className="h-5 w-5" /></span>
                 <div>
@@ -451,7 +472,7 @@ function PublicView({ login }: { login: () => void }) {
                 {t("Accéder à mon compteur")}<ArrowRight aria-hidden className="ml-2 h-4 w-4" />
               </Button>
             </div>
-            <div className="mt-14 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
               {features.map(({ icon: Icon, title, text }, position) => (
                 <div key={title} style={{ "--vse-stagger": position % 3 } as React.CSSProperties} className="vse-card-hover vse-observe flex gap-4 rounded-xl border border-border bg-background p-6">
                   <span className="vse-card-icon flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-blue-wash text-brand-blue-ink ring-1 ring-brand-blue-ink/15">
@@ -468,7 +489,7 @@ function PublicView({ login }: { login: () => void }) {
         </section>
 
         {/* Impact social */}
-        <section id="impact" className="mx-auto max-w-7xl scroll-mt-24 px-4 py-20 sm:px-6 lg:px-8 lg:py-28">
+        <section id="impact" className="mx-auto max-w-7xl scroll-mt-24 px-4 py-14 sm:px-6 lg:px-8 lg:py-20">
           <div className="flex flex-col justify-between gap-6 md:flex-row md:items-end">
             <div className="max-w-2xl">
               <p className={eyebrow}>{t("Impact Social")}</p>
@@ -489,9 +510,38 @@ function PublicView({ login }: { login: () => void }) {
           </div>
         </section>
 
+        {/* Le rôle de l'énergie au Virunga : photos claires, texte sous l'image */}
+        <section id="role" className="border-t border-border bg-background">
+          <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8 lg:py-20">
+            <div className="flex flex-col justify-between gap-6 md:flex-row md:items-end">
+              <div className="max-w-2xl">
+                <p className={eyebrow}>{t("Le rôle de l'énergie au Virunga")}</p>
+                <h2 className={heading}>{t("Produire, transporter, protéger.")}</h2>
+              </div>
+              <p className="max-w-md text-sm leading-6 text-muted-foreground">{t("De la centrale au compteur, l'électricité locale soulage la forêt et ceux qui y vivent.")}</p>
+            </div>
+            <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+              {roles.map(({ image, icon: Icon, badge, title, text }) => (
+                <article key={title} className="vse-card-hover vse-observe group flex flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+                  <div className="aspect-[4/3] overflow-hidden bg-muted">
+                    <Photo src={image} alt={t(title)} loading="lazy" decoding="async" className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-105" />
+                  </div>
+                  <div className="flex flex-1 flex-col p-6">
+                    <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[.16em] text-brand-blue-ink">
+                      <Icon aria-hidden className="h-4 w-4" />{t(badge)}
+                    </p>
+                    <h3 className="mt-2 text-lg font-semibold tracking-tight">{t(title)}</h3>
+                    <p className="mt-2 text-sm leading-6 text-muted-foreground">{t(text)}</p>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+        </section>
+
         {/* En images : mosaïque */}
         <section id="engagements" className="border-t border-border bg-card">
-          <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8 lg:py-28">
+          <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8 lg:py-20">
             <p className={eyebrow}>{t("En images")}</p>
             <h2 className={heading}>{t("Le Virunga de l'énergie, comme si vous y étiez.")}</h2>
             <div className="mt-12 grid auto-rows-[190px] grid-cols-2 gap-4 lg:auto-rows-[250px] lg:grid-cols-4">
@@ -509,14 +559,12 @@ function PublicView({ login }: { login: () => void }) {
         </section>
 
         {/* Revendeurs */}
-        <section className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8">
+        <section className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8 lg:pb-20 lg:pt-14">
           <div className="relative isolate overflow-hidden rounded-xl bg-[#0b1630] px-6 py-14 text-white shadow-sm sm:px-12 lg:px-16">
-            <Photo src="/img/pylones-champs.jpg" alt="" loading="lazy" decoding="async" className="absolute inset-0 -z-20 h-full w-full object-cover opacity-35" />
-            <div aria-hidden className="absolute inset-0 -z-10 bg-gradient-to-r from-[#0b1630] via-[#0b1630]/85 to-[#0b1630]/30" />
             <div className="max-w-2xl">
               <p className="text-xs font-semibold uppercase tracking-[.18em] text-sky-200">{t("Réseau de revendeurs agréés")}</p>
               <h2 className="mt-4 text-2xl font-semibold tracking-[-.04em]">{t("Vous tenez une boutique ? Devenez revendeur agréé.")}</h2>
-              <p className="mt-4 text-sm leading-7 text-white/75">{t("Vendez du crédit d'électricité à vos clients : le token signé arrive sur leur WhatsApp en quelques secondes et vos ventes sont suivies en direct.")}</p>
+              <p className="mt-4 text-sm leading-6 text-white/80">{t("Vendez du crédit d'électricité à vos clients : le token signé arrive sur leur WhatsApp en quelques secondes et vos ventes sont suivies en direct.")}</p>
               <a href="/revendeur#inscription" className="vse-btn vse-btn-outline mt-8 inline-flex h-12 items-center gap-2 rounded-xl border border-white/40 px-6 text-sm font-semibold text-white hover:text-white">
                 {t("Devenir revendeur")}<ArrowRight aria-hidden className="h-5 w-5" />
               </a>
@@ -525,7 +573,7 @@ function PublicView({ login }: { login: () => void }) {
         </section>
 
         {hasNews && (
-          <section id="actualites" className="mx-auto max-w-7xl scroll-mt-24 px-4 pb-20 sm:px-6 lg:px-8 lg:pb-28">
+          <section id="actualites" className="mx-auto max-w-7xl scroll-mt-24 px-4 pb-14 sm:px-6 lg:px-8 lg:pb-20">
             <p className={eyebrow}>{t("Actualités")}</p>
             <h2 className={heading}>{t("Sur le terrain, au plus près des usages.")}</h2>
             <div className="mt-12 grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
@@ -1608,12 +1656,12 @@ function CreditLevel({
       aria-label={t("Niveau de crédit")}
     >
       <div className="flex items-center justify-between gap-2">
-        <p className="flex items-center gap-2 text-xs font-semibold">
-          <span className="h-2 w-2 rounded-full" style={{ background: color }} />
-          {t("Niveau de crédit")}
-          <span className="font-normal text-muted-foreground">· {stateLabel}</span>
+        <p className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs font-semibold">
+          <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: color }} />
+          <span className="whitespace-nowrap">{t("Niveau de crédit")}</span>
+          <span className="whitespace-nowrap font-normal text-muted-foreground">· {stateLabel}</span>
         </p>
-        <p className="text-lg font-semibold tabular-nums">{format(percent, 1)} %</p>
+        <p className="shrink-0 whitespace-nowrap text-lg font-semibold tabular-nums">{format(percent, 1)} %</p>
       </div>
       {balance && (
         <div className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-1">
@@ -3038,29 +3086,23 @@ function Dashboard({
                     (alert, index) => (
                       <div
                         key={alert.id ?? `${alert.kind}-${index}`}
-                        className={`vse-alert-in flex items-start justify-between gap-2 rounded-xl border p-4 ${ALERT_STYLE[alert.severity] ?? ALERT_STYLE.INFO}`}
+                        className={`vse-alert-in flex items-start gap-2 rounded-xl border p-4 ${ALERT_STYLE[alert.severity] ?? ALERT_STYLE.INFO}`}
                       >
-                        <div className="flex items-start gap-2">
-                          <AlertSeverityIcon severity={alert.severity} />
-                          <div>
-                            <p className="text-xs font-semibold">
-                              {alertTitle(alert.kind)}
-                            </p>
-                            <p className="mt-1 text-xs leading-4 opacity-90">
-                              {alert.message}
-                            </p>
+                        <AlertSeverityIcon severity={alert.severity} />
+                        {/* Titre et heure sur une ligne, le message sur toute la largeur,
+                            le bouton en dessous : rien n'est écrasé dans une colonne étroite. */}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                            <p className="text-xs font-semibold">{alertTitle(alert.kind)}</p>
+                            <span className="text-xs tabular-nums opacity-70">{formatDateTime(alert.created_at)}</span>
                           </div>
-                        </div>
-                        <div className="flex shrink-0 flex-col items-end gap-1">
-                          <span className="text-xs opacity-70">
-                            {formatDateTime(alert.created_at)}
-                          </span>
+                          <p className="mt-1 text-xs leading-5 opacity-90">{alert.message}</p>
                           {alert.id !== undefined && subscriber.accessToken && (
                             <button
                               disabled={ackBusy === alert.id}
                               onClick={() => acknowledge(alert.id as number)}
                               type="button"
-                              className="inline-flex min-h-11 items-center rounded-xl border border-border px-4 py-1 text-xs font-semibold hover:bg-muted disabled:opacity-60 lg:min-h-8 lg:px-2"
+                              className="mt-2 inline-flex min-h-11 items-center rounded-xl border border-border px-4 py-1 text-xs font-semibold hover:bg-muted disabled:opacity-60 lg:min-h-8 lg:px-3"
                             >
                               {ackBusy === alert.id ? t("Enregistrement…") : t("Marquer lue")}
                             </button>
@@ -3381,13 +3423,19 @@ export default function Home() {
     });
   };
   // L'accueil est public : personne n'entre dans un espace abonné sans le demander. Le bouton
-  // « Espace Abonné » reprend la session gardée (cookie HTTP-only vse_refresh : 30 jours avec
-  // « Se souvenir de moi », sinon jusqu'à la fermeture du navigateur) ; sans session valable,
-  // il ouvre la connexion (nom, prénom, code secret).
+  // « Espace Abonné » reprend la session gardée seulement si « Se souvenir de moi » avait été
+  // coché (cookie HTTP-only vse_refresh, 30 jours). Sinon la session est fermée sur le serveur
+  // et la connexion redemandée (nom, prénom, code secret), comme dans l'espace revendeur :
+  // un poste partagé ne rouvre pas l'espace de l'abonné précédent.
   const openSubscriberSpace = async () => {
     if (hasSessionHint("subscriber")) {
       try {
         const session = await refreshSubscriberSession();
+        if (!session.remember) {
+          await logoutSubscriber();
+          clearSubscriberSession();
+          throw new Error("Session non mémorisée");
+        }
         setSubscriber({
           firstName: session.subscriber.firstName,
           lastName: session.subscriber.lastName,

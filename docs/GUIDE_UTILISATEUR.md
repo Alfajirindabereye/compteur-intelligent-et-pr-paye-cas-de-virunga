@@ -29,8 +29,9 @@ une icône et un texte l'accompagnent (ex. « Coupé », « Crédit bas »).
 ### Se connecter
 
 **Espace Abonné** → nom, prénom et code secret. La case « Se souvenir de moi » est **décochée**
-par défaut : la session se ferme avec le navigateur. Cochée, elle dure 30 jours sur cet
-appareil (à laisser décochée sur un téléphone partagé). En cas d'erreur, le message est
+par défaut : le code secret est alors redemandé à chaque ouverture de l'espace abonné (même
+sans fermer le navigateur). Cochée, la session dure 30 jours sur cet appareil (à laisser
+décochée sur un téléphone partagé). En cas d'erreur, le message est
 toujours « Identifiants incorrects. ». Après **5 essais faux**, le compte est bloqué 15 minutes.
 
 L'accueil est public (abonnés, revendeurs, visiteurs) : il ne montre aucune donnée de compteur.
@@ -144,12 +145,26 @@ vérification par Virunga Smart Energy ; une notification annonce la décision.
 
 ### Vendre du crédit
 
-1. Se connecter (nom, prénom, code secret). Sans « Se souvenir de moi » (case décochée par
-   défaut), chaque ouverture de l'espace revendeur redemande le code : en revenant de
-   l'accueil ou en rechargeant la page, la session précédente est fermée.
-2. **Vendre** : code du compteur du client (20 chiffres), montant, numéro WhatsApp du client.
+1. Se connecter (nom, prénom, code secret). L'espace revendeur ne s'ouvre **jamais tout
+   seul** : chaque ouverture (bouton « Espace revendeur », « Devenir revendeur », retour de
+   l'accueil, rechargement de la page) redemande nom, prénom et code, et la session laissée
+   sur le navigateur est fermée. Aucun nom de revendeur n'est gardé ni pré-affiché : sur un
+   poste partagé, personne ne voit le compte du revendeur précédent.
+2. **Vendre** : code du compteur du client (20 chiffres), montant, numéro WhatsApp du client,
+   puis **votre code secret** pour confirmer (redemandé à chaque vente ; 5 erreurs bloquent
+   la vente 15 minutes). Sans activité pendant 15 minutes, l'espace se ferme tout seul.
 3. Le token signé s'affiche et part sur le WhatsApp du client. Le crédit est appliqué au
    compteur à sa prochaine communication.
+4. **Envoyer le reçu au client** : sous le code, trois boutons envoient un petit reçu (date,
+   revendeur, compteur, montant, énergie, référence et code à 20 chiffres à taper au clavier
+   du compteur en cas de perturbation du réseau) :
+   - **Reçu par WhatsApp** : ouvre WhatsApp avec le reçu déjà écrit, vers le numéro du
+     client s'il a été saisi, sinon WhatsApp demande le contact ;
+   - **Reçu par Gmail** : ouvre la rédaction Gmail remplie (adresse du client si elle est
+     saisie dans « E-mail du client ») ; le revendeur relit puis envoie ;
+   - **Autre e-mail** : ouvre l'application e-mail du téléphone ou de l'ordinateur.
+   Ces envois partent du téléphone du revendeur : ils marchent sans clé WhatsApp ni SMTP
+   sur le serveur.
 
 Le tableau de bord montre le total du jour, le nombre de ventes et l'historique complet
 (**Voir les ventes plus anciennes**).
