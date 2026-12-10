@@ -155,6 +155,16 @@ vérification par Virunga Smart Energy ; une notification annonce la décision.
    la vente 15 minutes). Sans activité pendant 15 minutes, l'espace se ferme tout seul.
 3. Le token signé s'affiche et part sur le WhatsApp du client. Le crédit est appliqué au
    compteur à sa prochaine communication.
+4. **Envoyer le reçu au client** : sous le code, trois boutons envoient un petit reçu (date,
+   revendeur, compteur, montant, énergie, référence et code à 20 chiffres à taper au clavier
+   du compteur en cas de perturbation du réseau) :
+   - **Reçu par WhatsApp** : ouvre WhatsApp avec le reçu déjà écrit, vers le numéro du
+     client s'il a été saisi, sinon WhatsApp demande le contact ;
+   - **Reçu par Gmail** : ouvre la rédaction Gmail remplie (adresse du client si elle est
+     saisie dans « E-mail du client ») ; le revendeur relit puis envoie ;
+   - **Autre e-mail** : ouvre l'application e-mail du téléphone ou de l'ordinateur.
+   Ces envois partent du téléphone du revendeur : ils marchent sans clé WhatsApp ni SMTP
+   sur le serveur.
 
 Le tableau de bord montre le total du jour, le nombre de ventes et l'historique complet
 (**Voir les ventes plus anciennes**).

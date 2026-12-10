@@ -18,6 +18,7 @@ import {
   LockKeyhole,
   LogOut,
   MapPin,
+  Mail,
   MessageCircle,
   ReceiptText,
   RefreshCw,
@@ -58,6 +59,7 @@ import {
   normalizeWhatsappNumber,
 } from "@/lib/meterValidation";
 import { groupKeypadCode } from "@/lib/keypadCode";
+import { buildSaleReceipt, gmailReceiptUrl, mailtoReceiptUrl, whatsappReceiptUrl } from "@/lib/saleReceipt";
 import {
   DOC_TYPE_LABELS,
   formatCdf,
@@ -1011,6 +1013,7 @@ function SellPanel({
   const [error, setError] = useState("");
   const [result, setResult] = useState<(ResellerSale & { token: string; delivery: { household: string; customer: string } }) | null>(null);
   const [copied, setCopied] = useState(false);
+  const [receiptEmail, setReceiptEmail] = useState("");
 
   const effective = custom ? Number(custom) : amount;
   const kwh = effective > 0 ? Math.floor((effective / rate) * 1000) / 1000 : 0;
@@ -1068,15 +1071,13 @@ function SellPanel({
     setMeterCode("");
     setCustom("");
     setCustomerPhone("");
+    setReceiptEmail("");
     setCopied(false);
     window.setTimeout(() => document.getElementById(`${uid}-meter`)?.focus(), 0);
   };
 
-  const whatsappShare = result
-    ? `https://wa.me/${(customerPhone || "").replace(/\D/g, "")}?text=${encodeURIComponent(
-        `${t("Virunga Smart Energy — votre code de recharge, à taper au clavier du compteur")} (${formatKwh(result.energy_kwh)}) :\n${groupKeypadCode(result.token)}`
-      )}`
-    : "";
+  // Petit reçu (montant, énergie, code de secours) envoyé par le revendeur lui-même.
+  const receipt = result ? buildSaleReceipt(result, data.reseller) : null;
 
   return (
     <section aria-labelledby={`${uid}-title`} className="relative overflow-hidden rounded-xl border border-border bg-card shadow-sm">
@@ -1102,18 +1103,47 @@ function SellPanel({
               <p className="text-xs font-semibold uppercase tracking-wider text-brand-blue-ink">{t("Code à taper sur le clavier du compteur")}</p>
               <p className="mt-2 break-all font-mono text-lg font-semibold leading-7 tracking-wider">{groupKeypadCode(result.token)}</p>
             </div>
-            <div className="grid gap-2 sm:grid-cols-2">
-              <Button type="button" variant="outline" className="h-11 rounded-xl" onClick={async () => setCopied(await copyText(result.token))}>
-                <Copy aria-hidden className="mr-2 h-4 w-4" />
-                {copied ? t("Copié !") : t("Copier le token")}
-              </Button>
-              <Button asChild variant="outline" className="h-11 rounded-xl">
-                <a href={whatsappShare} target="_blank" rel="noreferrer">
-                  <MessageCircle aria-hidden className="mr-2 h-4 w-4" />
-                  {t("Partager sur WhatsApp")}
-                </a>
-              </Button>
-            </div>
+            <Button type="button" variant="outline" className="h-11 w-full rounded-xl" onClick={async () => setCopied(await copyText(result.token))}>
+              <Copy aria-hidden className="mr-2 h-4 w-4" />
+              {copied ? t("Copié !") : t("Copier le token")}
+            </Button>
+            {receipt && (
+              <div className="rounded-xl border border-border bg-muted/40 p-4">
+                <p className="flex items-center gap-2 text-sm font-semibold">
+                  <ReceiptText aria-hidden className="h-4 w-4" />
+                  {t("Envoyer le reçu au client")}
+                </p>
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                  {t("Le reçu contient le montant, l'énergie et le code à taper au clavier du compteur en cas de perturbation du réseau.")}
+                </p>
+                <div className="mt-4">
+                  <FormField id={`${uid}-receipt-email`} label={t("E-mail du client")} optional>
+                    <Input id={`${uid}-receipt-email`} type="email" inputMode="email" autoComplete="off" value={receiptEmail}
+                      onChange={event => setReceiptEmail(event.target.value.trim())} className="h-11" placeholder="client@gmail.com" />
+                  </FormField>
+                </div>
+                <div className="mt-2 grid gap-2 sm:grid-cols-3">
+                  <Button asChild variant="outline" className="h-11 rounded-xl">
+                    <a href={whatsappReceiptUrl(receipt, customerPhone)} target="_blank" rel="noreferrer">
+                      <MessageCircle aria-hidden className="mr-2 h-4 w-4" />
+                      {t("Reçu par WhatsApp")}
+                    </a>
+                  </Button>
+                  <Button asChild variant="outline" className="h-11 rounded-xl">
+                    <a href={gmailReceiptUrl(receipt, receiptEmail)} target="_blank" rel="noreferrer">
+                      <Mail aria-hidden className="mr-2 h-4 w-4" />
+                      {t("Reçu par Gmail")}
+                    </a>
+                  </Button>
+                  <Button asChild variant="outline" className="h-11 rounded-xl">
+                    <a href={mailtoReceiptUrl(receipt, receiptEmail)}>
+                      <Mail aria-hidden className="mr-2 h-4 w-4" />
+                      {t("Autre e-mail")}
+                    </a>
+                  </Button>
+                </div>
+              </div>
+            )}
             <p className="text-xs leading-5 text-muted-foreground">
               {result.delivery.household === "queued"
                 ? t("Envoi automatique au foyer en cours (WhatsApp / SMS / e-mail selon la configuration du serveur).")

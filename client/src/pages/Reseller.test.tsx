@@ -118,6 +118,10 @@ describe("Espace revendeur", () => {
     await user.click(screen.getByRole("button", { name: "Émettre le token" }));
     expect(mocks.sellCredit).toHaveBeenCalledWith({ meterCode: "16985283225789916672", amountCdf: 5000, customerPhone: "", sendWhatsapp: true, secretCode: "Rev#2026" });
     expect(await screen.findByText("VSE.abc.def")).toBeInTheDocument();
+    // Le reçu (montant, énergie, code de secours) part par WhatsApp ou par e-mail.
+    expect(screen.getByRole("link", { name: /Reçu par WhatsApp/ }).getAttribute("href")).toMatch(/^https:\/\/wa\.me\/\?text=.*Re%C3%A7u%20de%20recharge/);
+    await user.type(screen.getByLabelText(/E-mail du client/), "client@gmail.com");
+    expect(screen.getByRole("link", { name: /Reçu par Gmail/ }).getAttribute("href")).toContain("to=client%40gmail.com");
     expect(screen.getAllByText(/N. ALFAJIRI/).length).toBeGreaterThan(1); // historique mis à jour
   });
 
