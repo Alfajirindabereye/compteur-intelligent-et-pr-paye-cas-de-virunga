@@ -263,3 +263,51 @@ class CardCurrencyTests(SecurityBaseTest):
         body, sent = self.pay("5000", "CDF")
         self.assertEqual((sent["amount"], sent["currency"]), ("2.00", "USD"))   # 5 000 FC ÷ 2 500
         self.assertEqual((body["amount"], body["currency"], body["energy_kwh"]), (5000.0, "CDF", 8.0))
+
+
+class PendingRechargeSweepTests(SecurityBaseTest):
+    """Recharges abandonnées : relues chez PawaPay, puis classées échouées après 24 h."""
+
+    def pending(self, reference, hours_ago):
+        from datetime import timedelta
+
+        from django.utils import timezone
+        recharge = Recharge.objects.create(meter=self.meter, source=Recharge.SOURCE_APP, energy_kwh=2,
+                                           status=Recharge.STATUS_PENDING, provider_reference=reference,
+                                           amount=5000, currency="CDF")
+        Recharge.objects.filter(pk=recharge.pk).update(synced_at=timezone.now() - timedelta(hours=hours_ago))
+        return recharge
+
+    def sweep(self, response=None, error=None):
+        from .payments import sweep_pending_recharges
+        kwargs = {"side_effect": error} if error else {"return_value": response}
+        with patch.dict(os.environ, {"PAWAPAY_SANDBOX_TOKEN": "jeton-de-test"}),                 patch("energy.payments._http_get_json", **kwargs):
+            return sweep_pending_recharges()
+
+    def test_completed_deposit_found_by_the_sweep_is_credited_once(self):
+        recharge = self.pending("11111111-1111-4111-8111-111111111111", hours_ago=1)
+        self.meter.refresh_from_db()
+        before = self.meter.balance_kwh
+        paid = {"depositId": recharge.provider_reference, "status": "COMPLETED", "amount": "5000", "currency": "CDF"}
+        self.assertEqual(self.sweep((200, {"data": paid}))["applied"], 1)
+        self.assertEqual(self.sweep((200, {"data": paid}))["applied"], 0)  # déjà appliquée : rien à refaire
+        recharge.refresh_from_db()
+        self.meter.refresh_from_db()
+        self.assertEqual(recharge.status, Recharge.STATUS_APPLIED)
+        self.assertEqual(self.meter.balance_kwh, before + 2)
+
+    def test_abandoned_payment_fails_after_24_hours_but_not_before(self):
+        young = self.pending("22222222-2222-4222-8222-222222222222", hours_ago=2)
+        old = self.pending("33333333-3333-4333-8333-333333333333", hours_ago=25)
+        card = self.pending("VSE-VSF-000001-abcdef123456", hours_ago=25)
+        summary = self.sweep((200, {"data": {"status": "ACCEPTED"}}))
+        self.assertEqual(summary["expired"], 2)
+        for recharge, expected in ((young, "PENDING"), (old, "FAILED"), (card, "FAILED")):
+            recharge.refresh_from_db()
+            self.assertEqual(recharge.status, expected)
+
+    def test_unreachable_provider_never_fails_a_recharge(self):
+        old = self.pending("44444444-4444-4444-8444-444444444444", hours_ago=30)
+        self.assertEqual(self.sweep(error=OSError("réseau coupé"))["expired"], 0)
+        old.refresh_from_db()
+        self.assertEqual(old.status, Recharge.STATUS_PENDING)

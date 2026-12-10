@@ -46,6 +46,21 @@ def https_and_secrets(app_configs, **kwargs):
         ))
     if iot and len(iot) < 32:
         errors.append(Error("VIRUNGA_IOT_HMAC_SECRET est trop courte (32 caractères minimum).", id="energy.E004"))
+    if not settings.DEBUG and "*" in settings.ALLOWED_HOSTS:
+        errors.append(CheckWarning(
+            "Tous les noms d'hôte sont acceptés (DJANGO_ALLOW_ANY_HOST=true ou « * ») : un en-tête Host "
+            "forgé pourrait fausser les liens envoyés (code oublié, reçus).",
+            hint="Retirer DJANGO_ALLOW_ANY_HOST et lister le domaine dans DJANGO_ALLOWED_HOSTS.",
+            id="energy.W007",
+        ))
+    pawapay = os.getenv("PAWAPAY_API_TOKEN") or os.getenv("PAWAPAY_SANDBOX_TOKEN", "")
+    if not settings.DEBUG and pawapay and os.getenv("PAWAPAY_VERIFY_CALLBACK") != "true":
+        errors.append(CheckWarning(
+            "PAWAPAY_VERIFY_CALLBACK n'est pas activé : l'intégrité (Content-Digest) des retours PawaPay "
+            "n'est pas vérifiée (le crédit reste confirmé directement auprès de PawaPay).",
+            hint="PAWAPAY_VERIFY_CALLBACK=true, avec les retours signés activés dans le tableau de bord PawaPay.",
+            id="energy.W008",
+        ))
     return errors
 
 

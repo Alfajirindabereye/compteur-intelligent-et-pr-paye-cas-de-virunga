@@ -3381,13 +3381,19 @@ export default function Home() {
     });
   };
   // L'accueil est public : personne n'entre dans un espace abonné sans le demander. Le bouton
-  // « Espace Abonné » reprend la session gardée (cookie HTTP-only vse_refresh : 30 jours avec
-  // « Se souvenir de moi », sinon jusqu'à la fermeture du navigateur) ; sans session valable,
-  // il ouvre la connexion (nom, prénom, code secret).
+  // « Espace Abonné » reprend la session gardée seulement si « Se souvenir de moi » avait été
+  // coché (cookie HTTP-only vse_refresh, 30 jours). Sinon la session est fermée sur le serveur
+  // et la connexion redemandée (nom, prénom, code secret), comme dans l'espace revendeur :
+  // un poste partagé ne rouvre pas l'espace de l'abonné précédent.
   const openSubscriberSpace = async () => {
     if (hasSessionHint("subscriber")) {
       try {
         const session = await refreshSubscriberSession();
+        if (!session.remember) {
+          await logoutSubscriber();
+          clearSubscriberSession();
+          throw new Error("Session non mémorisée");
+        }
         setSubscriber({
           firstName: session.subscriber.firstName,
           lastName: session.subscriber.lastName,

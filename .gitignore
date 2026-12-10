@@ -149,3 +149,11 @@ htmlcov/
 # Projet wokwi.com assemblé par firmware/wokwi/preparer_web.py : contient les clés du compteur.
 /firmware/wokwi/web/
 /firmware/wokwi/*.chip.wasm
+
+# Notes et captures personnelles (consignes, réponses, captures d'écran, images de travail) :
+# jamais publiées.
+correction.txt
+reponse-correction.txt
+identifiant.txt
+enleve.png
+image/OIP*.webp

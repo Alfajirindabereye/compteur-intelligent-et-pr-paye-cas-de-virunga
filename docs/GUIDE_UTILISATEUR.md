@@ -29,8 +29,9 @@ une icône et un texte l'accompagnent (ex. « Coupé », « Crédit bas »).
 ### Se connecter
 
 **Espace Abonné** → nom, prénom et code secret. La case « Se souvenir de moi » est **décochée**
-par défaut : la session se ferme avec le navigateur. Cochée, elle dure 30 jours sur cet
-appareil (à laisser décochée sur un téléphone partagé). En cas d'erreur, le message est
+par défaut : le code secret est alors redemandé à chaque ouverture de l'espace abonné (même
+sans fermer le navigateur). Cochée, la session dure 30 jours sur cet appareil (à laisser
+décochée sur un téléphone partagé). En cas d'erreur, le message est
 toujours « Identifiants incorrects. ». Après **5 essais faux**, le compte est bloqué 15 minutes.
 
 L'accueil est public (abonnés, revendeurs, visiteurs) : il ne montre aucune donnée de compteur.

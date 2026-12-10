@@ -75,6 +75,12 @@ CSRF_COOKIE_SECURE = HTTPS
 SECURE_SSL_REDIRECT = HTTPS and os.getenv("DJANGO_SSL_REDIRECT", "true").lower() == "true"
 SECURE_HSTS_SECONDS = int(os.getenv("DJANGO_HSTS_SECONDS", "31536000")) if HTTPS else 0
 SECURE_HSTS_INCLUDE_SUBDOMAINS = HTTPS
+# Hors docker-compose, DJANGO_CSRF_TRUSTED_ORIGINS est facile à oublier : en HTTPS, l'origine
+# est alors déduite des noms de domaine de DJANGO_ALLOWED_HOSTS (sinon le back-office refuse
+# toute connexion). Une valeur explicite reste prioritaire.
+if HTTPS and not CSRF_TRUSTED_ORIGINS:
+    CSRF_TRUSTED_ORIGINS = [f"https://{host.lstrip('.')}" for host in ALLOWED_HOSTS
+                            if host not in ("*", "127.0.0.1", "localhost")]
 # Le contrôle de santé de Docker interroge http://127.0.0.1:8000 en direct (sans le proxy
 # TLS) : redirigé vers https://127.0.0.1, il échouait et le conteneur passait « unhealthy ».
 SECURE_REDIRECT_EXEMPT = [r"^api/health/$"]

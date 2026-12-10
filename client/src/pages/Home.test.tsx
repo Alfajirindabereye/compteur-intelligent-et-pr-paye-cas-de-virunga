@@ -46,6 +46,7 @@ const mocks = vi.hoisted(() => ({
   refreshSubscriberSession: vi.fn().mockRejectedValue(new Error("Aucune session persistante")),
   registerSubscriber: vi.fn().mockResolvedValue({ accessToken: "subscriber-token", subscriber: { firstName: "Ndabereye", lastName: "Alfajiri", meterId: "VSF-DEMO-ALF-001", meterCode: "16985283225789916672" } }),
   acknowledgeAlert: vi.fn().mockResolvedValue({ acknowledged: true, open_alerts: 0 }),
+  logoutSubscriber: vi.fn().mockResolvedValue(undefined),
   extra: {} as Record<string, unknown>,
 }));
 
@@ -59,7 +60,7 @@ vi.mock("@/lib/djangoEnergy", () => ({
   updateProfile: vi.fn(),
   sendTestNotification: vi.fn(),
   acknowledgeAlert: mocks.acknowledgeAlert,
-  logoutSubscriber: vi.fn().mockResolvedValue(undefined),
+  logoutSubscriber: mocks.logoutSubscriber,
   refreshSubscriberSession: mocks.refreshSubscriberSession,
   loginSubscriber: mocks.loginSubscriber,
   registerSubscriber: mocks.registerSubscriber,
@@ -333,7 +334,7 @@ describe("public and subscriber UI", () => {
   });
 
   it("keeps the public home page for everyone, even with a saved session", async () => {
-    mocks.refreshSubscriberSession.mockResolvedValue({ accessToken: "refreshed-token", subscriber: { firstName: "Amani", lastName: "Kambale", meterId: "VSF-000001" } });
+    mocks.refreshSubscriberSession.mockResolvedValue({ accessToken: "refreshed-token", subscriber: { firstName: "Amani", lastName: "Kambale", meterId: "VSF-000001" }, remember: true });
     render(<Home />);
     // Aucune entrée automatique, aucune donnée d'abonné sur l'accueil.
     expect(await screen.findByText("Choisissez votre espace")).toBeInTheDocument();
@@ -343,7 +344,7 @@ describe("public and subscriber UI", () => {
   });
 
   it("reopens the subscriber dashboard from the persistent session cookie", async () => {
-    mocks.refreshSubscriberSession.mockResolvedValue({ accessToken: "refreshed-token", subscriber: { firstName: "Amani", lastName: "Kambale", meterId: "VSF-000001" } });
+    mocks.refreshSubscriberSession.mockResolvedValue({ accessToken: "refreshed-token", subscriber: { firstName: "Amani", lastName: "Kambale", meterId: "VSF-000001" }, remember: true });
     render(<Home />);
     await enterSubscriberSpace();
 
@@ -355,8 +356,17 @@ describe("public and subscriber UI", () => {
     expect(mocks.loginSubscriber).not.toHaveBeenCalled();
   });
 
+  it("asks for the code again when the session was opened without « Se souvenir de moi »", async () => {
+    mocks.refreshSubscriberSession.mockResolvedValue({ accessToken: "refreshed-token", subscriber: { firstName: "Amani", lastName: "Kambale", meterId: "VSF-000001" }, remember: false });
+    render(<Home />);
+    await enterSubscriberSpace();
+    expect(mocks.logoutSubscriber).toHaveBeenCalled();
+    expect(screen.queryByRole("heading", { name: "Tableau de bord" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+
   it("shows today's estimated cost from consumption, not the remaining balance", async () => {
-    mocks.refreshSubscriberSession.mockResolvedValue({ accessToken: "refreshed-token", subscriber: { firstName: "Amani", lastName: "Kambale", meterId: "VSF-000001" } });
+    mocks.refreshSubscriberSession.mockResolvedValue({ accessToken: "refreshed-token", subscriber: { firstName: "Amani", lastName: "Kambale", meterId: "VSF-000001" }, remember: true });
     render(<Home />);
     await enterSubscriberSpace();
 
@@ -366,7 +376,7 @@ describe("public and subscriber UI", () => {
   });
 
   it("shows the degressive credit level and acknowledges an alert through Django", async () => {
-    mocks.refreshSubscriberSession.mockResolvedValue({ accessToken: "refreshed-token", subscriber: { firstName: "Amani", lastName: "Kambale", meterId: "VSF-000001" } });
+    mocks.refreshSubscriberSession.mockResolvedValue({ accessToken: "refreshed-token", subscriber: { firstName: "Amani", lastName: "Kambale", meterId: "VSF-000001" }, remember: true });
     mocks.extra = {
       credit: { percent: 4.2, reference_kwh: 20, threshold: 5, thresholds: [15, 10, 5, 3, 1] },
       alerts: [{ id: 7, kind: "CREDIT_SEUIL_5", severity: "CRITICAL", message: "Crédit à 4 % (seuil 5 %)." }],
@@ -384,7 +394,7 @@ describe("public and subscriber UI", () => {
   });
 
   it("leaves no dashboard button without an action", async () => {
-    mocks.refreshSubscriberSession.mockResolvedValue({ accessToken: "refreshed-token", subscriber: { firstName: "Amani", lastName: "Kambale", meterId: "VSF-000001" } });
+    mocks.refreshSubscriberSession.mockResolvedValue({ accessToken: "refreshed-token", subscriber: { firstName: "Amani", lastName: "Kambale", meterId: "VSF-000001" }, remember: true });
     render(<Home />);
     await enterSubscriberSpace();
     await screen.findByRole("heading", { name: "Tableau de bord" });
@@ -468,7 +478,7 @@ describe("public and subscriber UI", () => {
   });
 
   it("opens the dashboard on the meter summary and explains a power cut", async () => {
-    mocks.refreshSubscriberSession.mockResolvedValue({ accessToken: "refreshed-token", subscriber: { firstName: "Amani", lastName: "Kambale", meterId: "VSF-000001" } });
+    mocks.refreshSubscriberSession.mockResolvedValue({ accessToken: "refreshed-token", subscriber: { firstName: "Amani", lastName: "Kambale", meterId: "VSF-000001" }, remember: true });
     mocks.extra = { meter: { ...dashboard.meter, relay_status: false, relay_desired: false, relay_reason: "ISOLEMENT_ABONNE" } };
     render(<Home />);
     await enterSubscriberSpace();

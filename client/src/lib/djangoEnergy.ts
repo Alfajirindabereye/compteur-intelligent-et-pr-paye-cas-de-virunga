@@ -227,6 +227,8 @@ export type SubscriberSession = {
     meterId: string;
     meterCode: string;
   };
+  /** « Se souvenir de moi » coché à la connexion (renvoyé par le serveur). */
+  remember?: boolean;
 };
 
 // --- Identité mémorisée sur l'appareil (« Rester connecté ») ---
@@ -461,6 +463,7 @@ export async function parseJson<T>(response: Response): Promise<T> {
 
 type AuthResponse = {
   access_token?: string;
+  remember?: boolean;
   subscriber?: {
     first_name?: string;
     last_name?: string;
@@ -486,6 +489,7 @@ function toSession(
       meterId: data.subscriber?.meter_id ?? "",
       meterCode: data.subscriber?.meter_code ?? "",
     },
+    remember: data.remember === true,
   };
   subscriberAccessToken = session.accessToken;
   setSessionHint("subscriber", true);
