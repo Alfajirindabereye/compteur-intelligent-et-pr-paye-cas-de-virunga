@@ -408,9 +408,7 @@ function PublicView({ login }: { login: () => void }) {
         </section>
 
         {/* Fonctionnement */}
-        <section id="fonctionnement" className="vse-photo-band scroll-mt-24">
-          {/* Photo du territoire en fond, très atténuée sous un voile clair (lisibilité). */}
-          <Photo src="/img/hero-virunga-paysage-1280.jpg" alt="" aria-hidden loading="lazy" decoding="async" className="vse-photo-bg" />
+        <section id="fonctionnement" className="scroll-mt-24">
           <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8 lg:py-28">
           <div className="max-w-2xl">
             <p className={eyebrow}>{t("Fonctionnement")}</p>
