@@ -10,6 +10,10 @@ updates:
       python:
         patterns: ["*"]
         update-types: [minor, patch]
+    ignore:
+      # Django 5.2 est suivie jusqu'en avril 2028 : pas de saut de version majeure pendant le TFC.
+      - dependency-name: django
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: npm
     directory: /
     schedule: {interval: weekly, day: monday}
@@ -18,9 +22,19 @@ updates:
       interface:
         patterns: ["*"]
         update-types: [minor, patch]
+    ignore:
+      # express 5 casse l'ancien serveur Node de développement (absent de l'image de production).
+      - dependency-name: express
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/express"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: docker
     directory: /
     schedule: {interval: weekly, day: monday}
+    ignore:
+      # Node 25+ : son localStorage intégré masque celui de jsdom (tests de l'interface).
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule: {interval: monthly}
